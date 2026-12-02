@@ -1742,6 +1742,47 @@ html.modal-open {
     color: var(--ink);
 }
 
+/* A value a field has picked, shown in the field's place (`chip` in
+   `attachAutocomplete()`): a packing list item's bag. The sunken ground of a
+   `.picked-list` row says it is the form's contents; the height is a field's,
+   so nothing below moves when the input becomes a chip. */
+.field-chip[hidden] {
+    display: none;
+}
+
+.field-chip {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 2.75rem;
+    padding-left: var(--space-3);
+    background: var(--surface-sunken);
+    color: var(--ink);
+}
+
+.field-chip-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+
+.field-chip-dismiss {
+    flex-shrink: 0;
+    min-width: var(--target-min);
+    min-height: var(--target-min);
+    border: none;
+    background: none;
+    color: var(--ink-muted);
+    font-family: var(--font-body);
+    font-size: var(--text-lg);
+    line-height: 1;
+    cursor: pointer;
+}
+
+.field-chip-dismiss:hover {
+    color: var(--ink);
+}
+
 /* One editable row in a "Manage …" modal: stores, preparedness locations,
    packing list groups. Formerly `.store-manage-row`. */
 .manage-row[hidden] {
