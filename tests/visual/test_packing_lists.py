@@ -624,6 +624,42 @@ def save_item(page):
     page.wait_for_selector("#item-modal-overlay", state="hidden")
 
 
+# A bag is picked, never just typed (#354): a suggestion, or `+ Add "<name>"`,
+# and the pick shows as a chip in the field's place.
+BAG_CHIP = "#item-modal-overlay .field-chip"
+
+
+def expect_bag_options(page, expected: list[str]) -> None:
+    """Wait until the bag menu reads exactly `expected`. The menu answers a
+    keystroke after a debounce, so a read straight after typing can still see
+    the menu the last query drew."""
+    page.wait_for_function(
+        """(want) => JSON.stringify(
+            [...document.querySelectorAll('#bag-suggestions .autocomplete-option')]
+                .map(o => o.textContent.split(/\\s+/).filter(Boolean).join(' '))
+        ) === JSON.stringify(want)""",
+        arg=expected,
+    )
+
+
+def pick_bag(page, typed, option):
+    """Type into Bag and pick the suggestion that reads `option`."""
+    page.locator("#item-bag").press_sequentially(typed)
+    page.locator("#bag-suggestions .autocomplete-option", has_text=option).first.click()
+    page.locator(BAG_CHIP).wait_for()
+
+
+def add_bag(page, name):
+    """Type a new bag's name into Bag and pick `+ Add "<name>"`."""
+    page.locator("#item-bag").press_sequentially(name)
+    page.locator("#bag-suggestions .autocomplete-option", has_text=f'+ Add "{name}"').click()
+    page.locator(BAG_CHIP).wait_for()
+
+
+def bag_chip(page) -> str:
+    return page.locator(f"{BAG_CHIP} .field-chip-text").inner_text()
+
+
 # --- Editing a packing list in its row -----------------------------------------------------
 
 
@@ -642,14 +678,15 @@ def test_save_and_add_another_keeps_the_owner_and_bag(browser, live_server, pack
     try:
         open_row(page, packing_list["id"]).locator("[data-add-item]").click()
         page.select_option("#item-owner", emma)
-        page.fill("#item-bag", BAG)
+        pick_bag(page, "browser test", BAG)
         page.fill("#item-name", "Swim cap")
         page.click("#btn-save-add-another")
         page.wait_for_function("document.querySelector('#item-name').value === ''")
 
         assert page.locator("#item-modal-overlay").is_visible()
         assert page.input_value("#item-owner") == emma
-        assert page.input_value("#item-bag") == BAG
+        # The fixture's bag was made by typing, so it belongs to nobody.
+        assert bag_chip(page) == f"{BAG} (Everyone)"
 
         page.fill("#item-name", "Flip-flops")
         save_item(page)
@@ -730,7 +767,7 @@ def test_a_packing_list_with_one_group_still_heads_it(browser, live_server):
         delete_template(live_server, lone["id"])
 
 
-def test_a_bag_typed_on_an_item_joins_the_list_and_manage_bags_renames_it(
+def test_a_bag_added_on_an_item_joins_the_list_and_manage_bags_renames_it(
     browser, live_server, packing_list
 ):
     context, page = open_page(browser, f"{live_server}/packing-lists")
@@ -738,10 +775,10 @@ def test_a_bag_typed_on_an_item_joins_the_list_and_manage_bags_renames_it(
         open_row(page, packing_list["id"]).locator("[data-add-item]").click()
         page.fill("#item-name", "Sunglasses")
         # Bags already in the household are suggested as you type.
-        page.fill("#item-bag", "browser test")
-        page.locator("#bag-suggestions .autocomplete-option", has_text=BAG).click()
-        assert page.input_value("#item-bag") == BAG
-        page.fill("#item-bag", "Browser test car")
+        pick_bag(page, "browser test", BAG)
+        assert bag_chip(page) == f"{BAG} (Everyone)"
+        page.click(f"{BAG_CHIP} .field-chip-dismiss")
+        add_bag(page, "Browser test car")
         save_item(page)
 
         # A row is one line until its Edit unfolds it in place.
@@ -774,7 +811,244 @@ def test_an_item_name_is_suggested_with_the_owner_and_bag_it_had(
         option.click()
         assert page.input_value("#item-name") == "Goggles"
         assert page.input_value("#item-owner") == str(packing_list["members"]["Emma"])
-        assert page.input_value("#item-bag") == BAG
+        assert bag_chip(page) == f"{BAG} (Everyone)"
+    finally:
+        context.close()
+
+
+# --- The bag field's chip (#354) ----------------------------------------------------------
+
+JAKES_BAG = "Browser test backpack"
+
+
+@pytest.fixture
+def jakes_bag(live_server, packing_list):
+    """A bag of Jake's that nobody else has a bag of that name for. Deletes every
+    bag the test made under that name, and the ones it added, afterwards."""
+    bag = api(live_server, "POST", "/api/packing-list-bags", {"name": JAKES_BAG})
+    api(
+        live_server,
+        "PUT",
+        f"/api/packing-list-bags/{bag['id']}",
+        {"owner_id": packing_list["members"]["Jake"]},
+    )
+    try:
+        yield bag
+    finally:
+        for other in api(live_server, "GET", "/api/packing-list-bags"):
+            if other["name"].lower().startswith("browser test") and other["name"] != BAG:
+                try:
+                    api(live_server, "DELETE", f"/api/packing-list-bags/{other['id']}")
+                except urllib.error.HTTPError:
+                    pass
+
+
+def open_add_item(page, packing_list):
+    open_row(page, packing_list["id"]).locator("[data-add-item]").click()
+    page.wait_for_selector("#item-modal-overlay", state="visible")
+
+
+def test_every_bag_suggestion_names_its_owner_and_a_new_name_is_offered_last(
+    browser, live_server, packing_list, jakes_bag
+):
+    context, page = open_page(browser, f"{live_server}/packing-lists")
+    try:
+        open_add_item(page, packing_list)
+        page.select_option("#item-owner", str(packing_list["members"]["Emma"]))
+        page.locator("#item-bag").press_sequentially(JAKES_BAG)
+        # Emma has no bag of that name and nor does nobody, so saving it
+        # would make a new one: it is offered.
+        expect_bag_options(page, [f"{JAKES_BAG} Jake", f'+ Add "{JAKES_BAG}"'])
+
+        page.fill("#item-bag", "")
+        expect_bag_options(page, [])
+        page.select_option("#item-owner", str(packing_list["members"]["Jake"]))
+        page.locator("#item-bag").press_sequentially(JAKES_BAG)
+        # Jake's own bag is the one the name means for him: nothing to add.
+        expect_bag_options(page, [f"{JAKES_BAG} Jake"])
+
+        # An ownerless bag names its owner as Everyone.
+        page.fill("#item-bag", "")
+        expect_bag_options(page, [])
+        page.locator("#item-bag").press_sequentially(BAG)
+        expect_bag_options(page, [f"{BAG} Everyone"])
+    finally:
+        context.close()
+
+
+def test_a_picked_bag_is_a_chip_and_its_x_brings_the_field_back(
+    browser, live_server, packing_list, jakes_bag
+):
+    context, page = open_page(browser, f"{live_server}/packing-lists")
+    try:
+        open_add_item(page, packing_list)
+        page.locator("#item-bag").press_sequentially(JAKES_BAG)
+        expect_bag_options(page, [f"{JAKES_BAG} Jake", f'+ Add "{JAKES_BAG}"'])
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
+        page.locator(BAG_CHIP).wait_for()
+
+        assert bag_chip(page) == f"{JAKES_BAG} (Jake)"
+        assert page.locator("#item-bag").is_hidden()
+        # Focus is on the chip's ×; Backspace (or a click, Space or Delete)
+        # clears it, and Enter saves, which the Enter tests cover.
+        assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "Clear bag"
+
+        page.keyboard.press("Backspace")
+        assert page.locator(BAG_CHIP).is_hidden()
+        assert page.input_value("#item-bag") == ""
+        assert page.evaluate("document.activeElement.id") == "item-bag"
+
+        # A click clears it the same way.
+        pick_bag(page, JAKES_BAG, JAKES_BAG)
+        page.click(f"{BAG_CHIP} .field-chip-dismiss")
+        assert page.locator(BAG_CHIP).is_hidden()
+        assert page.evaluate("document.activeElement.id") == "item-bag"
+    finally:
+        context.close()
+
+
+def test_an_owner_change_clears_a_new_bag_chip_only_when_the_bag_would_not_be_new(
+    browser, live_server, packing_list, jakes_bag
+):
+    members = packing_list["members"]
+    context, page = open_page(browser, f"{live_server}/packing-lists")
+    try:
+        open_add_item(page, packing_list)
+        add_bag(page, JAKES_BAG)
+        assert bag_chip(page) == f"{JAKES_BAG} (Everyone)"
+
+        # Emma has no bag of that name either: it would still be new.
+        page.select_option("#item-owner", str(members["Emma"]))
+        assert bag_chip(page) == f"{JAKES_BAG} (Everyone)"
+
+        # Jake has one, so saving the name would use his: the chip goes and the
+        # menu offers his again.
+        page.select_option("#item-owner", str(members["Jake"]))
+        assert page.locator(BAG_CHIP).is_hidden()
+        assert page.input_value("#item-bag") == JAKES_BAG
+        expect_bag_options(page, [f"{JAKES_BAG} Jake"])
+
+        # A picked bag is a bag by id, and stays whatever the owner.
+        page.locator("#bag-suggestions .autocomplete-option").first.click()
+        page.select_option("#item-owner", str(members["Emma"]))
+        assert bag_chip(page) == f"{JAKES_BAG} (Jake)"
+    finally:
+        context.close()
+
+
+def test_a_bag_typed_but_not_picked_is_refused_and_spaces_are_no_bag(
+    browser, live_server, packing_list
+):
+    context, page = open_page(browser, f"{live_server}/packing-lists")
+    try:
+        open_add_item(page, packing_list)
+        page.fill("#item-name", "Sun hat")
+        page.locator("#item-bag").press_sequentially("browser test")
+        page.locator("#bag-suggestions.open").wait_for()
+        # Enter with nothing highlighted is Save & Add Another, which refuses.
+        page.keyboard.press("Enter")
+        message = page.locator("#item-bag-message")
+        message.wait_for()
+        assert (
+            message.inner_text() == "Pick a bag from the list, or choose + Add to make a new one."
+        )
+        assert page.locator("#bag-suggestions.open").count() == 0
+        assert page.evaluate("document.activeElement.id") == "item-bag"
+        names = [
+            i["name"]
+            for i in api(live_server, "GET", f"/api/packing-list-templates/{packing_list['id']}")[
+                "items"
+            ]
+        ]
+        assert "Sun hat" not in names
+
+        # A keystroke clears it; only spaces save the item with no bag.
+        page.fill("#item-bag", "   ")
+        assert message.is_hidden()
+        save_item(page)
+        items = api(live_server, "GET", f"/api/packing-list-templates/{packing_list['id']}")[
+            "items"
+        ]
+        assert next(i for i in items if i["name"] == "Sun hat")["bag_id"] is None
+    finally:
+        context.close()
+
+
+def test_a_new_bag_is_said_after_save_and_add_another_and_save_but_not_an_edit(
+    browser, live_server, packing_list, jakes_bag
+):
+    context, page = open_page(browser, f"{live_server}/packing-lists")
+    try:
+        open_add_item(page, packing_list)
+        page.fill("#item-name", "Granola bars")
+        add_bag(page, "Browser test snack bag")
+        page.click("#btn-save-add-another")
+        page.wait_for_function("document.querySelector('#item-name').value === ''")
+
+        assert (
+            page.locator("#item-name-message").inner_text()
+            == '"Granola bars" added to Browser test trip.'
+        )
+        assert (
+            page.locator("#item-bag-message").inner_text()
+            == '"Browser test snack bag" added to your bags.'
+        )
+        assert page.get_attribute("#item-bag-message", "role") == "status"
+        assert bag_chip(page) == "Browser test snack bag (Everyone)"
+        # The chip is now the saved bag: no + Add is waiting on it, and the
+        # next item goes in the same bag.
+        page.fill("#item-name", "Apples")
+        page.click("#btn-save-add-another")
+        page.wait_for_function(
+            "document.querySelector('#item-name-message').textContent.includes('Apples')"
+        )
+        assert page.locator("#item-bag-message").is_hidden()
+        items = api(live_server, "GET", f"/api/packing-list-templates/{packing_list['id']}")[
+            "items"
+        ]
+        bag_ids = {i["name"]: i["bag_id"] for i in items}
+        assert bag_ids["Granola bars"] == bag_ids["Apples"] is not None
+
+        # Save closes the modal, so the new bag is announced with the add.
+        page.click(f"{BAG_CHIP} .field-chip-dismiss")
+        page.fill("#item-name", "Juice boxes")
+        add_bag(page, "Browser test cooler")
+        save_item(page)
+        assert page.inner_text("#live-status") == (
+            'Added Juice boxes. "Browser test cooler" added to your bags.'
+        )
+
+        # An edit is not announced, even one that makes a bag.
+        page.evaluate("document.getElementById('live-status').textContent = ''")
+        target = packing_list_row(page, packing_list["id"])
+        item_row(target, "Keys").locator("[data-edit-item]").click()
+        page.wait_for_selector("#item-modal-overlay", state="visible")
+        add_bag(page, "Browser test key ring")
+        save_item(page)
+        assert page.inner_text("#live-status") == ""
+        assert "Browser test key ring" in [
+            b["name"] for b in api(live_server, "GET", "/api/packing-list-bags")
+        ]
+    finally:
+        context.close()
+
+
+def test_edit_item_opens_with_the_items_bag_as_a_chip(browser, live_server, packing_list):
+    context, page = open_page(browser, f"{live_server}/packing-lists")
+    try:
+        target = open_row(page, packing_list["id"])
+        item_row(target, "Goggles").locator("[data-edit-item]").click()
+        page.wait_for_selector("#item-modal-overlay", state="visible")
+        assert bag_chip(page) == f"{BAG} (Everyone)"
+        assert page.locator("#item-bag").is_hidden()
+
+        # An item with no bag opens on the empty field.
+        page.click("#btn-cancel-item")
+        item_row(target, "Keys").locator("[data-edit-item]").click()
+        page.wait_for_selector("#item-modal-overlay", state="visible")
+        assert page.locator(BAG_CHIP).is_hidden()
+        assert page.input_value("#item-bag") == ""
     finally:
         context.close()
 
@@ -1965,7 +2239,7 @@ def test_enter_in_the_name_is_save_and_add_another(browser, live_server, packing
     try:
         open_row(page, packing_list["id"]).locator("[data-add-item]").click()
         page.select_option("#item-owner", emma)
-        page.fill("#item-bag", BAG)
+        pick_bag(page, "browser test", BAG)
         page.fill("#item-note", "The blue one")
         page.fill("#item-name", "Swim cap")
         with page.expect_response("**/items"):
@@ -1975,7 +2249,7 @@ def test_enter_in_the_name_is_save_and_add_another(browser, live_server, packing
         # Still open, owner and bag kept, notes cleared, back in the name.
         assert page.locator("#item-modal-overlay").is_visible()
         assert page.input_value("#item-owner") == emma
-        assert page.input_value("#item-bag") == BAG
+        assert bag_chip(page) == f"{BAG} (Everyone)"
         assert page.input_value("#item-note") == ""
         assert page.evaluate("document.activeElement.id") == "item-name"
         names = [
@@ -2275,14 +2549,16 @@ def test_enter_in_the_bag_is_save_and_add_another(browser, live_server, packing_
         page.wait_for_selector("#bag-suggestions.open")
         page.press("#item-bag", "ArrowDown")
         page.press("#item-bag", "Enter")
-        assert page.input_value("#item-bag") == BAG
+        page.locator(BAG_CHIP).wait_for()
+        assert bag_chip(page) == f"{BAG} (Everyone)"
         assert requests == []
 
+        # Focus is on the chip now, and Enter there is Enter in the bag (#354).
         with page.expect_response("**/items"):
-            page.press("#item-bag", "Enter")
+            page.keyboard.press("Enter")
         page.wait_for_function("document.querySelector('#item-name').value === ''")
         assert page.locator("#item-modal-overlay").is_visible()
-        assert page.input_value("#item-bag") == BAG
+        assert bag_chip(page) == f"{BAG} (Everyone)"
         assert page.evaluate("document.activeElement.id") == "item-name"
     finally:
         context.close()
@@ -2309,9 +2585,10 @@ def test_enter_in_the_bag_while_editing_saves_and_closes(browser, live_server, p
     try:
         target = open_row(page, packing_list["id"])
         item_row(target, "Keys").locator("[data-edit-item]").click()
-        page.fill("#item-bag", BAG)
-        page.press("#item-bag", "Escape")  # close the suggestion menu, not the modal
-        page.press("#item-bag", "Enter")
+        page.wait_for_selector("#item-modal-overlay", state="visible")
+        # A pick leaves focus on the chip, where Enter is Save in edit mode.
+        pick_bag(page, "browser test", BAG)
+        page.keyboard.press("Enter")
         page.wait_for_selector("#item-modal-overlay", state="hidden")
         keys = next(
             i

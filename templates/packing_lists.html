@@ -328,7 +328,7 @@
                                    aria-controls="bag-suggestions">
                             <div class="autocomplete-menu" id="bag-suggestions" role="listbox"></div>
                         </div>
-                        <small>A new name is added to your bags.</small>
+                        <div class="form-message" id="item-bag-message" role="alert" hidden></div>
                     </div>
                     <!-- Last: the field used least, kept out of the way of the
                          owner and bag that Save & Add Another carries forward. -->
@@ -1268,23 +1268,46 @@
             ownerSelect.value = selected == null ? '' : String(selected);
         }
 
-        // The bag the field means, when it was picked rather than typed: the
-        // item's own bag on opening, a suggestion accepted. Two bags can share
-        // a name (Emma's Backpack, Jake's), so a picked bag goes by id while
-        // the field still reads its name; anything typed goes by name, and
-        // the server finds the item owner's bag of that name.
-        let chosenBag = null;
+        // A bag is picked, never just typed: a suggestion, or `+ Add "<name>"`
+        // for a new one. The pick shows as a chip, `Bag (Owner)`, in the
+        // field's place (`chip` in attachAutocomplete()). Two bags can share a
+        // name (Emma's Backpack, Jake's), so a picked bag goes by id; a new one
+        // goes by name, and the server makes it (`bag_named()`).
+        const BAG_UNPICKED = 'Pick a bag from the list, or choose + Add to make a new one.';
+
+        function bagOwnerName(bag) {
+            const owner = members.find(m => m.id === bag.owner_id);
+            return owner ? owner.name : EVERYONE;
+        }
+
+        // The item's owner as the form has it now: an id, or null for Everyone.
+        function itemOwnerId() {
+            return ownerSelect.value ? parseInt(ownerSelect.value, 10) : null;
+        }
+
+        // Whether saving this name would make a new bag: the server takes the
+        // item owner's bag of that name, else the ownerless one, and only
+        // makes a bag when there is neither (`bag_named()`).
+        function bagWouldBeNew(name) {
+            const key = name.trim().toLowerCase();
+            if (!key) return false;
+            const owner = itemOwnerId();
+            return !bags.some(b => b.name.toLowerCase() === key
+                && (b.owner_id == null || b.owner_id === owner));
+        }
 
         function chooseBag(id) {
             const bag = bags.find(b => b.id === id);
-            chosenBag = bag ? { id: bag.id, name: bag.name } : null;
-            bagInput.value = bag ? bag.name : '';
+            if (bag) bagAutocomplete.choose(bag);
+            else bagAutocomplete.clear();
         }
 
+        // What Save sends for the bag, or null when the field holds a name
+        // nobody picked: that is refused, under the field.
         function bagPayload() {
-            const typed = bagInput.value.trim();
-            if (chosenBag && typed === chosenBag.name) return { bag_id: chosenBag.id };
-            return { bag: typed || null };
+            const picked = bagAutocomplete.chosen();
+            if (picked) return picked.isNew ? { bag: picked.name } : { bag_id: picked.id };
+            return bagInput.value.trim() ? null : { bag: null };
         }
 
         // Item names come from history, ranked by the server. Wired in add
@@ -1302,15 +1325,17 @@
                 if (ownerSelect.value === '' && members.some(m => m.id === suggestion.owner_id)) {
                     ownerSelect.value = String(suggestion.owner_id);
                 }
-                if (!bagInput.value.trim() && suggestion.bag_id != null) chooseBag(suggestion.bag_id);
+                if (!bagAutocomplete.chosen() && !bagInput.value.trim() && suggestion.bag_id != null) {
+                    chooseBag(suggestion.bag_id);
+                }
             },
             onForget: (suggestion) =>
                 requestJson(`/api/packing-list-items/suggestions/${suggestion.id}`, { method: 'DELETE' }),
         });
 
         // Bags come from the household's list, matched here: the list is
-        // short and already loaded. A name not on it becomes a new bag on save.
-        // Bags that share a name say whose each is.
+        // short and already loaded. Every bag says whose it is, and a name
+        // that would make a new bag is offered last as `+ Add "<name>"`.
         const bagAutocomplete = attachAutocomplete({
             input: bagInput,
             menu: document.getElementById('bag-suggestions'),
@@ -1320,12 +1345,28 @@
                 return bags.filter(b => b.name.toLowerCase().includes(q))
                     .sort((a, b) => Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)));
             },
-            label: (b) => {
-                if (bagLabel(b.id) === b.name) return { name: b.name };
-                const owner = members.find(m => m.id === b.owner_id);
-                return { name: b.name, detail: owner ? owner.name : EVERYONE };
+            label: (b) => ({ name: b.name, detail: bagOwnerName(b) }),
+            addOption: bagWouldBeNew,
+            // A new bag is made with no owner, so it reads as Everyone's.
+            chip: {
+                label: (b) => `${b.name} (${b.isNew ? EVERYONE : bagOwnerName(b)})`,
+                clearLabel: 'Clear bag',
+                // Enter on the chip is Enter in the bag: Save & Add Another
+                // in add mode, Save in edit mode.
+                onEnter: () => itemForm.requestSubmit(addingItem() ? addAnotherBtn : null),
             },
-            onAccept: (b) => chooseBag(b.id),
+        });
+
+        // A new bag's chip promises a bag the save will make. If the item's
+        // owner changes to somebody who already has a bag of that name, the
+        // save would use theirs instead, so the chip goes and the menu offers
+        // the bags of that name again. A picked bag is a bag by id and stays.
+        ownerSelect.addEventListener('change', () => {
+            const picked = bagAutocomplete.chosen();
+            if (!picked || !picked.isNew || bagWouldBeNew(picked.name)) return;
+            bagAutocomplete.clear();
+            bagInput.value = picked.name;
+            bagAutocomplete.search();
         });
 
         // Enter in the name or the bag is how a list is entered from the
@@ -1387,6 +1428,10 @@
             return `"${name}" added to ${day.name} on ${when}.`;
         }
 
+        function bagAddedMessage(name) {
+            return `"${name}" added to your bags.`;
+        }
+
         function closeItemModal() {
             hideModalOverlay('item-modal-overlay');
             itemContext = null;
@@ -1411,13 +1456,24 @@
             e.preventDefault();
             if (!itemContext) return;
             if (refuseBlankItemName()) return;
+            const bagFields = bagPayload();
+            if (!bagFields) {
+                // The menu would cover the message.
+                bagAutocomplete.close();
+                showFormMessage('item-bag-message', BAG_UNPICKED);
+                bagInput.focus();
+                return;
+            }
             const another = e.submitter === addAnotherBtn;
             const adding = !itemContext.item;
+            // A `+ Add` pick is offered only when the save makes the bag, so
+            // saving one is making one.
+            const newBagName = bagFields.bag ? bagFields.bag.trim() : null;
             const payload = {
                 name: nameInput.value,
                 note: document.getElementById('item-note').value || null,
-                owner_id: ownerSelect.value ? parseInt(ownerSelect.value, 10) : null,
-                ...bagPayload(),
+                owner_id: itemOwnerId(),
+                ...bagFields,
             };
             let saved;
             try {
@@ -1427,9 +1483,14 @@
                 else fail('Failed to save item');
                 return;
             }
-            // A typed bag name may have made a new bag. Which one it found
-            // depends on the owner too, so the list is simply read again.
-            if (payload.bag) await loadBags();
+            // A new bag was made: read the list again, and from here on the
+            // chip is that bag, by id, like any other.
+            let newBag = null;
+            if (newBagName) {
+                await loadBags();
+                newBag = bags.find(b => b.owner_id == null
+                    && b.name.toLowerCase() === newBagName.toLowerCase()) || null;
+            }
             if (itemContext.scope === 'day') {
                 replaceDay(saved);
                 itemContext.day = saved;
@@ -1445,15 +1506,22 @@
                 // person's (or one bag's) things at a time.
                 document.getElementById('item-name').value = '';
                 document.getElementById('item-note').value = '';
+                if (newBag) chooseBag(newBag.id);
                 // The list is behind the modal, so the add is said under the
-                // name. It is a status message, so a screen reader reads it,
-                // and announce() would read it twice.
+                // name, and a new bag under the bag. They are status messages,
+                // so a screen reader reads them, and announce() would read
+                // them twice.
                 showFormMessage('item-name-message', addedMessage(payload.name.trim()), 'status');
+                if (newBag) showFormMessage('item-bag-message', bagAddedMessage(newBag.name), 'status');
                 document.getElementById('item-name').focus();
             } else {
                 // The modal closes, so the list says it; a screen reader
-                // hears it through announce() in dialogs.js.
-                if (adding) announce(`Added ${payload.name.trim()}.`);
+                // hears it through announce() in dialogs.js. An edit is not
+                // announced, even one that made a bag.
+                if (adding) {
+                    const bagNote = newBag ? ` ${bagAddedMessage(newBag.name)}` : '';
+                    announce(`Added ${payload.name.trim()}.${bagNote}`);
+                }
                 closeItemModal();
             }
         });
