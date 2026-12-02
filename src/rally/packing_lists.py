@@ -548,6 +548,35 @@ def prune_bag_checks(db: Session, day: PackingListDay, bags: list[BagOnList]) ->
     return bool(stale)
 
 
+def prune_bag_readings(
+    db: Session, bags: list[BagOnList], *, template_id: int | None = None, day_id: int | None = None
+) -> bool:
+    """Delete a list's readings of bags no longer on it (#356), as
+    ``prune_bag_checks`` does grab checks: a reading nobody can see or reset
+    still decided whose a bag was there. A bag that comes back reads as the
+    level above has it. Pass one of ``template_id`` or ``day_id``. Returns
+    whether anything was deleted. Does not commit.
+
+    Readings of the bags still on the list stay, including those a removal
+    un-nested (``removed_from_bag_id``), which a resync needs."""
+    on_list = {bag.id for bag in bags}
+    if day_id is not None:
+        model, column, owner = PackingListDayBag, PackingListDayBag.day_id, day_id
+    else:
+        model, column = PackingListTemplateBag, PackingListTemplateBag.packing_list_template_id
+        owner = template_id
+    stale = [
+        bag_id
+        for (bag_id,) in db.query(model.bag_id).filter(column == owner)
+        if bag_id not in on_list
+    ]
+    if stale:
+        db.query(model).filter(column == owner, model.bag_id.in_(stale)).delete(
+            synchronize_session=False
+        )
+    return bool(stale)
+
+
 def nests_in_itself(
     db: Session,
     bag_id: int,

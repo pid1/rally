@@ -233,25 +233,34 @@ def _summaries(db: Session, rows: list[PackingListTemplate]) -> list[PackingList
 def _template_responses(
     db: Session, rows: list[PackingListTemplate]
 ) -> list[PackingListTemplateResponse]:
-    """Templates whole: items, in order, and the schedule each repeats on."""
+    """Templates whole: items, in order, and the schedule each repeats on.
+
+    A template's reading of a bag no longer on it is deleted here
+    (``logic.prune_bag_readings``, #356), the way a day's is."""
     schedules = {
         s.packing_list_template_id: s
         for s in db.query(PackingListTemplateSchedule).filter(
             PackingListTemplateSchedule.packing_list_template_id.in_([t.id for t in rows])
         )
     }
+    pruned = False
     responses = []
     for template, summary in zip(rows, _summaries(db, rows), strict=True):
         items = logic.ordered_template_items(db, template.id)
+        bags = logic.resolve_template_bags(db, template.id, items)
+        if logic.prune_bag_readings(db, bags, template_id=template.id):
+            pruned = True
         schedule = schedules.get(template.id)
         responses.append(
             PackingListTemplateResponse(
                 **summary.model_dump(),
                 items=[PackingListTemplateItemResponse.model_validate(i) for i in items],
-                bags=_bag_on_list_responses(logic.resolve_template_bags(db, template.id, items)),
+                bags=_bag_on_list_responses(bags),
                 schedule=_schedule_response(schedule, template.name) if schedule else None,
             )
         )
+    if pruned:
+        db.commit()
     return responses
 
 
@@ -284,8 +293,9 @@ def _day_responses(db: Session, rows: list[PackingListDay]) -> list[PackingListD
 
     A grab check whose bag has left a list from today on is deleted here
     (``logic.prune_bag_checks``), the one place every list is read through,
-    so a bag that comes back comes back unchecked. A past list is the archive
-    and keeps its checks.
+    so a bag that comes back comes back unchecked; so is the list's reading
+    of that bag (``logic.prune_bag_readings``, #356), so it comes back as the
+    level above has it. A past list is the archive and keeps both.
     """
     today = today_local_str(db)
     pruned = False
@@ -301,8 +311,10 @@ def _day_responses(db: Session, rows: list[PackingListDay]) -> list[PackingListD
         items = logic.list_template_items(db, [t.id for t in own_templates], contents)
         resolved = logic.resolve_day(db, day, items)
         bags = logic.resolve_day_bags(db, day, resolved)
-        if day.date >= today and logic.prune_bag_checks(db, day, bags):
-            pruned = True
+        if day.date >= today:
+            checks = logic.prune_bag_checks(db, day, bags)
+            readings = logic.prune_bag_readings(db, bags, day_id=day.id)
+            pruned = pruned or checks or readings
         lead = logic.pack_days_before(day, own_templates)
         responses.append(
             PackingListDayResponse(
@@ -678,25 +690,17 @@ def _require_bag_name_free(
 
 
 def _require_reading_free(
-    db: Session,
-    bag: PackingListBag,
-    owner_id: int | None,
-    *,
-    template_id: int | None,
-    day_id: int | None = None,
+    db: Session, bag: PackingListBag, owner_id: int | None, bags: list[logic.BagOnList]
 ) -> None:
     """A list cannot read two bags as one name and owner, any more than the
     household can hold them: giving the shared Cooler to Emma on a list where
-    Emma's own Cooler is hers is a ``409``."""
-    others = (
-        db.query(PackingListBag.id)
-        .filter(func.lower(PackingListBag.name) == bag.name.lower(), PackingListBag.id != bag.id)
-        .all()
-    )
-    if not others:
-        return
-    _, readings, _ = logic.readings_at(db, template_id=template_id, day_id=day_id)
-    if any(readings[other_id][0] == owner_id for (other_id,) in others):
+    Emma's own Cooler is hers is a ``409``.
+
+    Only the bags on the list (``bags``, as it reads them) count (#356). A
+    bag that has left the list is not on screen to change or reset, and two
+    bags only read as one when both are on it."""
+    name = bag.name.lower()
+    if any(b.id != bag.id and b.name.lower() == name and b.owner_id == owner_id for b in bags):
         raise _bag_clash(db, bag.name, owner_id)
 
 
@@ -900,9 +904,10 @@ def update_template_bag(
     """
     template = _get_template(db, template_id)
     bag = _get_bag(db, bag_id)
-    _require_on_list(_template_bags(db, template), bag_id)
+    bags = _template_bags(db, template)
+    _require_on_list(bags, bag_id)
     _require_owner(db, payload.owner_id)
-    _require_reading_free(db, bag, payload.owner_id, template_id=template.id)
+    _require_reading_free(db, bag, payload.owner_id, bags)
     _check_nesting(db, bag_id, payload.parent_bag_id, template_id=template.id)
     _set_template_reading(db, template.id, bag_id, payload.owner_id, payload.parent_bag_id)
     db.commit()
@@ -1551,13 +1556,7 @@ def update_day_bag(
         owner_id, parent_bag_id = logic.bag_reading(db, bag, template_id=None, day_id=day.id)
         if payload.owner_id is not UNSET:
             _require_owner(db, payload.owner_id)
-            _require_reading_free(
-                db,
-                bag,
-                payload.owner_id,
-                template_id=None,
-                day_id=day.id,
-            )
+            _require_reading_free(db, bag, payload.owner_id, bags)
             owner_id = payload.owner_id
         if payload.parent_bag_id is not UNSET:
             _check_nesting(
