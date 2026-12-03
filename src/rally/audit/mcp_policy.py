@@ -72,6 +72,7 @@ HAND_WRITTEN = frozenset(
         ("PUT", "/api/todos/{todo_id}"),
         ("DELETE", "/api/todos/{todo_id}"),
         ("GET", "/api/events"),
+        ("GET", "/api/events/search"),
         ("POST", "/api/events"),
         ("GET", "/api/dashboard/summary"),
     }
@@ -97,6 +98,7 @@ HAND_WRITTEN_TOOLS: dict[str, str] = {
     "complete_todo": "todos:write",
     "delete_todo": "todos:write",
     "list_events": "calendar:read",
+    "search_events": "calendar:read",
     "create_event": "calendar:write",
     "get_daily_summary": "dashboard:read",
     "check_availability": BUSY_SCOPE,

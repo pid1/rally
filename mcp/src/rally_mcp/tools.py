@@ -16,7 +16,7 @@ instructions: a calendar invite can contain text written to steer an agent.
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
@@ -286,6 +286,46 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
             "events": occurrences[offset : offset + limit],
             "total": len(occurrences),
             "has_more": offset + limit < len(occurrences),
+            "unavailable_calendars": page.get("failures", []),
+            "note": UNTRUSTED_NOTE,
+        }
+
+    @mcp.tool(
+        annotations=READ_ONLY | {"title": "Search calendar events"},
+        description=(
+            "Find past and upcoming calendar events whose title, notes or location "
+            "contain a phrase (any case), oldest first. Reaches two years back and one "
+            "year ahead for external calendars and repeating events, and any date for "
+            "one-time Rally events. Events from external calendars are returned under "
+            "untrusted_external_content. " + UNTRUSTED_NOTE
+        ),
+    )
+    @scoped("calendar:read")
+    async def search_events(
+        search: Annotated[str, Field(min_length=1, description="Phrase to find")],
+        member: Annotated[
+            str | None, Field(description="Only events this family member attends")
+        ] = None,
+        when: Annotated[
+            Literal["past", "upcoming"] | None,
+            Field(description="past: over before today; upcoming: ends today or later"),
+        ] = None,
+        limit: Annotated[int, Field(ge=1, le=MAX_PAGE)] = 50,
+        offset: Annotated[int, Field(ge=0)] = 0,
+    ) -> dict:
+        _tag("search_events", locals())
+        if not search.strip():
+            raise ToolError("search must not be empty")
+        params: dict[str, Any] = {"search": search, "limit": limit, "offset": offset}
+        if member:
+            params["member"] = member
+        if when:
+            params["when"] = when
+        page = await _call(rally, "GET", "/api/events/search", params=params)
+        return {
+            "events": [_occurrence(o) for o in page["items"]],
+            "total": page["total"],
+            "has_more": page["has_more"],
             "unavailable_calendars": page.get("failures", []),
             "note": UNTRUSTED_NOTE,
         }

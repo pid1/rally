@@ -9,6 +9,8 @@
  * Markup contract (the same element ids on every archive page):
  *
  *   #search-input, #search-btn, #search-clear   the toolbar's search group
+ *                                               (#search-clear is optional:
+ *                                               Calendar Search has none)
  *   #search-results-count                       the count, hidden unless searching
  *   #load-more-container > #btn-load-more       the footer
  *
@@ -43,9 +45,12 @@
         //   params        (URLSearchParams) => void — the page's own filters and sort
         //   resetFilters  () => void — clear chips, reset sort (no reload)
         //   onPage        (page) => void — called with each response, before render
+        //   onSearch      (term) => void — called when a search is submitted
+        //   countText     (total, term) => string — the count line's words, in
+        //                 place of 'N matching <noun>.'
         constructor(opts) {
             this.opts = Object.assign(
-                { params: () => {}, resetFilters: () => {}, onPage: () => {} },
+                { params: () => {}, resetFilters: () => {}, onPage: () => {}, onSearch: () => {} },
                 opts
             );
             this.items = [];       // every page loaded so far, in server order
@@ -63,7 +68,8 @@
                 }
             });
             this._el('search-btn').addEventListener('click', () => this.submitSearch());
-            this._el('search-clear').addEventListener('click', () => this.clearSearch());
+            const clear = this._el('search-clear');
+            if (clear) clear.addEventListener('click', () => this.clearSearch());
             this._el('btn-load-more').addEventListener('click', () => this.loadMore());
         }
 
@@ -110,7 +116,27 @@
             if (!value) return;
             this.searchTerm = value;
             this.opts.resetFilters();
+            this.opts.onSearch(value);
             return this.reload();
+        }
+
+        // Put a term in the field and make it the current search, without
+        // loading: for a page that reads its search from the address.
+        useSearch(term) {
+            this.searchTerm = term;
+            this._el('search-input').value = term;
+            this._updateSearchButton();
+        }
+
+        // Show no rows, no count and no Load more, without asking the server:
+        // for a page with nothing to ask yet. Drops any request still on its way.
+        clearResults() {
+            this.requestToken++;
+            this.items = [];
+            this.hasMore = false;
+            this._updateSearchCount(0);
+            this._setLoading(false);
+            this.render();
         }
 
         // Reset the page to its default state: no search, no filters, default sort.
@@ -183,8 +209,12 @@
                 el.hidden = true;
                 return;
             }
-            const [one, many] = this.opts.noun;
             el.hidden = false;
+            if (this.opts.countText) {
+                el.textContent = this.opts.countText(total, this.searchTerm);
+                return;
+            }
+            const [one, many] = this.opts.noun;
             el.textContent = total === 1 ? `1 matching ${one}.` : `${total} matching ${many}.`;
         }
 

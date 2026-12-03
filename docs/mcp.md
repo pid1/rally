@@ -59,6 +59,7 @@ instead of ids, pagination, and calendar content marked field by field.
 | `complete_todo` | Mark done (or not done) | write | `todos:write` |
 | `delete_todo` | Delete a to-do | **destructive** | `todos:write` |
 | `list_events` | Occurrences between two dates (≤ 31 days), paginated | read-only | `calendar:read` |
+| `search_events` | Past and upcoming events whose title, notes or location contain a phrase, oldest first, paginated | read-only | `calendar:read` |
 | `create_event` | New event on the family's Rally calendar | write | `calendar:write` |
 | `get_daily_summary` | Today's generated summary and the Daily Note | read-only | `dashboard:read` |
 

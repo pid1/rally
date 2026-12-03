@@ -34,6 +34,7 @@ from rally.calendars import cache as calendar_cache
 from rally.calendars import reminders as event_reminders
 from rally.calendars.describe import describe_recurrence
 from rally.calendars.inputs import EventTimeError, local_form_values, resolve_event_times
+from rally.calendars.search import search_occurrences
 from rally.database import get_db
 from rally.models import (
     Calendar,
@@ -64,6 +65,7 @@ from rally.schemas import (
     EventOverrideResponse,
     EventPackingListResponse,
     EventResponse,
+    EventSearchPage,
     EventUpdate,
     OccurrencePackingList,
     OccurrencePage,
@@ -74,7 +76,7 @@ from rally.schemas import (
     ReminderSpec,
 )
 from rally.utils.display import display_date, display_time
-from rally.utils.settings import local_timezone_name
+from rally.utils.settings import local_timezone_name, today_local_str
 from rally.utils.timezone import now_utc, today_local
 
 router = APIRouter(prefix="/api/events", tags=["events"])
@@ -540,11 +542,8 @@ def list_occurrences(
         # owner in as well would make every event on a shared native calendar
         # match its owner — including the ones explicitly assigned to somebody
         # else.
-        wanted = {name.strip().lower() for name in member if name.strip()}
         occurrences = [
-            occurrence
-            for occurrence in occurrences
-            if {name.lower() for name in occurrence.attendees} & wanted
+            occurrence for occurrence in occurrences if _matches_members(occurrence, member)
         ]
 
     return OccurrencePage(
@@ -554,6 +553,60 @@ def list_occurrences(
                 db, [_occurrence_response(occurrence, tz) for occurrence in occurrences]
             ),
         ),
+        failures=result.failures,
+    )
+
+
+SEARCH_PAGE_SIZE = 50
+SEARCH_MAX_PAGE = 200
+
+
+def _matches_members(occurrence: Occurrence, members: list[str]) -> bool:
+    """OR over names, matched on attendees alone (see ``list_occurrences``)."""
+    wanted = {name.strip().lower() for name in members if name.strip()}
+    if not wanted:
+        return True
+    return bool({name.lower() for name in occurrence.attendees} & wanted)
+
+
+@router.get("/search", response_model=EventSearchPage)
+def search_events(
+    search: str | None = Query(None, description="Phrase to find in titles, notes and locations"),
+    member: list[str] = Query(default=[]),
+    when: str | None = Query(None, pattern="^(past|upcoming)$"),
+    limit: int = Query(SEARCH_PAGE_SIZE, ge=1, le=SEARCH_MAX_PAGE),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """Calendar Search (#358): every past and upcoming event matching a phrase.
+
+    Oldest first. ``member`` narrows to attendees, as ``GET /api/events`` does;
+    ``when`` narrows by date — ``past`` is an occurrence over before today,
+    ``upcoming`` one that ends today or later, so an event still going today
+    is upcoming though its row sits under the day it started. ``total`` counts what the filters leave.
+    """
+    tz = _tz(db)
+    try:
+        calendar_cache.sync_if_stale(db, tz)
+    except Exception as exc:  # pragma: no cover - a sync must not fail a read
+        print(f"Calendar sync failed: {exc}")
+
+    result = search_occurrences(db, search or "", tz)
+    today = today_local_str(db)
+    occurrences = [
+        occurrence
+        for occurrence in result.occurrences
+        if _matches_members(occurrence, member)
+        and (when is None or (when == "past") == (occurrence.end_local_date < today))
+    ]
+    page = occurrences[offset : offset + limit]
+    return EventSearchPage(
+        items=_with_reminders(
+            db,
+            _with_packing_lists(db, [_occurrence_response(occurrence, tz) for occurrence in page]),
+        ),
+        has_more=offset + limit < len(occurrences),
+        total=len(occurrences),
         failures=result.failures,
     )
 
