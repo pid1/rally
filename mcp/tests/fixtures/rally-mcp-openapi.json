@@ -1248,6 +1248,11 @@
       "title": "Occurrence Date",
       "type": "string"
      },
+     "own_attendees": {
+      "default": false,
+      "title": "Own Attendees",
+      "type": "boolean"
+     },
      "own_reminders": {
       "default": false,
       "title": "Own Reminders",
@@ -2925,6 +2930,14 @@
       "title": "All Day",
       "type": "boolean"
      },
+     "attendee_ids": {
+      "default": [],
+      "items": {
+       "type": "integer"
+      },
+      "title": "Attendee Ids",
+      "type": "array"
+     },
      "attendees": {
       "default": [],
       "items": {
@@ -2932,6 +2945,11 @@
       },
       "title": "Attendees",
       "type": "array"
+     },
+     "attendees_own": {
+      "default": false,
+      "title": "Attendees Own",
+      "type": "boolean"
      },
      "booked_by_connection": {
       "default": false,

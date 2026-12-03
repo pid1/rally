@@ -69,6 +69,12 @@ class Occurrence:
     # Everyone this occurrence belongs to: the union of the member names whose
     # calendars carried it, plus the explicit attendees of a native event.
     attendees: tuple[str, ...] = ()
+    # Native events only: the same people by member id, as the edit form
+    # checks them, and whether they are this occurrence's own list rather
+    # than the series' (#360). Empty for an occurrence that fell back to its
+    # calendar's owner, since nobody was named.
+    attendee_ids: tuple[int, ...] = ()
+    attendees_own: bool = False
     # Native events only. ``occurrence_date`` is the local date of the
     # *original* occurrence in the series, which is the identity an override
     # is keyed on — a moved occurrence keeps the date it was moved from.

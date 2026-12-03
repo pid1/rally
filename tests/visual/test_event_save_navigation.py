@@ -67,7 +67,10 @@ def _add(page, calendar, title: str, start: str, end: str) -> str:
             document.getElementById('live-status').textContent = '';
             openAddEventModal();
             document.getElementById('event-title').value = title;
-            document.getElementById('event-calendar').value = String(calendarId);
+            const select = document.getElementById('event-calendar');
+            select.value = String(calendarId);
+            // As a pick does: it checks the calendar's owner (#360).
+            select.dispatchEvent(new Event('change'));
             document.getElementById('event-start-time').value = start;
             document.getElementById('event-end-time').value = end;
             document.getElementById('btn-save-event').click();

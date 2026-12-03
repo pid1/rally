@@ -99,11 +99,54 @@ function renderAttendeeCheckboxes() {
         .join('') || '<small>No family members yet — add one in Settings.</small>';
     box.querySelectorAll('input').forEach(input => {
         input.addEventListener('change', updateNotifyHelp);
+        input.addEventListener('change', () => clearFormMessage('event-attendees-message'));
     });
 }
 
 function checkedAttendeeIds() {
     return [...document.querySelectorAll('#event-attendees input:checked')].map(i => Number(i.value));
+}
+
+/* The people the form opened on, by id: the occurrence's own list when
+   it has one, marked `(changed)`, else the series' (#360). */
+let attendeesOpened = [];
+
+function setAttendeesForm(ids, own = false) {
+    attendeesOpened = [...ids];
+    document.querySelectorAll('#event-attendees input').forEach(input => {
+        input.checked = ids.includes(Number(input.value));
+    });
+    document.getElementById('event-attendees-changed').hidden = !own;
+}
+
+/* Attendees travel only when they changed, the habit `remindersChange()`
+   keeps: editing the title of one Tuesday must not give it a list of
+   its own. A new event always says who is on it. */
+function attendeesChange() {
+    const checked = checkedAttendeeIds();
+    if (editingEvent && sameReminders(checked.map(String), attendeesOpened.map(String))) return {};
+    return { attendee_ids: checked };
+}
+
+/* `All events` and `This and following` change the series' list, and
+   the form shows one occurrence's. Apply what the form added and
+   removed to the series', as `seriesReminders()` does. */
+function seriesAttendees() {
+    const checked = checkedAttendeeIds();
+    const removed = new Set(attendeesOpened.filter(id => !checked.includes(id)));
+    const series = (editingEvent.attendee_ids || []).filter(id => !removed.has(id));
+    return [...series, ...checked.filter(id => !series.includes(id) && !attendeesOpened.includes(id))];
+}
+
+const AT_LEAST_ONE_ATTENDEE = 'Events need at least one attendee.';
+
+/* Every event needs somebody on it. Returns true when it refused. */
+function refuseNoAttendees(ids) {
+    if (ids.length || !familyMembers.length) return false;
+    showFormMessage('event-attendees-message', AT_LEAST_ONE_ATTENDEE);
+    const first = document.querySelector('#event-attendees input');
+    if (first) first.focus();
+    return true;
 }
 
 /* Grouped by owner rather than listed flat: a member may own more than
@@ -716,6 +759,10 @@ function openAddEventModal(dateIso) {
     document.getElementById('event-end-date').value = day;
 
     applyRuleToForm(null, day);
+    setAttendeesForm([]);
+    // The only calendar is preselected rather than picked, and its owner
+    // is checked the same way a pick would (#360).
+    if (nativeCalendars.length === 1) checkCalendarOwner();
     setPackingForm([]);
     setRemindersForm([]);
 
@@ -770,9 +817,8 @@ async function openEditEventModal(occurrence) {
     // `rruleFor` reads the date half either way; slicing keeps the
     // stored rule and the live form value in the same shape.
     applyRuleToForm(editingEvent.rrule, editingEvent.start.slice(0, 10));
-    document.querySelectorAll('#event-attendees input').forEach(input => {
-        input.checked = editingEvent.attendee_ids.includes(Number(input.value));
-    });
+    // This occurrence's people, not the series' (#360).
+    setAttendeesForm(occurrence.attendee_ids ?? editingEvent.attendee_ids, occurrence.attendees_own);
 
     /* Opens on where this occurrence actually sits, which is not always
        the series' calendar: an override may have moved this one date.
@@ -1233,7 +1279,7 @@ function formPayload() {
         end,
         ...rruleChange(document.getElementById('event-repeat').value, start, allDay),
         ...remindersChange(),
-        attendee_ids: checkedAttendeeIds(),
+        ...attendeesChange(),
         calendar_id: Number(document.getElementById('event-calendar').value) || null,
         ...packingChange()
     };
@@ -1280,6 +1326,7 @@ function eventFormReady(payload, scope) {
         return false;
     }
     if (nativeCalendars.length && refuseNoCalendar()) return false;
+    if (refuseNoAttendees(checkedAttendeeIds())) return false;
     if (refuseReminders()) return false;
     // A new list needs a name, or a template to be named after.
     const unnamed = packingChosen.findIndex(list => list.composing && !list.name.trim() && !list.template_ids.length);
@@ -1351,6 +1398,12 @@ async function saveEvent(scope, adopt = false, release = null) {
     }
     if (editingEvent && scope !== 'this' && payload.reminders) {
         payload.reminders = seriesReminders();
+    }
+    if (editingEvent && scope !== 'this' && payload.attendee_ids) {
+        payload.attendee_ids = seriesAttendees();
+        // Taking off the series' last person from an occurrence that had
+        // its own list: still nobody on the series.
+        if (refuseNoAttendees(payload.attendee_ids)) return;
     }
 
     /* An edit that did not touch the times says nothing about them, so
@@ -1535,10 +1588,13 @@ function openDetail(occurrence) {
     } else if (occurrence.recurring) {
         rows.push(['repeats', 'Repeats', 'Yes — Rally could not read the schedule.']);
     }
-    rows.push(
-        ['where', 'Where', occurrence.location || '—'],
-        ['who', 'Who', occurrence.attendees.length ? occurrence.attendees.join(', ') : (occurrence.member || 'Nobody in particular')]
-    );
+    /* An occurrence with a list of its own says so, as Reminders does
+       (#360). Built as markup for the mark, so the names are escaped. */
+    const who = occurrence.attendees.length ? occurrence.attendees.join(', ') : (occurrence.member || 'Nobody in particular');
+    rows.push(['where', 'Where', occurrence.location || '—']);
+    rows.push(occurrence.attendees_own
+        ? ['who', 'Who', `${escapeHtml(who)} <span class="item-mark">(changed)</span>`, true]
+        : ['who', 'Who', who]);
     /* Each list links to the Packing Lists page. Built as markup, so
        each name is escaped here. */
     if ((occurrence.packing_lists || []).length) {

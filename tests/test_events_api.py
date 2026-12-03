@@ -770,8 +770,10 @@ def test_this_scope_moving_back_to_the_series_calendar_clears_the_override(
     assert _occurrences(client)[0]["member"] == "Dad"
 
 
-def test_a_moved_occurrence_answers_to_its_new_owners_filter(client, two_calendars):
+def test_a_moved_occurrence_answers_to_its_new_owners_filter(client, db_session, two_calendars):
     """The filter matches on attendees, and an unattended event's attendee is its owner."""
+    from rally.models import EventAttendee
+
     created = _create(
         client,
         calendar_id=two_calendars["from"].id,
@@ -779,6 +781,10 @@ def test_a_moved_occurrence_answers_to_its_new_owners_filter(client, two_calenda
         rrule="FREQ=WEEKLY;BYDAY=TU",
         title="Soccer practice",
     )
+    # An event is created with its owner on it (#360); only deleting a member
+    # can leave one with nobody (#361), which is when the owner is the fallback.
+    db_session.query(EventAttendee).filter_by(event_id=created["id"]).delete()
+    db_session.commit()
 
     client.put(
         f"/api/events/{created['id']}",

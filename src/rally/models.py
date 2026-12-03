@@ -290,17 +290,31 @@ class EventAttendee(Base):
     in SQLite means loading the whole window and filtering in Python, which is
     fine for the planner's seven rows and not for a month. Notifications make
     the same case twice: the recipients of a reminder are exactly this table.
+
+    ``occurrence_date`` is NULL for the series' attendees, or the original date
+    of one occurrence whose override has ``own_attendees`` (#360): that
+    occurrence reads only its own rows, the way ``event_reminders`` works. The
+    unique index is over ``IFNULL`` because SQLite treats NULLs as distinct.
     """
 
     __tablename__ = "event_attendees"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     event_id: Mapped[int] = mapped_column(Integer, index=True)
+    occurrence_date: Mapped[str | None] = mapped_column(
+        String(10), nullable=True
+    )  # YYYY-MM-DD, original local date; NULL for the whole series
     family_member_id: Mapped[int] = mapped_column(Integer, index=True)
     created_at: Mapped[datetime] = mapped_column(default=now_utc)
 
     __table_args__ = (
-        Index("ix_event_attendees_unique", "event_id", "family_member_id", unique=True),
+        Index(
+            "ix_event_attendees_unique",
+            "event_id",
+            text("IFNULL(occurrence_date, '')"),
+            "family_member_id",
+            unique=True,
+        ),
     )
 
 
@@ -339,6 +353,9 @@ class EventOverride(Base):
     # only the ``event_reminders`` rows on its date, an empty list meaning "no
     # reminders this time". False reads the series'.
     own_reminders: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # This occurrence keeps an attendee list of its own (#360): it reads only
+    # the ``event_attendees`` rows on its date. False reads the series'.
+    own_attendees: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     created_at: Mapped[datetime] = mapped_column(default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(default=now_utc, onupdate=now_utc)
 

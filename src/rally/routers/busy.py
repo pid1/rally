@@ -47,6 +47,7 @@ from sqlalchemy.orm import Session
 
 from rally.audit import context as audit_context
 from rally.audit import recorder
+from rally.calendars import attendees as event_attendees
 from rally.calendars import busy as busy_calc
 from rally.database import get_db
 from rally.models import Event, EventAttendee, FamilyMember
@@ -481,7 +482,9 @@ def book_appointment(
         )
         db.add(event)
         db.flush()
-        for member_id in member_ids:
+        # A booking for nobody in particular is on the calendar's owner, since
+        # every event has somebody on it (#360).
+        for member_id in member_ids or event_attendees.valid_ids(db, [calendar.family_member_id]):
             db.add(EventAttendee(event_id=event.id, family_member_id=member_id))
         _record(db, "busy.book_appointment", commit=False, result_size=1, event_id=event.id)
         db.commit()

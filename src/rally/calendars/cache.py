@@ -174,7 +174,7 @@ def occurrence_from_dict(raw: dict) -> Occurrence:
         value = raw[f.name]
         if f.name in _DATETIME_FIELDS and isinstance(value, str):
             value = datetime.fromisoformat(value)
-        elif f.name == "attendees" and isinstance(value, list):
+        elif f.name in ("attendees", "attendee_ids") and isinstance(value, list):
             value = tuple(value)
         kwargs[f.name] = value
     return Occurrence(**kwargs)
