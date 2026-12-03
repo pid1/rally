@@ -1526,6 +1526,41 @@
     "title": "EventResponse",
     "type": "object"
    },
+   "EventSearchPage": {
+    "description": "One page of Calendar Search results (#358), oldest first.\n\n``failures`` names the external calendars whose last sync failed, as\n``OccurrencePage`` does, so the page can say why a result may be missing.",
+    "properties": {
+     "failures": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Failures",
+      "type": "array"
+     },
+     "has_more": {
+      "title": "Has More",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/OccurrenceResponse"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "has_more",
+     "total"
+    ],
+    "title": "EventSearchPage",
+    "type": "object"
+   },
    "EventUpdate": {
     "description": "Partial update. ``UNSET`` distinguishes \"leave alone\" from \"clear\".",
     "properties": {
@@ -13339,6 +13374,7 @@
   "get_daily_summary": "dashboard:read",
   "list_events": "calendar:read",
   "list_todos": "todos:read",
+  "search_events": "calendar:read",
   "update_todo": "todos:write"
  }
 }

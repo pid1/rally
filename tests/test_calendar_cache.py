@@ -298,6 +298,57 @@ class TestSyncing:
         # The conditional header must actually have been sent.
         assert mock_requests.calls[-1]["kwargs"]["headers"]["If-None-Match"] == 'W/"v1"'
 
+    def _narrow(self, db_session):
+        """Make the stored row look expanded over the old 30/210-day window."""
+        row = db_session.query(CalendarCache).one()
+        row.window_start = (_today() - timedelta(days=30)).isoformat()
+        row.window_end = (_today() + timedelta(days=210)).isoformat()
+        db_session.commit()
+        return row
+
+    def test_a_narrower_stored_window_re_expands_an_unchanged_body(
+        self, db_session, ics_calendar, mock_requests
+    ):
+        """#358 widened the window. A quiet feed must not keep the narrower
+        one forever just because its body hashes the same."""
+        mock_requests.set_response(text=self._feed())
+        calendar_cache.sync_calendars(db_session, TZ)
+        self._narrow(db_session)
+
+        summary = calendar_cache.sync_calendars(db_session, TZ)
+
+        assert summary["synced"] == 1
+        assert summary["unchanged"] == 0
+        start_day, end_day = calendar_cache.cache_window(TZ)
+        row = db_session.query(CalendarCache).one()
+        assert (row.window_start, row.window_end) == (start_day.isoformat(), end_day.isoformat())
+
+    def test_a_narrower_stored_window_sends_no_validator(
+        self, db_session, ics_calendar, mock_requests
+    ):
+        """A 304 would keep the narrower expansion, so it is not asked for."""
+        mock_requests.set_response(text=self._feed())
+        calendar_cache.sync_calendars(db_session, TZ)
+        row = self._narrow(db_session)
+        row.etag = 'W/"v1"'
+        db_session.commit()
+
+        calendar_cache.sync_calendars(db_session, TZ)
+
+        headers = mock_requests.calls[-1]["kwargs"].get("headers") or {}
+        assert "If-None-Match" not in headers
+
+    def test_covers_window(self):
+        start, end = date(2026, 1, 1), date(2026, 12, 31)
+        row = CalendarCache(window_start="2025-12-01", window_end="2027-01-01")
+        assert calendar_cache.covers_window(row, start, end)
+        row.window_end = "2026-12-30"
+        assert not calendar_cache.covers_window(row, start, end)
+        assert not calendar_cache.covers_window(None, start, end)
+        assert not calendar_cache.covers_window(
+            CalendarCache(window_start="x", window_end="y"), start, end
+        )
+
     def _recolor(self, db_session, color):
         member = db_session.query(FamilyMember).filter_by(name="Jon").one()
         member.color = color
@@ -645,11 +696,13 @@ class TestCaldavSyncTokens:
         return cal
 
     def _seed_cache(self, db_session, cal, tokens=None):
+        # Expanded over today's whole window, or the sync rightly refetches it.
+        start_day, end_day = calendar_cache.cache_window(TZ)
         row = CalendarCache(
             calendar_id=cal.id,
             occurrences=[calendar_cache.occurrence_to_dict(_occ(calendar_id=cal.id))],
-            window_start="2026-01-01",
-            window_end="2027-12-31",
+            window_start=start_day.isoformat(),
+            window_end=end_day.isoformat(),
             sync_tokens=tokens,
         )
         db_session.add(row)
@@ -712,6 +765,24 @@ class TestCaldavSyncTokens:
         summary = calendar_cache.sync_calendars(db_session, TZ)
 
         assert summary["synced"] == 1, "an unsupported server must fall back, not fail"
+
+    def test_a_narrower_stored_window_never_probes(self, db_session, caldav_calendar, monkeypatch):
+        """An unchanged sync token would keep the narrower expansion (#358)."""
+        row = self._seed_cache(db_session, caldav_calendar, {"cal-a": "tok-1"})
+        row.window_end = (_today() + timedelta(days=210)).isoformat()
+        db_session.commit()
+
+        import rally.caldav_client as cc
+
+        def must_not_probe(*a, **k):
+            raise AssertionError("a row expanded over a narrower window must be refetched")
+
+        monkeypatch.setattr(cc, "sync_probe", must_not_probe)
+        monkeypatch.setattr(cc, "fetch_apple_caldav", lambda *a, **k: [])
+
+        summary = calendar_cache.sync_calendars(db_session, TZ)
+
+        assert summary["synced"] == 1
 
     def test_the_first_sync_never_probes(self, db_session, caldav_calendar, monkeypatch):
         """With no cached occurrences there is nothing to skip, and no baseline

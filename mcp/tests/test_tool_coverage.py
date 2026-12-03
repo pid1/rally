@@ -26,6 +26,7 @@ SAMPLE_ARGS = {
     "complete_todo": {"todo_id": 10},
     "delete_todo": {"todo_id": 10},
     "list_events": {"start": "2026-10-27"},
+    "search_events": {"search": "swim"},
     "create_event": {"title": "x", "start": "2026-10-27T10:00"},
     "get_daily_summary": {},
     "check_availability": {
@@ -47,6 +48,7 @@ DESTRUCTIVE = {"delete_todo"}
 READ_ONLY = {
     "list_todos",
     "list_events",
+    "search_events",
     "get_daily_summary",
     "check_availability",
     "find_free_slots",

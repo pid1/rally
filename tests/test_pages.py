@@ -20,6 +20,7 @@ STATIC = TEMPLATES.parent / "static"
         "/meal-planner/previous",
         "/settings",
         "/calendar",
+        "/calendar/search",
     ],
 )
 def test_page_renders_html(client, path):
@@ -71,6 +72,43 @@ def test_old_meal_page_urls_are_gone(client, path):
 def test_meal_planner_links_to_previous_meals_and_back(client):
     assert 'href="/meal-planner/previous"' in client.get("/meal-planner").text
     assert 'href="/meal-planner"' in client.get("/meal-planner/previous").text
+
+
+def test_calendar_and_calendar_search_link_to_each_other(client):
+    """#358: the calendar's search box opens Calendar Search, which leads back."""
+    calendar = client.get("/calendar").text
+    search = client.get("/calendar/search").text
+    assert 'action="/calendar/search"' in calendar
+    assert 'name="q"' in calendar
+    assert 'href="/calendar">Back to calendar</a>' in search
+    assert "<title>Rally — Calendar Search</title>" in search
+
+
+@pytest.mark.parametrize("path", ["/calendar", "/calendar/search"])
+def test_both_calendar_pages_share_the_event_modals(client, path):
+    """#358: one copy of the event form and the detail view, so a result opens
+    and edits exactly as it does on the calendar."""
+    html = client.get(path).text
+    assert html.count('id="event-modal-overlay"') == 1
+    assert html.count('id="detail-modal-overlay"') == 1
+    assert html.count('id="event-scope-modal-overlay"') == 1
+    assert html.count("/static/event_modals.js") == 1
+    assert html.count("/static/agenda.js") == 1
+
+
+def test_calendar_search_marks_calendar_in_the_sidebar(client):
+    html = client.get("/calendar/search").text
+    assert re.search(r'href="/calendar"[^>]*aria-current="page"', html)
+
+
+def test_calendar_search_filters_by_who_and_when(client):
+    html = client.get("/calendar/search").text
+    assert 'id="filter-member-chips"' in html
+    assert 'data-value="past">Past</button>' in html
+    assert 'data-value="upcoming">Upcoming</button>' in html
+    assert 'id="filter-clear">Clear Filters</button>' in html
+    # No Clear Search: a new search replaces the old one.
+    assert 'id="search-clear"' not in html
 
 
 def test_static_css_sets_no_cache(client):
@@ -230,6 +268,7 @@ FREE_TEXT_PAGES = [
     "/preparedness",
     "/go-list",
     "/calendar",
+    "/calendar/search",
 ]
 
 
@@ -317,11 +356,18 @@ def test_settings_scopes_its_defaults_to_this_device(client):
     assert "RallyDevice.deviceId()" in html
 
 
+def _event_form(client):
+    """The calendar page plus the event modals' script (#358), which both
+    calendar pages load: the form's markup is rendered into the page, its
+    behavior lives in static/event_modals.js."""
+    return client.get("/calendar").text + (STATIC / "event_modals.js").read_text()
+
+
 def test_the_event_modal_asks_what_to_pack(client):
     """#270: the event modal's packing lists reuse Manage Bags' add row. #281:
     it offers a new named list beside the templates, and `Put on` is gone —
     a list goes on the event's first day."""
-    html = client.get("/calendar").text
+    html = _event_form(client)
     assert 'id="event-packing-group"' in html
     assert '<div class="manage-row" id="event-packing-add-row">' in html
     assert ">What to pack</label>" in html
@@ -569,7 +615,7 @@ def test_calendar_asks_and_refuses_through_the_shared_dialog(client):
     """#272: the calendar asks before deleting an event, and before a move
     adopts a packing list already on the day, in the shared dialog with the
     names in bold; its form checks read under the field they are about."""
-    html = client.get("/calendar").text
+    html = _event_form(client)
     assert "title: 'Delete event'" in html
     assert "moves ? 'Move event' : 'Use packing list'" in html
     assert "function joinNames" not in html
@@ -611,7 +657,7 @@ def test_custom_schedule_is_detached_rather_than_hidden(client):
     """Safari ignores `hidden` on an <option>, so `Custom schedule` was offered
     on every new event. It is detached at load and put back only for a stored
     rule the custom controls cannot show — the VIEW_ONLY_OPTIONS treatment."""
-    html = client.get("/calendar").text
+    html = _event_form(client)
     assert '<option value="other">Custom schedule</option>' in html
     assert '<option value="other" hidden>' not in html
     assert "OTHER_REPEAT_OPTION.remove();" in html
@@ -621,7 +667,7 @@ def test_custom_schedule_is_detached_rather_than_hidden(client):
 def test_only_the_save_button_saves_an_event(client):
     """Enter in a field of the event form must not submit it: the browser's
     implicit submission is turned off, so only the Save button saves."""
-    html = client.get("/calendar").text
+    html = _event_form(client)
     guard = html[html.index("document.getElementById('event-form').addEventListener('keydown'") :]
     guard = guard[: guard.index("});")]
     assert "event.key !== 'Enter'" in guard
@@ -694,6 +740,7 @@ DATE_PAGES = [
     "/shopping",
     "/shopping/purchased",
     "/calendar",
+    "/calendar/search",
     "/notes",
     "/notes/previous",
     "/meal-planner",

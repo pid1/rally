@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% set nav_active = "calendar" %}
+{% block title %}Calendar Search{% endblock %}
+{% block subtitle %}Calendar Search{% endblock %}
+{% block head %}
+<script src="/static/phone_links.js?v={{ css_version }}"></script>
+<script src="/static/agenda.js?v={{ css_version }}"></script>
+<script src="/static/archive_list.js?v={{ css_version }}"></script>
+{% endblock %}
+
+{% block content %}
+    <div class="page stack">
+        <header class="page-header">
+            <div class="page-header-row">
+                <h2>Calendar Search</h2>
+            </div>
+            <div class="page-header-meta">
+                <a class="link-quiet" href="/calendar">Back to calendar</a>
+            </div>
+        </header>
+
+        <!-- The archives' toolbar (#358): Who and When, then Search with no
+             Clear Search, as on /calendar, then Clear Filters, which leaves the
+             search alone. -->
+        <div class="toolbar">
+            <div class="toolbar-group">
+                <span class="toolbar-label" id="member-label">Who</span>
+                <div class="filter-chips" id="filter-member-chips" role="group" aria-labelledby="member-label"></div>
+            </div>
+            <div class="toolbar-group">
+                <span class="toolbar-label" id="when-label">When</span>
+                <div class="filter-chips" id="filter-when-chips" role="group" aria-labelledby="when-label">
+                    <button type="button" class="filter-chip" data-value="past">Past</button>
+                    <button type="button" class="filter-chip" data-value="upcoming">Upcoming</button>
+                </div>
+            </div>
+            <div class="toolbar-search">
+                <label class="toolbar-label" for="search-input">Search</label>
+                <div class="toolbar-search-controls">
+                    <input type="text" id="search-input" class="search-input"
+                           placeholder="Search events" autocomplete="off">
+                    <button type="button" class="btn" id="search-btn" disabled>Search</button>
+                </div>
+            </div>
+            <div class="search-results-count" id="search-results-count" hidden></div>
+            <div class="toolbar-reset">
+                <button type="button" class="btn btn--quiet" id="filter-clear">Clear Filters</button>
+            </div>
+        </div>
+
+        <div id="calendar-notice" class="calendar-notice" style="display:none;"></div>
+
+        <div class="list-container" id="search-results"></div>
+
+        <div class="load-more-container" id="load-more-container" style="display:none;">
+            <button type="button" class="btn" id="btn-load-more">Load more</button>
+        </div>
+    </div>
+
+    {% include "_event_modals.html" %}
+
+    <script>
+        let selectedMembers = new Set();
+        let selectedWhen = null;  // 'past', 'upcoming', or null for both
+
+        function renderMemberChips() {
+            document.getElementById('filter-member-chips').innerHTML = familyMembers
+                .map(m => `<button type="button" class="filter-chip${selectedMembers.has(m.name) ? ' active' : ''}" data-value="${escapeHtml(m.name)}">${escapeHtml(m.name)}</button>`)
+                .join('');
+        }
+
+        function renderWhenChips() {
+            document.querySelectorAll('#filter-when-chips .filter-chip').forEach(chip => {
+                chip.classList.toggle('active', chip.dataset.value === selectedWhen);
+            });
+        }
+
+        function filtered() {
+            return selectedMembers.size > 0 || selectedWhen !== null;
+        }
+
+        /* Results span years, so a heading carries its year unless it is this
+           one, and today's says so, as the Agenda view's does. A result sits
+           once, under the day it starts, with its start time (#358). */
+        function resultsHtml(items) {
+            const today = todayIso();
+            const days = [];
+            items.forEach((occurrence, index) => {
+                const last = days[days.length - 1];
+                if (last && last.iso === occurrence.start_date) last.rows.push([occurrence, index]);
+                else days.push({ iso: occurrence.start_date, rows: [[occurrence, index]] });
+            });
+            return days.map(day => {
+                const heading = formatDate(day.iso, {
+                    weekday: true, month: 'long', year: 'unlessThisYear', today,
+                });
+                const rows = day.rows
+                    .map(([occurrence, index]) => agendaRowHtml(
+                        occurrence, index, occurrence.all_day ? 'All day' : occurrence.time_label))
+                    .join('');
+                return `<div class="agenda-day"><div class="agenda-heading">${escapeHtml(heading)}${day.iso === today ? ' · Today' : ''}</div>${rows}</div>`;
+            }).join('');
+        }
+
+        const archive = new ArchiveList({
+            endpoint: '/api/events/search',
+            container: 'search-results',
+            noun: ['result', 'results'],
+            countText: (total, term) => `${total} ${total === 1 ? 'result' : 'results'} for “${term}”`
+                + (filtered() ? ' (filtered)' : ''),
+            render: resultsHtml,
+            // Nothing at all until somebody searches: no count, no empty state.
+            emptyMessage: () => archive.searchTerm ? 'No events match your search.' : null,
+            loadingText: 'Searching…',
+            errorText: 'Could not search the calendar.',
+            params: (params) => {
+                selectedMembers.forEach(name => params.append('member', name));
+                if (selectedWhen) params.set('when', selectedWhen);
+            },
+            // A new search starts unfiltered, the archives' rule.
+            resetFilters: () => {
+                selectedMembers.clear();
+                selectedWhen = null;
+                renderMemberChips();
+                renderWhenChips();
+            },
+            onSearch: (term) => {
+                history.pushState({ q: term }, '', `/calendar/search?${new URLSearchParams({ q: term })}`);
+            },
+            onPage: (page) => renderNotice(page.failures || []),
+        });
+
+        /* The search the address names. Back and Forward step through
+           searches, each starting unfiltered. */
+        function searchFromAddress() {
+            const term = (new URLSearchParams(window.location.search).get('q') || '').trim();
+            archive.useSearch(term);
+            selectedMembers.clear();
+            selectedWhen = null;
+            renderMemberChips();
+            renderWhenChips();
+            if (term) {
+                archive.reload();
+            } else {
+                archive.clearResults();
+                renderNotice([]);
+            }
+        }
+
+        function reloadIfSearching() {
+            if (archive.searchTerm) archive.reload();
+        }
+
+        // After an edit, a delete or a confirmed booking, the results reload
+        // where they stand, keeping the pages already loaded.
+        eventModalHooks.saved = () => archive.refresh();
+        eventModalHooks.changed = () => archive.refresh();
+        eventModalHooks.familyLoaded = renderMemberChips;
+
+        document.getElementById('filter-member-chips').addEventListener('click', (event) => {
+            const chip = event.target.closest('.filter-chip');
+            if (!chip) return;
+            const name = chip.dataset.value;
+            if (selectedMembers.has(name)) selectedMembers.delete(name); else selectedMembers.add(name);
+            chip.classList.toggle('active');
+            reloadIfSearching();
+        });
+
+        // At most one of Past and Upcoming; clicking the one that is on turns
+        // it off, which shows both.
+        document.getElementById('filter-when-chips').addEventListener('click', (event) => {
+            const chip = event.target.closest('.filter-chip');
+            if (!chip) return;
+            selectedWhen = selectedWhen === chip.dataset.value ? null : chip.dataset.value;
+            renderWhenChips();
+            reloadIfSearching();
+        });
+
+        document.getElementById('filter-clear').addEventListener('click', () => {
+            selectedMembers.clear();
+            selectedWhen = null;
+            renderMemberChips();
+            renderWhenChips();
+            reloadIfSearching();
+        });
+
+        const results = document.getElementById('search-results');
+        results.addEventListener('click', (event) => {
+            const row = event.target.closest('[data-occurrence]');
+            if (!row || event.target.closest('a')) return;
+            const occurrence = archive.items[Number(row.dataset.occurrence)];
+            if (occurrence) openDetail(occurrence);
+        });
+        results.addEventListener('keydown', (event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            const row = event.target.closest('[data-occurrence]');
+            if (!row) return;
+            event.preventDefault();
+            row.click();
+        });
+
+        window.addEventListener('popstate', searchFromAddress);
+
+        (async function init() {
+            await Promise.all([fetchFamilyMembers(), fetchNativeCalendars(), fetchPackingTemplates()]);
+            searchFromAddress();
+        })();
+    </script>
+{% endblock %}

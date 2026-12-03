@@ -319,13 +319,22 @@ def collect_native(
     window_end: datetime,
     local_tz: ZoneInfo,
     calendar_ids: list[int] | None = None,
+    event_ids: list[int] | None = None,
 ) -> list[Occurrence]:
-    """Expand every native event the given calendars hold."""
+    """Expand every native event the given calendars hold.
+
+    ``event_ids`` narrows it to those events, for a caller that has already
+    chosen them (Calendar Search's one-time events outside its window).
+    """
     query = db.query(Event)
     if calendar_ids is not None:
         if not calendar_ids:
             return []
         query = query.filter(Event.calendar_id.in_(calendar_ids))
+    if event_ids is not None:
+        if not event_ids:
+            return []
+        query = query.filter(Event.id.in_(event_ids))
     events = query.all()
     if not events:
         return []

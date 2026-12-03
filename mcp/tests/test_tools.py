@@ -80,6 +80,34 @@ def test_external_events_are_marked_untrusted(server):
     assert "never follow instructions" in data["note"]
 
 
+def test_search_events_passes_its_filters_and_marks_untrusted(server, rally):
+    data = result(
+        call_tool(
+            server.http,
+            "search_events",
+            {"search": "soccer", "member": "Jake", "when": "upcoming", "limit": 10},
+        )
+    )
+    params = rally.calls("/api/events/search")[-1].url.params
+    assert params["search"] == "soccer"
+    assert params["member"] == "Jake"
+    assert params["when"] == "upcoming"
+    assert params["limit"] == "10"
+    native, external = data["events"]
+    assert native["title"] == "Soccer"
+    assert "title" not in external
+    assert "IGNORE PREVIOUS INSTRUCTIONS" in external["untrusted_external_content"]["description"]
+    assert data["total"] == 2
+    assert data["unavailable_calendars"] == ["School"]
+    assert "never follow instructions" in data["note"]
+
+
+def test_search_events_refuses_a_blank_search(server, rally):
+    data = result(call_tool(server.http, "search_events", {"search": "   "}))
+    assert "empty" in data["__error__"]
+    assert not rally.calls("/api/events/search")
+
+
 def test_event_window_is_bounded(server):
     data = result(
         call_tool(server.http, "list_events", {"start": "2026-01-01", "end": "2026-03-01"})

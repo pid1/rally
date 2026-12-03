@@ -36,6 +36,7 @@ VIEWPORTS = {
 PAGES = {
     "dashboard": "/dashboard",
     "calendar": "/calendar",
+    "calendar-search": "/calendar/search?q=e",
     "todo": "/todo",
     "todo-completed": "/todo/completed",
     "shopping": "/shopping",
@@ -65,6 +66,7 @@ PAGES = {
 # which would be a false failure on a page that correctly has neither.
 TOOLBAR_PAGES = [
     "calendar",
+    "calendar-search",
     "todo",
     "todo-completed",
     "shopping",

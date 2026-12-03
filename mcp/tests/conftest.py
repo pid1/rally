@@ -282,6 +282,16 @@ class FakeRally:
             return httpx.Response(204)
         if path == "/api/events" and method == "GET":
             return httpx.Response(200, json={"occurrences": OCCURRENCES, "failures": []})
+        if path == "/api/events/search" and method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "items": OCCURRENCES,
+                    "has_more": False,
+                    "total": len(OCCURRENCES),
+                    "failures": ["School"],
+                },
+            )
         if path == "/api/events" and method == "POST":
             body = json.loads(request.content)
             return httpx.Response(201, json={"id": 6, **body})

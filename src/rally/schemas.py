@@ -966,6 +966,16 @@ class OccurrencePage(BaseModel):
     failures: list[str] = []
 
 
+class EventSearchPage(ArchivePage[OccurrenceResponse]):
+    """One page of Calendar Search results (#358), oldest first.
+
+    ``failures`` names the external calendars whose last sync failed, as
+    ``OccurrencePage`` does, so the page can say why a result may be missing.
+    """
+
+    failures: list[str] = []
+
+
 class RecurrenceDescribeRequest(BaseModel):
     """An unsaved rule the form wants read back to it."""
 
