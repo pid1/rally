@@ -30,6 +30,7 @@ from rally.calendars import (
     series_end_date,
     validate_rrule,
 )
+from rally.calendars import attendees as event_attendees
 from rally.calendars import cache as calendar_cache
 from rally.calendars import reminders as event_reminders
 from rally.calendars.describe import describe_recurrence
@@ -39,7 +40,6 @@ from rally.database import get_db
 from rally.models import (
     Calendar,
     Event,
-    EventAttendee,
     EventNotification,
     EventOverride,
     EventPackingList,
@@ -146,32 +146,23 @@ def _require_native_calendar(db: Session, calendar_id: int | None) -> Calendar |
     return calendar
 
 
-def _attendee_ids(db: Session, event_id: int) -> list[int]:
-    return [
-        row.family_member_id
-        for row in db.query(EventAttendee)
-        .filter(EventAttendee.event_id == event_id)
-        .order_by(EventAttendee.id.asc())
-        .all()
-    ]
+def _required_attendees(db: Session, member_ids: list[int] | None) -> list[int] | None:
+    """A write's attendees, or ``None`` to leave them alone (#360).
 
-
-def _set_attendees(db: Session, event_id: int, member_ids: list[int]) -> None:
-    """Replace an event's attendees, ignoring ids that are not family members.
-
-    SQLite does not enforce foreign keys here, so a bad id would otherwise
-    become a permanently invisible attendee.
+    Every event needs at least one: a list with nobody on it, or nobody who is
+    a family member, is a ``422`` in the words the form shows under the field.
     """
-    valid = {
-        member.id
-        for member in db.query(FamilyMember).filter(FamilyMember.id.in_(member_ids or [])).all()
-    }
-    db.query(EventAttendee).filter(EventAttendee.event_id == event_id).delete(
-        synchronize_session=False
-    )
-    for member_id in member_ids or []:
-        if member_id in valid:
-            db.add(EventAttendee(event_id=event_id, family_member_id=member_id))
+    if member_ids is None:
+        return None
+    valid = event_attendees.valid_ids(db, member_ids)
+    if not valid:
+        raise HTTPException(status_code=422, detail=event_attendees.AT_LEAST_ONE)
+    return valid
+
+
+def _calendar_owner_ids(db: Session, calendar: Calendar) -> list[int]:
+    """The calendar's owner, as the attendee list of an event that named nobody."""
+    return event_attendees.valid_ids(db, [calendar.family_member_id])
 
 
 def _overrides(db: Session, event_id: int) -> list[EventOverride]:
@@ -205,7 +196,7 @@ def _event_response(db: Session, event: Event) -> EventResponse:
             ReminderResponse(**reminder.as_dict())
             for reminder in event_reminders.series_reminders(db, event.id)
         ],
-        attendee_ids=_attendee_ids(db, event.id),
+        attendee_ids=event_attendees.series_ids(db, event.id),
         packing_lists=[
             EventPackingListResponse(
                 key=spec.key, name=spec.name, packing_list_template_ids=list(spec.template_ids)
@@ -228,6 +219,7 @@ def _event_response(db: Session, event: Event) -> EventResponse:
                 end_date=override.end_date,
                 calendar_id=override.calendar_id,
                 own_reminders=bool(override.own_reminders),
+                own_attendees=bool(override.own_attendees),
             )
             for override in _overrides(db, event.id)
         ],
@@ -259,6 +251,8 @@ def _occurrence_response(occurrence: Occurrence, tz: ZoneInfo) -> OccurrenceResp
         member=occurrence.member,
         member_color=occurrence.member_color,
         attendees=list(occurrence.attendees),
+        attendee_ids=list(occurrence.attendee_ids),
+        attendees_own=occurrence.attendees_own,
         event_id=occurrence.event_id,
         occurrence_date=occurrence.occurrence_date,
         recurring=occurrence.recurring,
@@ -681,6 +675,11 @@ def create_event(
     rrule = _validated_rrule(payload.rrule)
     reminders = _validated_reminders(payload.reminders, all_day=fields["all_day"]) or []
     specs = _list_specs(db, payload) or []
+    # Every event has somebody on it (#360): naming nobody puts it on its
+    # calendar's owner, which is whose it reads as anyway.
+    attendee_ids = event_attendees.valid_ids(db, payload.attendee_ids) or _calendar_owner_ids(
+        db, calendar
+    )
 
     event = Event(
         calendar_id=calendar.id,
@@ -698,7 +697,7 @@ def create_event(
     # packing lists, and a refused packing list sync must leave nothing behind.
     db.flush()
 
-    _set_attendees(db, event.id, payload.attendee_ids)
+    event_attendees.set_attendees(db, event.id, None, attendee_ids)
     event_reminders.set_reminders(db, event.id, None, reminders)
     if specs:
         packing_lists.set_series_lists(db, event.id, specs)
@@ -834,6 +833,8 @@ def update_event(
             before = packing_lists.occurrence_lists(db, event.id, occurrence)
             added = {spec.key for spec in specs} - before
             removed = before - {spec.key for spec in specs}
+        # Who this save takes off, found before the write (#360).
+        before = event_attendees.member_ids(db, event.id, occurrence)
         _update_single_occurrence(db, event, payload, split_day, tz_name)
         if specs is not None:
             packing_lists.set_occurrence_lists(db, event.id, occurrence, specs)
@@ -848,18 +849,24 @@ def update_event(
         )
         db.commit()
         db.refresh(event)
-        notify_event_change(db, event, kind=KIND_UPDATED, occurrence_date=split_day.isoformat())
+        removed = set(before) - set(event_attendees.member_ids(db, event.id, occurrence))
+        notify_event_change(
+            db, event, kind=KIND_UPDATED, occurrence_date=occurrence, removed=removed
+        )
         return _event_response(db, event)
 
     if scope == SCOPE_FOLLOWING:
         split_day = _require_occurrence_date(event, scope, occurrence_date)
+        before = event_attendees.series_ids(db, event.id)
         response = _split_series(db, event, payload, split_day, tz_name, specs, adopt, release)
         # The edit now lives on the tail series, so that is what gets described.
         tail = db.query(Event).filter(Event.id == response.id).first()
         if tail is not None:
-            notify_event_change(db, tail, kind=KIND_UPDATED)
+            removed = set(before) - set(event_attendees.series_ids(db, tail.id))
+            notify_event_change(db, tail, kind=KIND_UPDATED, removed=removed)
         return response
 
+    before = event_attendees.series_ids(db, event.id)
     _apply_event_fields(db, event, payload, tz_name)
     # The fields are already staged on the session, so a rejection has to undo
     # them explicitly. Letting `get_db` discard them on close would work in the
@@ -888,7 +895,10 @@ def update_event(
     )
     db.commit()
     db.refresh(event)
-    notify_event_change(db, event, kind=KIND_UPDATED)
+    # Somebody taken off the series is told, even one still on an
+    # occurrence's own list: they are off every other date (#360).
+    removed = set(before) - set(event_attendees.series_ids(db, event.id))
+    notify_event_change(db, event, kind=KIND_UPDATED, removed=removed)
     return _event_response(db, event)
 
 
@@ -898,6 +908,7 @@ def _apply_event_fields(db: Session, event: Event, payload: EventUpdate, tz_name
     all_day = was_all_day if payload.start is None or payload.all_day is None else payload.all_day
     # Checked before anything is staged, so a refused list writes nothing.
     reminders = _validated_reminders(payload.reminders, all_day=all_day)
+    attendee_ids = _required_attendees(db, payload.attendee_ids)
     if payload.title is not None:
         event.title = payload.title.strip()
     if payload.description is not UNSET:
@@ -919,8 +930,9 @@ def _apply_event_fields(db: Session, event: Event, payload: EventUpdate, tz_name
         for key, value in fields.items():
             setattr(event, key, value)
 
-    if payload.attendee_ids is not None:
-        _set_attendees(db, event.id, payload.attendee_ids)
+    # The series' list only: an occurrence with its own keeps it (#360).
+    if attendee_ids is not None:
+        event_attendees.set_attendees(db, event.id, None, attendee_ids)
 
     if reminders is not None:
         event_reminders.set_reminders(db, event.id, None, reminders)
@@ -949,6 +961,7 @@ def _update_single_occurrence(
     all_day = was_all_day if payload.start is None or payload.all_day is None else payload.all_day
     # Checked before the override is staged, so a refused list writes nothing.
     reminders = _validated_reminders(payload.reminders, all_day=all_day)
+    attendee_ids = _required_attendees(db, payload.attendee_ids)
 
     if override is None:
         override = EventOverride(event_id=event.id, occurrence_date=split_day.isoformat())
@@ -980,13 +993,12 @@ def _update_single_occurrence(
         override.start_date = fields["start_date"]
         override.end_date = fields["end_date"]
 
-    # Attendees belong to the series: a per-occurrence recipient list is a
-    # second notification model, and nobody asked for one.
-    if payload.attendee_ids is not None:
-        _set_attendees(db, event.id, payload.attendee_ids)
+    # Attendees and reminders (#360, #336): the occurrence keeps a whole list
+    # of its own, which a later change to the series' list does not reach.
+    if attendee_ids is not None:
+        override.own_attendees = True
+        event_attendees.set_attendees(db, event.id, split_day.isoformat(), attendee_ids)
 
-    # Reminders do not (#336): the occurrence keeps a whole list of its own,
-    # which a later change to the series' list does not reach.
     if reminders is None and bool(all_day) != was_all_day and override.own_reminders:
         reminders = []
     if reminders is not None:
@@ -1037,6 +1049,7 @@ def _split_series(
 
     all_day = event.all_day if payload.all_day is None else payload.all_day
     reminders = _validated_reminders(payload.reminders, all_day=all_day)
+    attendee_ids = _required_attendees(db, payload.attendee_ids)
     fields: dict = {}
     _apply_times(fields, start=new_start, end=new_end, all_day=all_day, tzid=tz_name)
 
@@ -1060,11 +1073,6 @@ def _split_series(
     db.add(tail)
     db.flush()
 
-    attendee_ids = (
-        payload.attendee_ids if payload.attendee_ids is not None else _attendee_ids(db, event.id)
-    )
-    _set_attendees(db, tail.id, attendee_ids)
-
     # Overrides on or after the split describe occurrences that now belong to
     # the tail; earlier ones stay with the head.
     for override in _overrides(db, event.id):
@@ -1073,6 +1081,7 @@ def _split_series(
 
     # The tail starts with the series' reminders and takes the occurrences'
     # own lists along with their overrides; the edit then applies to it.
+    event_attendees.split(db, event.id, tail.id, split_day.isoformat(), attendee_ids)
     event_reminders.split(db, event.id, tail.id, split_day.isoformat())
     if reminders is not None:
         event_reminders.set_reminders(db, tail.id, None, reminders)
@@ -1187,13 +1196,16 @@ def _delete(db: Session, event: Event, scope: str, occurrence_date: str | None, 
         split = split_day.isoformat()
         # The first occurrence being removed is the one worth naming: everything
         # from here on is going, and that is the date people had in their heads.
-        notice = plan_change_notice(db, event, kind=KIND_DELETED, occurrence_date=split)
+        notice = plan_change_notice(
+            db, event, kind=KIND_DELETED, occurrence_date=split, series_list=True
+        )
         _truncate_series(event, split_day)
         db.query(EventOverride).filter(
             EventOverride.event_id == event.id,
             EventOverride.occurrence_date >= split,
         ).delete(synchronize_session=False)
         event_reminders.delete(db, event.id, from_date=split)
+        event_attendees.delete(db, event.id, from_date=split)
         db.query(EventPackingList).filter(
             EventPackingList.event_id == event.id,
             EventPackingList.occurrence_date >= split,
@@ -1216,9 +1228,7 @@ def _delete(db: Session, event: Event, scope: str, occurrence_date: str | None, 
 
     # SQLite foreign keys are not enforced, so the cascade is explicit — an
     # orphaned attendee or notification row would otherwise linger invisibly.
-    db.query(EventAttendee).filter(EventAttendee.event_id == event.id).delete(
-        synchronize_session=False
-    )
+    event_attendees.delete(db, event.id)
     db.query(EventOverride).filter(EventOverride.event_id == event.id).delete(
         synchronize_session=False
     )

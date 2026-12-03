@@ -19,7 +19,7 @@ Two things it deliberately does not do:
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -28,13 +28,13 @@ import requests
 from sqlalchemy.orm import Session
 
 from rally import notification_prefs
+from rally.calendars import attendees as event_attendees
 from rally.calendars import reminders as event_reminders
 from rally.calendars.describe import describe_recurrence
 from rally.calendars.native import expand_event
 from rally.models import (
     Calendar,
     Event,
-    EventAttendee,
     EventNotification,
     EventOverride,
     FamilyMember,
@@ -152,21 +152,31 @@ def send_pushover(
         raise PushoverError(detail)
 
 
-def recipients_for_event(db: Session, event_id: int) -> tuple[list[FamilyMember], list[str]]:
+def recipients_for_event(
+    db: Session,
+    event_id: int,
+    occurrence_date: str | None = None,
+    *,
+    also: Iterable[int] = (),
+) -> tuple[list[FamilyMember], list[str]]:
     """Split an event's attendees into the reachable and the unreachable.
 
     Returning both is the point: the UI has to be able to say *sent to Emma,
     Jon has no Pushover key* rather than reporting a bare success while one
     phone stayed silent. A member without a key is not an error — it is the
     default state, and the honest thing is to name it.
+
+    ``occurrence_date`` reads that occurrence's list, its own when it keeps one
+    (#360); None reads the series'. ``also`` adds people who are not on it,
+    such as the ones a save just took off.
     """
-    rows = db.query(EventAttendee).filter(EventAttendee.event_id == event_id).all()
-    if not rows:
+    ids = set(event_attendees.member_ids(db, event_id, occurrence_date)) | set(also)
+    if not ids:
         return [], []
 
     members = (
         db.query(FamilyMember)
-        .filter(FamilyMember.id.in_([row.family_member_id for row in rows]))
+        .filter(FamilyMember.id.in_(ids))
         .order_by(FamilyMember.name.asc())
         .all()
     )
@@ -241,28 +251,22 @@ def change_title(event_title: str, kind: str) -> str:
     return f"{CHANGE_LABELS.get(kind, 'Calendar Update')}: {event_title}"
 
 
-def attendee_names(db: Session, event_id: int) -> list[str]:
+def attendee_names(db: Session, event_id: int, occurrence_date: str | None = None) -> list[str]:
     """Every attendee's name, in the order they were put on the event.
 
     All of them, not only the reachable ones: the list describes the event, and
     somebody without a Pushover key is still going to the dentist.
+    ``occurrence_date`` reads that occurrence's list, as ``recipients_for_event``.
     """
-    rows = (
-        db.query(EventAttendee)
-        .filter(EventAttendee.event_id == event_id)
-        .order_by(EventAttendee.id.asc())
-        .all()
-    )
-    if not rows:
+    ids = event_attendees.member_ids(db, event_id, occurrence_date)
+    if not ids:
         return []
 
     names = {
         member.id: member.name
-        for member in db.query(FamilyMember)
-        .filter(FamilyMember.id.in_([row.family_member_id for row in rows]))
-        .all()
+        for member in db.query(FamilyMember).filter(FamilyMember.id.in_(ids)).all()
     }
-    return [names[row.family_member_id] for row in rows if row.family_member_id in names]
+    return [names[member_id] for member_id in ids if member_id in names]
 
 
 def format_change_message(
@@ -436,7 +440,7 @@ def notify_occurrence(
     with names, never raising. An attendee who turned this kind off is reported
     as *muted* — named, not silently dropped.
     """
-    reachable, skipped = recipients_for_event(db, event.id)
+    reachable, skipped = recipients_for_event(db, event.id, occurrence.occurrence_date)
     return _deliver(
         db,
         reachable,
@@ -476,6 +480,10 @@ def change_occurrence(
     need to know about — "the dentist moved" means the next dentist. A series
     whose occurrences are all in the past falls back to the most recent, which
     is better than a notice that names no date at all.
+
+    Without a named date the notice goes to the series' attendees, so an
+    occurrence that keeps its own list (#360) is passed over while another
+    will do: its date beside the series' names would describe nobody's day.
     """
     now = (now or now_utc()).astimezone(UTC)
 
@@ -503,13 +511,23 @@ def change_occurrence(
             if found:
                 return found[0]
 
+    own = {
+        override.occurrence_date
+        for override in db.query(EventOverride).filter(
+            EventOverride.event_id == event.id, EventOverride.own_attendees.is_(True)
+        )
+    }
+
+    def series_first(found):
+        return next((o for o in found if o.occurrence_date not in own), found[0])
+
     window = timedelta(days=CHANGE_WINDOW_DAYS)
     upcoming = [o for o in _expand(db, event, now, now + window, tz) if o.end >= now]
     if upcoming:
-        return upcoming[0]
+        return series_first(upcoming)
 
     past = _expand(db, event, now - window, now, tz)
-    return past[-1] if past else None
+    return series_first(past[::-1]) if past else None
 
 
 @dataclass
@@ -542,12 +560,20 @@ def plan_change_notice(
     occurrence_date: str | None = None,
     now: datetime | None = None,
     record: bool = True,
+    removed: Iterable[int] = (),
+    series_list: bool = False,
 ) -> ChangeNotice | None:
     """Work out what to say about a change, and to whom, before making it.
 
     Returns ``None`` when there is nothing truthful to say — no occurrence to
     describe — rather than a notice with a hole in it. Never raises: this runs
     inside a write request, and the calendar edit is what the user asked for.
+
+    A change scoped to one occurrence (``occurrence_date``) goes to that
+    occurrence's attendees; any other goes to the series' (#360), as does
+    one with ``series_list`` (deleting from a date on). ``removed`` is the
+    people the change took off it, who are told too, though the ``Attendees``
+    line no longer names them.
     """
     try:
         tz = ZoneInfo(local_timezone_name(db))
@@ -555,11 +581,12 @@ def plan_change_notice(
         if occurrence is None:
             return None
 
-        reachable, skipped = recipients_for_event(db, event.id)
+        audience = None if series_list else occurrence_date
+        reachable, skipped = recipients_for_event(db, event.id, audience, also=removed)
         return ChangeNotice(
             title=change_title(event.title, kind),
             body=format_change_message(
-                event, occurrence, tz, attendees=attendee_names(db, event.id)
+                event, occurrence, tz, attendees=attendee_names(db, event.id, audience)
             ),
             kind=kind,
             event_id=event.id,
@@ -602,14 +629,19 @@ def notify_event_change(
     kind: str,
     occurrence_date: str | None = None,
     now: datetime | None = None,
+    removed: Iterable[int] = (),
 ) -> dict:
     """Tell an event's attendees it was added or changed, in one call.
 
-    For the paths where the event survives the write and nothing has to be
-    captured ahead of it. A deletion plans and sends separately.
+    For the paths where the event survives the write. The one thing that has
+    to be captured ahead of it is who the write took off, which the caller
+    hands in as ``removed``. A deletion plans and sends separately.
     """
     return send_change_notice(
-        db, plan_change_notice(db, event, kind=kind, occurrence_date=occurrence_date, now=now)
+        db,
+        plan_change_notice(
+            db, event, kind=kind, occurrence_date=occurrence_date, now=now, removed=removed
+        ),
     )
 
 
@@ -650,6 +682,13 @@ def check_due_reminders(db: Session, now: datetime | None = None) -> int:
         return 0
     events = db.query(Event).filter(Event.id.in_(event_ids)).all()
     series, own, owning = event_reminders.for_occurrences(db, event_ids)
+    # Who each occurrence reaches is its own list when it keeps one (#360).
+    people, own_people, owning_people = event_attendees.for_occurrences(db, event_ids)
+    reachable_ids = {
+        member.id
+        for member in db.query(FamilyMember).all()
+        if (member.pushover_user_key or "").strip()
+    }
 
     calendars = {calendar.id: calendar for calendar in db.query(Calendar).all()}
     sent_count = 0
@@ -660,7 +699,15 @@ def check_due_reminders(db: Session, now: datetime | None = None) -> int:
     window_end = now + timedelta(minutes=MAX_LEAD_MINUTES)
 
     for event in events:
-        reachable, _ = recipients_for_event(db, event.id)
+        # Everybody any occurrence of this event could reach: the series' list
+        # and every occurrence's own.
+        candidates = set(people.get(event.id, []))
+        for (event_id, _date), ids in own_people.items():
+            if event_id == event.id:
+                candidates.update(ids)
+        reachable = (
+            db.query(FamilyMember).filter(FamilyMember.id.in_(candidates & reachable_ids)).all()
+        )
         # Narrow to the attendees who still want reminders *before* the
         # send-once check. Counting a muted attendee as outstanding would leave
         # the occurrence permanently "not yet sent", and the scan would rebuild
@@ -670,7 +717,7 @@ def check_due_reminders(db: Session, now: datetime | None = None) -> int:
         )
         if not wanting:
             continue
-        member_ids = [member.id for member in wanting]
+        wanting_ids = {member.id for member in wanting}
 
         overrides = db.query(EventOverride).filter(EventOverride.event_id == event.id).all()
         calendar = calendars.get(event.calendar_id)
@@ -685,6 +732,12 @@ def check_due_reminders(db: Session, now: datetime | None = None) -> int:
 
         for occurrence in occurrences:
             occurrence_date = occurrence.occurrence_date or occurrence.start_local_date
+            attending, _own_list = event_attendees.resolve(
+                people, own_people, owning_people, event.id, occurrence.occurrence_date
+            )
+            member_ids = [member_id for member_id in attending if member_id in wanting_ids]
+            if not member_ids:
+                continue
             reminders, _own = event_reminders.resolve(
                 series,
                 own,
