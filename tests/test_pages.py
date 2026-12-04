@@ -111,6 +111,25 @@ def test_calendar_search_filters_by_who_and_when(client):
     assert 'id="search-clear"' not in html
 
 
+@pytest.mark.parametrize("path", ["/calendar", "/calendar/search"])
+def test_both_calendar_pages_offer_add_event_in_the_header(client, path):
+    """#368: a search that turns up nothing is often how somebody finds an
+    event is missing, so it can be added without going back to the calendar."""
+    html = client.get(path).text
+    actions = re.search(r'<div class="page-header-actions">(.*?)</div>', html, re.S)
+    assert actions
+    assert '<button class="btn" id="btn-add-event">Add Event</button>' in actions.group(1)
+
+
+def test_saved_event_message_is_shared_by_both_calendar_pages(client):
+    """#368: the add and move announcements are worded once, in the shared
+    event modals, rather than in each page."""
+    script = (STATIC / "event_modals.js").read_text()
+    assert "function savedEventMessage(" in script
+    for path in ("/calendar", "/calendar/search"):
+        assert "function savedEventMessage(" not in client.get(path).text
+
+
 def test_static_css_sets_no_cache(client):
     resp = client.get("/static/styles.css")
     assert resp.status_code == 200
