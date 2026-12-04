@@ -96,10 +96,17 @@ def test_update_404(client):
     assert client.put("/api/family/9999", json={"name": "x"}).status_code == 404
 
 
+def _delete(client, member_id):
+    """Delete a member, deleting every calendar they own (#361)."""
+    question = client.get(f"/api/family/{member_id}/delete-question").json()
+    answers = [f"{cal['id']}:delete" for cal in question["calendars"]]
+    return client.delete(f"/api/family/{member_id}", params={"calendar": answers})
+
+
 def test_delete(client, db_session):
     member = client.post("/api/family", json={"name": "Dad"}).json()
 
-    assert client.delete(f"/api/family/{member['id']}").status_code == 204
+    assert _delete(client, member["id"]).status_code == 204
     assert db_session.get(FamilyMember, member["id"]) is None
 
 
@@ -191,7 +198,7 @@ def test_deleting_a_member_takes_their_preferences_with_them(client, db_session)
     client.put(f"/api/family/{member['id']}", json={"notifications": {EVENT_CHANGE: False}})
     assert db_session.query(MemberNotificationPref).count() == 1
 
-    client.delete(f"/api/family/{member['id']}")
+    _delete(client, member["id"])
 
     assert db_session.query(MemberNotificationPref).count() == 0
 
