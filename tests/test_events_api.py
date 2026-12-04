@@ -152,6 +152,34 @@ def test_event_occurrences_endpoint_lists_one_series(client):
     assert [o["start_date"] for o in response.json()] == ["2026-08-04", "2026-08-11"]
 
 
+def test_event_occurrences_carry_attendees_and_the_calendar(client, make_member):
+    """#368: Calendar Search reads an event's own occurrences back after a save
+    to tell whether a Who chip hides it, so each says who is on it, as the
+    calendar's occurrences do. An occurrence's own list is its own."""
+    emma = make_member("Emma")
+    jake = make_member("Jake")
+    created = _create(
+        client,
+        title="Scouts",
+        start="2026-08-04T19:00",
+        rrule="FREQ=WEEKLY;BYDAY=TU;COUNT=2",
+        attendee_ids=[emma.id],
+    )
+    client.put(
+        f"/api/events/{created['id']}",
+        params={"scope": "this", "occurrence_date": "2026-08-11"},
+        json={"attendee_ids": [jake.id]},
+    )
+    response = client.get(
+        f"/api/events/{created['id']}/occurrences",
+        params={"start": "2026-08-01", "end": "2026-09-01"},
+    )
+    occurrences = response.json()
+    assert [o["attendees"] for o in occurrences] == [["Emma"], ["Jake"]]
+    assert [o["attendees_own"] for o in occurrences] == [False, True]
+    assert all(o["calendar_label"] for o in occurrences)
+
+
 # --- Update: scope = all -------------------------------------------------------
 
 

@@ -11,13 +11,18 @@
  *
  *   saved(saved, payload, adding)  after a save: `saved` is the response,
  *                                  `payload` what was sent, `adding` whether
- *                                  it was a new event. The calendar lands on
- *                                  the event (#348); search refreshes.
+ *                                  it was a new event. An add, or an edit
+ *                                  that sent a start, is announced on both
+ *                                  pages with savedEventMessage(); the
+ *                                  calendar lands on the event (#348), and
+ *                                  search refreshes, clearing a chip that
+ *                                  would hide it (#368).
  *   changed()                      after a delete or a confirmed booking.
  *   familyLoaded()                 once `familyMembers` is filled, for a page
  *                                  that draws member chips of its own.
  *
- * A page that opens an event for Add calls openAddEventModal(dateIso); one
+ * A page that opens an event for Add calls openAddEventModal(dateIso), with
+ * no date for today; one
  * that shows an occurrence calls openDetail(occurrence). The family, the
  * native calendars and the packing templates are fetched by the page, through
  * fetchFamilyMembers(), fetchNativeCalendars() and fetchPackingTemplates().
@@ -1530,6 +1535,21 @@ async function saveEvent(scope, adopt = false, release = null) {
     eventModalHooks.saved(saved, named, adding);
 }
 
+
+/* How a page announces a save that added or moved an event (#348, #368):
+   `Added Dentist on Tuesday, December 8.` or `Moved Dentist to Wednesday,
+   December 9 at 3:00 PM.` (the date alone for an all-day event). `dateIso`
+   and `time` are the start the form sent. */
+function savedEventMessage(payload, dateIso, time, adding) {
+    const date = formatDate(dateIso, {
+        weekday: true, month: 'long', year: 'unlessThisYear', today: todayIso(),
+    });
+    if (adding) return `Added ${payload.title} on ${date}.`;
+    if (payload.all_day || !time) return `Moved ${payload.title} to ${date}.`;
+    const [hours, minutes] = time.split(':').map(Number);
+    const at = formatTime(new Date(2000, 0, 1, hours, minutes));
+    return `Moved ${payload.title} to ${date} at ${at}.`;
+}
 
 function deleteParams(scope) {
     const params = new URLSearchParams({ scope });

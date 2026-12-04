@@ -24,6 +24,7 @@ from rally import member_removal, packing_lists
 from rally.calendars import (
     Occurrence,
     RecurrenceError,
+    collect_native,
     collect_occurrences,
     dates_covered,
     expand_event,
@@ -840,7 +841,12 @@ def list_event_occurrences(
     end: str | None = None,
     db: Session = Depends(get_db),
 ):
-    """Occurrences of one series, so the UI can show what a change affects."""
+    """Occurrences of one series, so the UI can show what a change affects.
+
+    Expanded as the calendar and Calendar Search expand it (``collect_native``),
+    so each carries its calendar, owner and attendees: Calendar Search reads
+    them to tell whether a filter hides an event it just saved (#368).
+    """
     event = _load_event(db, event_id)
     tz = _tz(db)
     today = now_utc().astimezone(tz).date()
@@ -854,12 +860,12 @@ def list_event_occurrences(
     from rally.calendars.sources import window_bounds
 
     window_start, window_end = window_bounds(start_day, end_day, tz)
-    occurrences = expand_event(
-        event,
-        overrides=_overrides(db, event.id),
+    occurrences = collect_native(
+        db,
         window_start=window_start,
         window_end=window_end,
         local_tz=tz,
+        event_ids=[event.id],
     )
     return _with_changes(
         db,

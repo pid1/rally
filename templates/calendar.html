@@ -862,17 +862,6 @@
             }
         }
 
-        function savedEventMessage(payload, dateIso, time, adding) {
-            const date = formatDate(dateIso, {
-                weekday: true, month: 'long', year: 'unlessThisYear', today: todayIso(),
-            });
-            if (adding) return `Added ${payload.title} on ${date}.`;
-            if (payload.all_day || !time) return `Moved ${payload.title} to ${date}.`;
-            const [hours, minutes] = time.split(':').map(Number);
-            const at = formatTime(new Date(2000, 0, 1, hours, minutes));
-            return `Moved ${payload.title} to ${date} at ${at}.`;
-        }
-
         function openOccurrence(index) {
             const occurrence = occurrences[index];
             if (!occurrence) return;

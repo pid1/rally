@@ -13,6 +13,9 @@
         <header class="page-header">
             <div class="page-header-row">
                 <h2>Calendar Search</h2>
+                <div class="page-header-actions">
+                    <button class="btn" id="btn-add-event">Add Event</button>
+                </div>
             </div>
             <div class="page-header-meta">
                 <a class="link-quiet" href="/calendar">Back to calendar</a>
@@ -151,10 +154,93 @@
             if (archive.searchTerm) archive.reload();
         }
 
-        // After an edit, a delete or a confirmed booking, the results reload
-        // where they stand, keeping the pages already loaded.
-        eventModalHooks.saved = () => archive.refresh();
+        /* An add, or an edit that moved the event, is announced and clears a
+           chip that would hide it (#368), the calendar's rule (#348). Any
+           other edit, a delete or a confirmed booking only reloads the
+           results where they stand, keeping the pages already loaded. */
+        eventModalHooks.saved = (saved, payload, adding) => {
+            if (adding || payload.start) showSavedEvent(saved, payload, adding);
+            else archive.refresh();
+        };
         eventModalHooks.changed = () => archive.refresh();
+
+        // The days the search reaches (`cache_window()`): two years back and
+        // one ahead, plus a one-time event's own days wherever they fall.
+        const SEARCH_DAYS_BACK = 730;
+        const SEARCH_DAYS_FORWARD = 365;
+
+        /* Every occurrence of the saved event the search could show, read
+           back from the server so overrides and an occurrence's own title,
+           notes and attendees are as the search will see them. Null when it
+           could not be read: then nothing is cleared and nothing is said
+           about the term. */
+        async function savedOccurrences(eventId, payload) {
+            const today = todayIso();
+            const first = payload.start.split('T')[0];
+            const last = (payload.end || payload.start).split('T')[0];
+            const start = [shiftIsoDate(today, -SEARCH_DAYS_BACK), first].sort()[0];
+            const end = [shiftIsoDate(today, SEARCH_DAYS_FORWARD + 1), shiftIsoDate(last, 1)].sort()[1];
+            try {
+                const response = await fetch(
+                    `/api/events/${eventId}/occurrences?${new URLSearchParams({ start, end })}`);
+                if (!response.ok) return null;
+                return await response.json();
+            } catch (error) {
+                return null;
+            }
+        }
+
+        // The search's own test (`matches()`): the phrase anywhere in the
+        // title, location or notes, ignoring case. A Rally event's notes are
+        // plain text, matched as typed.
+        function occurrenceMatches(occurrence, term) {
+            const needle = term.toLowerCase();
+            return [occurrence.title, occurrence.location, occurrence.description]
+                .some(text => (text || '').toLowerCase().includes(needle));
+        }
+
+        /* Turn off the chips that would hide every occurrence of the event,
+           and say whether any were. `Past` is an occurrence that ended before
+           today, `Upcoming` one that ends today or later (`search_events`);
+           Who matches on attendees. */
+        function clearHidingFilters(occurrences) {
+            if (!occurrences || occurrences.length === 0) return false;
+            const today = todayIso();
+            let cleared = false;
+            if (selectedWhen) {
+                const shown = occurrences.some(o => (o.end_date < today) === (selectedWhen === 'past'));
+                if (!shown) {
+                    selectedWhen = null;
+                    renderWhenChips();
+                    cleared = true;
+                }
+            }
+            if (selectedMembers.size) {
+                const shown = occurrences.some(o => (o.attendees || []).some(name => selectedMembers.has(name)));
+                if (!shown) {
+                    selectedMembers.clear();
+                    renderMemberChips();
+                    cleared = true;
+                }
+            }
+            return cleared;
+        }
+
+        /* After an add or a move: clear what would hide the event, refresh the
+           results once, and announce it, saying so when it does not match the
+           search (#368). The page does not scroll to it. */
+        async function showSavedEvent(saved, payload, adding) {
+            const [dateIso, time] = payload.start.split('T');
+            const occurrences = await savedOccurrences(saved.id, payload);
+            const cleared = clearHidingFilters(occurrences);
+            await archive.refresh();
+            const term = archive.searchTerm;
+            const unmatched = term && occurrences && occurrences.length > 0
+                && !occurrences.some(o => occurrenceMatches(o, term));
+            announce(savedEventMessage(payload, dateIso, time, adding)
+                + (unmatched ? ` It doesn't match “${term}”.` : '')
+                + (cleared ? ' Filters cleared.' : ''));
+        }
         eventModalHooks.familyLoaded = renderMemberChips;
 
         document.getElementById('filter-member-chips').addEventListener('click', (event) => {
@@ -198,6 +284,9 @@
             event.preventDefault();
             row.click();
         });
+
+        // The page has no day on screen, so a new event opens on today.
+        document.getElementById('btn-add-event').addEventListener('click', () => openAddEventModal());
 
         window.addEventListener('popstate', searchFromAddress);
 

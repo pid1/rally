@@ -7519,7 +7519,7 @@
   },
   "/api/events/{event_id}/occurrences": {
    "get": {
-    "description": "Calendar: List Event Occurrences.\n\nOccurrences of one series, so the UI can show what a change affects.",
+    "description": "Calendar: List Event Occurrences.\n\nOccurrences of one series, so the UI can show what a change affects.\n\nExpanded as the calendar and Calendar Search expand it (``collect_native``),\nso each carries its calendar, owner and attendees: Calendar Search reads\nthem to tell whether a filter hides an event it just saved (#368).",
     "operationId": "list_event_occurrences",
     "parameters": [
      {
