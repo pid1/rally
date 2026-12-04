@@ -895,6 +895,11 @@ class OccurrenceResponse(BaseModel):
     reminders_own: bool = False
     # This occurrence's packing lists, A-Z. Always empty for an external one.
     packing_lists: list[OccurrencePackingList] = []
+    # What this occurrence holds differently from its series (#362), by the
+    # detail view's rows in its order (``RESET_PARTS``): the rows it marks
+    # ``(changed)`` and what ``Reset`` can put back. Empty for an occurrence
+    # that reads as its series, and for an external one.
+    changed: list[str] = []
     # Booked through the busy-only tools: title, description and
     # contact are the caller's words. Pending until the family confirms it.
     booked_by_connection: bool = False
@@ -951,6 +956,22 @@ class OccurrenceResponse(BaseModel):
 
     @computed_field  # type: ignore[prop-decorator]
     @property
+    def moved_from_display(self) -> str:
+        """The day a moved occurrence of a repeating event belongs on,
+        ``Thursday, Dec 10, 2026``, or empty when it starts there (#362).
+
+        The detail view's ``Repeats`` row names the series' cadence, which a
+        moved occurrence no longer keeps, so the row says where it moved from.
+        A time moved within its own day is not a move.
+        """
+        if not self.recurring or not self.occurrence_date:
+            return ""
+        if self.start_date == self.occurrence_date:
+            return ""
+        return display.display_date(self.occurrence_date)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
     def start_date_display(self) -> str:
         """The first local date, ``Saturday, Oct 31, 2026``.
 
@@ -994,6 +1015,30 @@ class RecurrenceDescribeResponse(BaseModel):
     """The rule in words. Empty when there is no rule to describe."""
 
     description: str
+
+
+# The parts of one occurrence that can differ from its series (#362), by the
+# detail view's row names and in its order: Title, When, Where, Who, Packing
+# lists, Calendar, Notes and Reminders.
+RESET_PARTS = (
+    "title",
+    "when",
+    "where",
+    "who",
+    "packing_lists",
+    "calendar",
+    "notes",
+    "reminders",
+)
+ResetPart = Literal[
+    "title", "when", "where", "who", "packing_lists", "calendar", "notes", "reminders"
+]
+
+
+class EventResetRequest(BaseModel):
+    """The parts of one occurrence to put back the way its series has them."""
+
+    fields: list[ResetPart] = Field(min_length=1)
 
 
 class EventNotifyRequest(BaseModel):

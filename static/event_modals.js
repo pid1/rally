@@ -41,6 +41,10 @@ let detailOccurrence = null;
 // A list is `{ key, name, template_ids, composing }`: `key` is its
 // identity on the event (none yet for one added here), `composing` one
 // from `New packing list…`, whose name and templates are still open.
+// The title, notes and location the edit form opened on: the occurrence's
+// own (#362), so a save sends them only when they were edited, as it does
+// reminders and attendees. Null while adding.
+let textOpened = null;
 let packingTemplates = [];
 let packingChosen = [];
 let packingOpened = [];
@@ -740,6 +744,8 @@ function confirmScope() {
 function openAddEventModal(dateIso) {
     editingEvent = null;
     editingOccurrence = null;
+    textOpened = null;
+    document.getElementById('event-own-group').style.display = 'none';
     document.getElementById('event-modal-title').textContent = 'Add Event';
     document.getElementById('event-history-link').hidden = true;
     document.getElementById('event-form').reset();
@@ -789,9 +795,20 @@ async function openEditEventModal(occurrence) {
     historyLink.hidden = false;
     document.getElementById('event-id').value = editingEvent.id;
     document.getElementById('event-occurrence-date').value = occurrence.occurrence_date || '';
-    document.getElementById('event-title').value = editingEvent.title;
-    document.getElementById('event-description').value = editingEvent.description || '';
-    document.getElementById('event-location').value = editingEvent.location || '';
+    /* The occurrence's own title, notes and location, not the series':
+       reading the series here is what made a `This occurrence` save
+       write the series' title over the occurrence's own (#362). */
+    document.getElementById('event-title').value = occurrence.title ?? editingEvent.title;
+    document.getElementById('event-description').value =
+        occurrence.description ?? editingEvent.description ?? '';
+    document.getElementById('event-location').value =
+        occurrence.location ?? editingEvent.location ?? '';
+    textOpened = textFields();
+    /* An occurrence with changes of its own saves to itself alone: an
+       edit for every event would miss it, since its own values win, and
+       a time edit would move the whole series to its date (#362). */
+    document.getElementById('event-own-group').style.display =
+        ownChanges() ? '' : 'none';
     document.getElementById('event-all-day').checked = editingEvent.all_day;
 
     /* The occurrence's own values, not the series'. Reading the series
@@ -1262,6 +1279,31 @@ async function runRecurrencePreview() {
     }
 }
 
+function textFields() {
+    return {
+        title: document.getElementById('event-title').value.trim(),
+        description: document.getElementById('event-description').value.trim() || null,
+        location: document.getElementById('event-location').value.trim() || null,
+    };
+}
+
+/* The title, notes and location a save sends: all three for a new event,
+   and for an edit only those changed from what the form opened on, so a
+   save that left them alone never writes them onto an occurrence. */
+function textChange() {
+    const now = textFields();
+    if (!textOpened) return now;
+    return Object.fromEntries(Object.entries(now).filter(([key, value]) => value !== textOpened[key]));
+}
+
+/* Whether the occurrence being edited holds anything differently from
+   its series. Such an occurrence is saved as `This occurrence`, with no
+   scope question (#362). */
+function ownChanges() {
+    return Boolean(editingEvent && editingEvent.rrule && editingOccurrence
+        && (editingOccurrence.changed || []).length);
+}
+
 function formPayload() {
     const allDay = document.getElementById('event-all-day').checked;
     const start = allDay
@@ -1271,9 +1313,7 @@ function formPayload() {
         ? document.getElementById('event-end-date').value
         : document.getElementById('event-end-time').value;
     return {
-        title: document.getElementById('event-title').value.trim(),
-        description: document.getElementById('event-description').value.trim() || null,
-        location: document.getElementById('event-location').value.trim() || null,
+        ...textChange(),
         all_day: allDay,
         start,
         end,
@@ -1482,9 +1522,12 @@ async function saveEvent(scope, adopt = false, release = null) {
        where it went (#348). Anything else reloads in place. */
     const saved = await response.json();
     const adding = !editingEvent;
+    // An edit sends its title only when it changed, and the page's
+    // announcement names the event either way.
+    const named = { ...payload, title: payload.title ?? document.getElementById('event-title').value.trim() };
     closeEventModal();
     fetchPackingTemplates();
-    eventModalHooks.saved(saved, payload, adding);
+    eventModalHooks.saved(saved, named, adding);
 }
 
 
@@ -1541,14 +1584,36 @@ function closeEventModal() {
     hideModalOverlay('event-modal-overlay');
     editingEvent = null;
     editingOccurrence = null;
+    textOpened = null;
 }
 
 // --- Detail (external events, and Notify attendees)
 
 
+const CHANGED_MARK = ' <span class="item-mark">(changed)</span>';
+
+/* A detail row whose value is text: escaped (numbers become links), and
+   followed by the `(changed)` mark when it has one, which makes it
+   markup. */
+function markedRow(key, label, text, markHtml) {
+    return markHtml ? [key, label, escapeHtmlWithPhoneLinks(text) + markHtml, true] : [key, label, text];
+}
+
+/* The mark at the end of a block of markup: inside its last paragraph,
+   so it reads after the words rather than on a line of its own. */
+function markLast(html, markHtml) {
+    if (!markHtml) return html;
+    return html.endsWith('</p>') ? html.slice(0, -4) + markHtml + '</p>' : html + markHtml;
+}
+
 function openDetail(occurrence) {
     detailOccurrence = occurrence;
-    document.getElementById('detail-modal-title').textContent = occurrence.title;
+    /* What this occurrence holds differently from its series (#362):
+       each such row says `(changed)`, and Reset can put it back. */
+    const changed = new Set(occurrence.changed || []);
+    const mark = (part) => changed.has(part) ? CHANGED_MARK : '';
+    document.getElementById('detail-modal-title').innerHTML =
+        escapeHtml(occurrence.title) + mark('title');
     document.getElementById('detail-notify-result').innerHTML = '';
 
     /* Each row carries a stable key as well as its label. The key is
@@ -1560,7 +1625,7 @@ function openDetail(occurrence) {
         /* Dates and lead times are worded by the server
            (`rally.utils.display`), never here, so the rule exists once
            and matches the notices. */
-        ['when', 'When', occurrence.when_display],
+        markedRow('when', 'When', occurrence.when_display, mark('when')),
     ];
     /* A connection's booking says so first: whether it still needs
        confirming, and that its title, notes and contact are the
@@ -1584,39 +1649,43 @@ function openDetail(occurrence) {
            is embedded mid-sentence elsewhere ("This event repeats …").
            Here it is a value beside a label rather than a sentence, so
            it opens in upper case. */
-        rows.push(['repeats', 'Repeats', sentenceCase(occurrence.recurrence_text)]);
+        /* A moved occurrence no longer keeps that cadence, so the row
+           says where it moved from, the date worded by the server. */
+        const moved = occurrence.moved_from_display
+            ? ` · moved from ${occurrence.moved_from_display}` : '';
+        rows.push(['repeats', 'Repeats', sentenceCase(occurrence.recurrence_text) + moved]);
     } else if (occurrence.recurring) {
         rows.push(['repeats', 'Repeats', 'Yes — Rally could not read the schedule.']);
     }
-    /* An occurrence with a list of its own says so, as Reminders does
-       (#360). Built as markup for the mark, so the names are escaped. */
     const who = occurrence.attendees.length ? occurrence.attendees.join(', ') : (occurrence.member || 'Nobody in particular');
-    rows.push(['where', 'Where', occurrence.location || '—']);
-    rows.push(occurrence.attendees_own
-        ? ['who', 'Who', `${escapeHtml(who)} <span class="item-mark">(changed)</span>`, true]
-        : ['who', 'Who', who]);
+    rows.push(markedRow('where', 'Where', occurrence.location || '—', mark('where')));
+    rows.push(markedRow('who', 'Who', who, mark('who')));
     /* Each list links to the Packing Lists page. Built as markup, so
-       each name is escaped here. */
-    if ((occurrence.packing_lists || []).length) {
-        rows.push(['packing-lists', 'Packing lists', occurrence.packing_lists
-            .map(p => `<a class="inline-link" href="/packing-lists">${escapeHtml(p.name)}</a>`)
-            .join(', '), true]);
+       each name is escaped here. An occurrence that left out every list
+       still has the row, to say so. */
+    const packing = occurrence.packing_lists || [];
+    if (packing.length || changed.has('packing_lists')) {
+        rows.push(['packing-lists', 'Packing lists', (packing.length
+            ? packing
+                .map(p => `<a class="inline-link" href="/packing-lists">${escapeHtml(p.name)}</a>`)
+                .join(', ')
+            : '—') + mark('packing_lists'), true]);
     }
     rows.push(
-        ['calendar', 'Calendar', occurrence.calendar_label || occurrence.source],
+        markedRow('calendar', 'Calendar', occurrence.calendar_label || occurrence.source,
+            mark('calendar')),
         /* Notes arrives as markup: the server has already turned the
            description into paragraphs, line breaks and links (see
            `rally.rich_text`), so it is inserted as it is rather than
-           escaped. Packing lists is built as markup above; every other
-           value here is text. */
-        ['notes', 'Notes', occurrence.description_html || '—', true]
+           escaped, with the mark in its last paragraph. */
+        ['notes', 'Notes', markLast(occurrence.description_html || '—', mark('notes')), true]
     );
-    /* Each label is the server's. An occurrence with a list of its own
-       says so, as a packing list marks a changed item. */
-    if ((occurrence.reminders_display || []).length) {
-        const changed = occurrence.reminders_own ? ' <span class="item-mark">(changed)</span>' : '';
-        rows.push(['reminders', 'Reminders',
-            escapeHtml(occurrence.reminders_display.join(' · ')) + changed, true]);
+    /* Each label is the server's. An occurrence that dropped every
+       reminder still has the row, to say so. */
+    const reminders = occurrence.reminders_display || [];
+    if (reminders.length || changed.has('reminders')) {
+        rows.push(markedRow('reminders', 'Reminders',
+            reminders.length ? reminders.join(' · ') : '—', mark('reminders')));
     }
     if (!occurrence.editable) {
         // Answering "why can't I change this?" on the screen where it
@@ -1638,11 +1707,99 @@ function openDetail(occurrence) {
     linkPhoneNumbers(document.getElementById('detail-value-notes'));
 
     document.getElementById('btn-detail-edit').style.display = occurrence.editable ? '' : 'none';
+    document.getElementById('btn-detail-reset').style.display =
+        occurrence.editable && occurrence.recurring && occurrence.event_id && changed.size
+            ? '' : 'none';
     document.getElementById('btn-confirm-booking').style.display =
         occurrence.pending_confirmation && occurrence.event_id ? '' : 'none';
     document.getElementById('btn-notify-attendees').style.display =
         occurrence.editable && occurrence.attendees.length ? '' : 'none';
     showModalOverlay('detail-modal-overlay');
+}
+
+// --- Reset (#362): one occurrence back the way its series has it
+
+// The parts by the detail view's row names, in its order.
+const RESET_LABELS = {
+    title: 'Title',
+    when: 'When',
+    where: 'Where',
+    who: 'Who',
+    packing_lists: 'Packing lists',
+    calendar: 'Calendar',
+    notes: 'Notes',
+    reminders: 'Reminders',
+};
+
+/* One part asks in the shared dialog; several ask which, as
+   checkboxes with none checked. */
+async function askReset() {
+    const occurrence = detailOccurrence;
+    if (!occurrence || !occurrence.event_id) return;
+    const parts = occurrence.changed || [];
+    if (!parts.length) return;
+    const named = `<strong>${escapeHtml(occurrence.title)}</strong>, ${escapeHtml(occurrence.start_date_display)}`;
+    if (parts.length === 1) {
+        const confirmed = await confirmModal({
+            title: 'Reset',
+            messageHtml: `Reset <strong>${RESET_LABELS[parts[0]]}</strong> on ${named}, to match the series?`,
+            confirmLabel: 'Reset',
+        });
+        if (confirmed) resetOccurrence(occurrence, parts);
+        return;
+    }
+    const chosen = await confirmModal({
+        title: 'Reset',
+        messageHtml: `Reset which parts of ${named}, to match the series?`,
+        confirmLabel: 'Reset',
+        choices: parts.map(part => ({ value: part, labelHtml: RESET_LABELS[part] })),
+        multiple: true,
+        allLabel: 'All',
+    });
+    if (chosen) resetOccurrence(occurrence, chosen);
+}
+
+/* Putting When back is a move and putting Packing lists back can take
+   a list off a day, so a reset is asked what a save is asked. */
+async function resetOccurrence(occurrence, fields, adopt = false, release = null) {
+    const params = new URLSearchParams();
+    if (adopt) params.set('adopt', 'true');
+    if (release) params.set('release', release);
+    const query = params.toString() ? `?${params.toString()}` : '';
+    const response = await fetch(
+        `/api/events/${occurrence.event_id}/occurrences/${occurrence.occurrence_date}/reset${query}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fields }),
+        });
+    if (!response.ok) {
+        const detail = await response.json().catch(() => ({}));
+        if (response.status === 409 && detail.detail && detail.detail.releases) {
+            const joins = detail.detail.adopts.length > 0;
+            const answer = await askRelease(detail.detail, {
+                title: joins ? 'Reset' : releaseTitle(detail.detail.releases),
+                confirmLabel: 'Reset',
+            });
+            if (answer) resetOccurrence(occurrence, fields, adopt || joins, answer);
+            return;
+        }
+        if (response.status === 409 && detail.detail && detail.detail.adopts) {
+            const moves = detail.detail.adopts.some(a => a.from_date !== null);
+            const confirmed = await confirmModal({
+                title: moves ? 'Move event' : 'Use packing list',
+                messageHtml: boldNames(detail.detail.message),
+                confirmLabel: 'Continue',
+            });
+            if (confirmed) resetOccurrence(occurrence, fields, true, release);
+            return;
+        }
+        fail(response.status === 422 && typeof detail.detail === 'string'
+            ? detail.detail
+            : 'Failed to reset the event');
+        return;
+    }
+    hideModalOverlay('detail-modal-overlay');
+    eventModalHooks.changed();
 }
 
 async function confirmBooking() {
@@ -1693,6 +1850,7 @@ document.getElementById('btn-cancel-event').addEventListener('click', closeEvent
 document.getElementById('btn-close-detail').addEventListener('click', () => hideModalOverlay('detail-modal-overlay'));
 document.getElementById('btn-notify-attendees').addEventListener('click', notifyAttendees);
 document.getElementById('btn-confirm-booking').addEventListener('click', confirmBooking);
+document.getElementById('btn-detail-reset').addEventListener('click', askReset);
 document.getElementById('btn-detail-edit').addEventListener('click', () => {
     hideModalOverlay('detail-modal-overlay');
     if (detailOccurrence) openEditEventModal(detailOccurrence);
@@ -1795,9 +1953,15 @@ document.getElementById('event-form').addEventListener('keydown', (event) => {
 });
 
 // Save always submits, so `required` runs for a series too. A series
-// then asks which events the change reaches; anything else just saves.
+// then asks which events the change reaches, unless the occurrence has
+// changes of its own, which saves to it alone (#362); anything else just
+// saves.
 document.getElementById('event-form').addEventListener('submit', (event) => {
     event.preventDefault();
+    if (ownChanges()) {
+        saveEvent('this');
+        return;
+    }
     if (editingEvent && editingEvent.rrule) {
         if (eventFormReady(formPayload())) openScopeModal('save');
         return;

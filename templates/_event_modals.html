@@ -10,6 +10,10 @@
             <form id="event-form">
                 <input type="hidden" id="event-id">
                 <input type="hidden" id="event-occurrence-date">
+                {# An occurrence with changes of its own saves to itself alone (#362). #}
+                <div class="form-group" id="event-own-group" style="display:none">
+                    <small id="event-own-note">This event differs from its series, so changes apply to it only. Reset it to change every event.</small>
+                </div>
                 <div class="form-group" id="event-title-group">
                     <label for="event-title">Event</label>
                     <input type="text" id="event-title" placeholder="Event title" required>
@@ -211,6 +215,7 @@
                 <button type="button" class="btn" id="btn-notify-attendees" style="display:none;">Notify attendees</button>
                 <button type="button" class="btn" id="btn-detail-edit" style="display:none;">Edit</button>
                 <button type="button" class="btn" id="btn-close-detail">Close</button>
+                <button type="button" class="btn btn--quiet" id="btn-detail-reset" style="display:none;">Reset</button>
             </div>
         </div>
         </div>

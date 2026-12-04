@@ -1352,6 +1352,34 @@
     "title": "EventPackingListSpec",
     "type": "object"
    },
+   "EventResetRequest": {
+    "description": "The parts of one occurrence to put back the way its series has them.",
+    "properties": {
+     "fields": {
+      "items": {
+       "enum": [
+        "title",
+        "when",
+        "where",
+        "who",
+        "packing_lists",
+        "calendar",
+        "notes",
+        "reminders"
+       ],
+       "type": "string"
+      },
+      "minItems": 1,
+      "title": "Fields",
+      "type": "array"
+     }
+    },
+    "required": [
+     "fields"
+    ],
+    "title": "EventResetRequest",
+    "type": "object"
+   },
    "EventResponse": {
     "description": "The stored series row, which is what the edit form reads.\n\nDeliberately *not* the same shape as an occurrence: one is the rule, the\nother is a dated instance of it, and collapsing them is how an edit ends up\napplied to the wrong thing.",
     "properties": {
@@ -2972,6 +3000,14 @@
       "title": "Calendar Label",
       "type": "string"
      },
+     "changed": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Changed",
+      "type": "array"
+     },
      "contact_name": {
       "default": "",
       "title": "Contact Name",
@@ -3059,6 +3095,12 @@
        }
       ],
       "title": "Member Color"
+     },
+     "moved_from_display": {
+      "description": "The day a moved occurrence of a repeating event belongs on,\n``Thursday, Dec 10, 2026``, or empty when it starts there (#362).\n\nThe detail view's ``Repeats`` row names the series' cadence, which a\nmoved occurrence no longer keeps, so the row says where it moved from.\nA time moved within its own day is not a move.",
+      "readOnly": true,
+      "title": "Moved From Display",
+      "type": "string"
      },
      "occurrence_date": {
       "anyOf": [
@@ -3185,6 +3227,7 @@
      "dates",
      "description_html",
      "when_display",
+     "moved_from_display",
      "start_date_display",
      "reminders_display"
     ],
@@ -7154,7 +7197,7 @@
     }
    },
    "put": {
-    "description": "Calendar: Update Event.\n\nEdit an event at one of three scopes.\n\n``all`` updates the series and **keeps existing overrides** \u2014 a soccer\npractice the family already moved to Thursday must not snap back to Tuesday\nbecause somebody corrected the title.\n\n``following`` splits the series: the original is truncated with ``UNTIL``\nand a new event carries the edited values forward, taking the overrides at\nor after the split with it. Splitting on a *date* rather than an occurrence\nindex matters \u2014 an index shifts the moment an earlier occurrence is\ncancelled.\n\nEvery scope announces itself to the attendees afterwards. Which occurrence\nthe notice names differs by scope, and that is the point: a change to one\nTuesday says that Tuesday, while a change to the series says the next one\npeople will actually turn up to.\n\nPacking lists follow the same scopes (``packing_lists.set_series_lists`` /\n``set_occurrence_lists``), and the event's packing list days are synced\nbefore anything is committed. A move that would adopt a list already there\nis a ``409`` unless ``adopt``; a move of an occurrence with packing lists\ninto the past is a ``422``. Taking a list off a day nobody else uses is a\n``409`` with ``releases`` until ``release`` says whether the day stays.\nEither way nothing is written.",
+    "description": "Calendar: Update Event.\n\nEdit an event at one of three scopes.\n\n``all`` updates the series and **keeps existing overrides** \u2014 a soccer\npractice the family already moved to Thursday must not snap back to Tuesday\nbecause somebody corrected the title.\n\n``following`` splits the series: the original is truncated with ``UNTIL``\nand a new event carries the edited values forward, taking the overrides at\nor after the split with it. Splitting on a *date* rather than an occurrence\nindex matters \u2014 an index shifts the moment an earlier occurrence is\ncancelled.\n\nEvery scope announces itself to the attendees afterwards. Which occurrence\nthe notice names differs by scope, and that is the point: a change to one\nTuesday says that Tuesday, while a change to the series says the next one\npeople will actually turn up to.\n\nPacking lists follow the same scopes (``packing_lists.set_series_lists`` /\n``set_occurrence_lists``), and the event's packing list days are synced\nbefore anything is committed. A move that would adopt a list already there\nis a ``409`` unless ``adopt``; a move of an occurrence with packing lists\ninto the past is a ``422``. Taking a list off a day nobody else uses is a\n``409`` with ``releases`` until ``release`` says whether the day stays.\nEither way nothing is written.\n\nA ``following`` or ``all`` edit from an occurrence with changes of its own\n(``occurrence_date`` naming one) is a ``422`` (#362).",
     "operationId": "update_event",
     "parameters": [
      {
@@ -7559,6 +7602,109 @@
       "readOnlyHint": true
      },
      "scope": "calendar:read",
+     "untrusted": true
+    }
+   }
+  },
+  "/api/events/{event_id}/occurrences/{occurrence_date}/reset": {
+   "post": {
+    "description": "Calendar: Reset Occurrence.\n\nPut parts of one occurrence of a repeating event back the way its\nseries has them (#362).\n\n``fields`` names the parts, by the detail view's rows: ``title``,\n``when``, ``where``, ``who``, ``packing_lists``, ``calendar``, ``notes``\nand ``reminders``. Each is cleared on the occurrence: its override columns\ngo back to NULL (\"inherit\"), its own attendee or reminder list goes with\nits flag, and its own packing list additions and removals are deleted. An\noverride left holding nothing is deleted. A part the occurrence does not\nchange is left alone, so a reset is idempotent.\n\nPutting ``when`` back is a move and putting ``packing_lists`` back can add\nor take off lists, so both go through the packing list sync exactly as a\n``This occurrence`` edit does: ``adopt`` and ``release`` answer the same\n``409`` questions, and a move of an occurrence with packing lists into the\npast is a ``422``. A reset that changed anything announces itself to the\noccurrence's attendees, and to anyone it took off.",
+    "operationId": "event_reset_occurrence",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "event_id",
+      "required": true,
+      "schema": {
+       "title": "Event Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "occurrence_date",
+      "required": true,
+      "schema": {
+       "title": "Occurrence Date",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Go ahead when a move adopts a packing list day",
+      "in": "query",
+      "name": "adopt",
+      "required": false,
+      "schema": {
+       "default": false,
+       "description": "Go ahead when a move adopts a packing list day",
+       "title": "Adopt",
+       "type": "boolean"
+      }
+     },
+     {
+      "description": "Whether a list this takes off a day stays there (keep) or goes (remove)",
+      "in": "query",
+      "name": "release",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^(keep|remove)$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Whether a list this takes off a day stays there (keep) or goes (remove)",
+       "title": "Release"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EventResetRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EventResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Reset Occurrence",
+    "tags": [
+     "events"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+     },
+     "scope": "calendar:write",
      "untrusted": true
     }
    }

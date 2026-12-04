@@ -138,7 +138,10 @@ UNTRUSTED = (
     # A single event may be a connection's booking, whose title, notes and contact
     # are a caller's words (the busy-only tools). The hand-written list_events
     # wraps those field by field; the generated event tools wrap the whole result.
-    re.compile(r"/api/events/\{event_id\}(/occurrences|/confirm)?"),
+    re.compile(
+        r"/api/events/\{event_id\}"
+        r"(/occurrences|/occurrences/\{occurrence_date\}/reset|/confirm)?"
+    ),
 )
 
 # Calls that reach outside Rally (send a push, call an LLM or ESPN, sync feeds).
