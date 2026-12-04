@@ -7652,6 +7652,91 @@
     }
    }
   },
+  "/api/family/{member_id}/delete-question": {
+   "get": {
+    "description": "Family members: Delete Question.\n\nWhat deleting this member would settle, given the answers so far (#361):\nthe calendars they own (each with its events from today on), how many\nevents only they are on, and the packing list question (``count`` ``0``\nwhen there is nothing to ask). Takes the answers ``DELETE`` does, and an\nunanswered calendar counts as staying. Writes nothing.",
+    "operationId": "family_delete_question",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "member_id",
+      "required": true,
+      "schema": {
+       "title": "Member Id",
+       "type": "integer"
+      }
+     },
+     {
+      "description": "One answer per calendar the member owns: <calendar id>:delete, <calendar id>:move:<calendar id> or <calendar id>:give:<member id>",
+      "in": "query",
+      "name": "calendar",
+      "required": false,
+      "schema": {
+       "default": [],
+       "description": "One answer per calendar the member owns: <calendar id>:delete, <calendar id>:move:<calendar id> or <calendar id>:give:<member id>",
+       "items": {
+        "type": "string"
+       },
+       "title": "Calendar",
+       "type": "array"
+      }
+     },
+     {
+      "description": "Delete the events only they are on",
+      "in": "query",
+      "name": "solo",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^delete$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Delete the events only they are on",
+       "title": "Solo"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Question",
+    "tags": [
+     "family"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "scope": "family:read",
+     "untrusted": false
+    }
+   }
+  },
   "/api/followed-teams": {
    "get": {
     "description": "Followed sports teams: List Followed Teams.\n\nList every followed team and racing series, active or not.",

@@ -1,13 +1,17 @@
 """Family members router for Rally."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from rally import member_colors, member_prefs, notification_prefs, packing_lists
+from rally import member_colors, member_removal, notification_prefs, packing_lists
 from rally.audit import context as audit_context
 from rally.database import get_db
 from rally.models import Calendar, FamilyMember
 from rally.schemas import UNSET, FamilyMemberCreate, FamilyMemberResponse, FamilyMemberUpdate
+from rally.utils.settings import local_timezone_name
+from rally.utils.timezone import today_local
 
 router = APIRouter(prefix="/api/family", tags=["family"])
 
@@ -135,24 +139,103 @@ def update_family_member(
     return _response(db, db_member)
 
 
-@router.delete("/{member_id}", status_code=204)
-def delete_family_member(member_id: int, db: Session = Depends(get_db)):
-    """Delete a family member."""
+CALENDAR_QUERY = Query(
+    [],
+    description=(
+        "One answer per calendar the member owns: <calendar id>:delete, "
+        "<calendar id>:move:<calendar id> or <calendar id>:give:<member id>"
+    ),
+)
+SOLO_QUERY = Query(None, pattern="^delete$", description="Delete the events only they are on")
+RELEASE_QUERY = Query(
+    None,
+    pattern="^(keep|remove)$",
+    description="Whether the packing lists deleted events take off days stay (keep) or go",
+)
+
+
+def _load_member(db: Session, member_id: int) -> FamilyMember:
     db_member = db.query(FamilyMember).filter(FamilyMember.id == member_id).first()
     if not db_member:
         raise HTTPException(status_code=404, detail="Family member not found")
+    return db_member
 
-    # Nothing enforces the reference, so the preference rows have to be cleared
-    # by hand — the same reason deleting an event cascades its own attendees.
-    notification_prefs.delete_preferences(db, member_id)
-    # Their behavioral answers on every device go too. Those rows are keyed on
-    # a member and a device with a foreign key to neither, so nothing else will
-    # ever collect them.
-    member_prefs.delete_member_preferences(db, member_id)
-    # What they owned on any packing list becomes Everyone's rather than pointing
-    # at nobody.
-    packing_lists.clear_member(db, member_id)
-    db.delete(db_member)
+
+def _answers(raw: list[str]) -> dict[int, member_removal.CalendarAnswer]:
+    try:
+        return member_removal.parse_answers(raw)
+    except member_removal.Refused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/{member_id}/delete-question")
+def delete_question(
+    member_id: int,
+    calendar: list[str] = CALENDAR_QUERY,
+    solo: str | None = SOLO_QUERY,
+    db: Session = Depends(get_db),
+):
+    """What deleting this member would settle, given the answers so far (#361):
+    the calendars they own (each with its events from today on), how many
+    events only they are on, and the packing list question (``count`` ``0``
+    when there is nothing to ask). Takes the answers ``DELETE`` does, and an
+    unanswered calendar counts as staying. Writes nothing."""
+    db_member = _load_member(db, member_id)
+    tz_name = local_timezone_name(db)
+    planned = member_removal.plan(
+        db,
+        db_member,
+        _answers(calendar),
+        solo=solo is not None,
+        tz=ZoneInfo(tz_name),
+        today=today_local(tz_name),
+    )
+    return {
+        "calendars": planned.calendars,
+        "solo_count": len(planned.solo_event_ids),
+        "packing_lists": member_removal.release_question(planned.releases),
+    }
+
+
+@router.delete("/{member_id}", status_code=204)
+def delete_family_member(
+    member_id: int,
+    calendar: list[str] = CALENDAR_QUERY,
+    solo: str | None = SOLO_QUERY,
+    release: str | None = RELEASE_QUERY,
+    db: Session = Depends(get_db),
+):
+    """Delete a family member, settling what they leave on the calendar (#361).
+
+    Every calendar they own needs an answer (``calendar``), or it is a
+    ``422``. ``solo=delete`` deletes the events only they are on. They come
+    off every event they are on, and a list that leaves with nobody gets its
+    calendar's owner. Deleting events that would take a packing list off a
+    day nobody else uses is a ``409`` until ``release`` answers. No notices.
+
+    Their notification and device preferences go with them, and what they
+    owned on a packing list becomes Everyone's.
+    """
+    db_member = _load_member(db, member_id)
+    tz_name = local_timezone_name(db)
+    try:
+        member_removal.delete_member(
+            db,
+            db_member,
+            _answers(calendar),
+            solo=solo is not None,
+            release=release,
+            tz=ZoneInfo(tz_name),
+            today=today_local(tz_name),
+        )
+    except member_removal.Refused as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except packing_lists.ReleaseNeeded as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail=member_removal.release_question(exc.releases)
+        ) from exc
     db.commit()
     return None
 

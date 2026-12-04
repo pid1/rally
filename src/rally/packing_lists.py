@@ -1949,6 +1949,37 @@ def release_event_packing_lists(
     db.flush()
 
 
+def releases_for_events(db: Session, event_ids, today: date) -> list[dict]:
+    """The days deleting all of these events together would take a list off,
+    each a day no event outside them is linked to (#361): one entry per day,
+    as ``release_details`` gives them. Deleting the events one at a time asks
+    about a shared day only at the last of them, so a delete of many events
+    asks once, up front, from this."""
+    ids = list(set(event_ids))
+    if not ids:
+        return []
+    links = (
+        db.query(PackingListDayEvent)
+        .filter(
+            PackingListDayEvent.event_id.in_(ids),
+            PackingListDayEvent.date >= today.isoformat(),
+        )
+        .all()
+    )
+    return release_details(db, _asked_releases(db, links, lambda link: True))
+
+
+def release_count_labels(count: int) -> dict:
+    """The two choices for a question about many lists at once (#361), which
+    counts them rather than naming them, since they add up over time."""
+    if count == 1:
+        return {"keep_label": "Keep 1 packing list", "remove_label": "Remove 1 packing list"}
+    return {
+        "keep_label": f"Keep all {count} packing lists",
+        "remove_label": f"Remove all {count} packing lists",
+    }
+
+
 def unlink_day(db: Session, day: PackingListDay) -> None:
     """A list is being taken off on the Packing Lists page: unlink it from
     every event linked to it, so none of them puts it back. Does not commit.

@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from rally import packing_lists
+from rally import member_removal, packing_lists
 from rally.calendars import (
     Occurrence,
     RecurrenceError,
@@ -40,7 +40,6 @@ from rally.database import get_db
 from rally.models import (
     Calendar,
     Event,
-    EventNotification,
     EventOverride,
     EventPackingList,
     FamilyMember,
@@ -1226,26 +1225,16 @@ def _delete(db: Session, event: Event, scope: str, occurrence_date: str | None, 
     # cascaded away, so writing another would leave an orphan behind.
     notice = plan_change_notice(db, event, kind=KIND_DELETED, record=False)
 
-    # SQLite foreign keys are not enforced, so the cascade is explicit — an
-    # orphaned attendee or notification row would otherwise linger invisibly.
-    event_attendees.delete(db, event.id)
-    db.query(EventOverride).filter(EventOverride.event_id == event.id).delete(
-        synchronize_session=False
-    )
-    db.query(EventNotification).filter(EventNotification.event_id == event.id).delete(
-        synchronize_session=False
-    )
-    event_reminders.delete(db, event.id)
-    # Its packing lists come off every day from today on; past days stay.
+    # The one whole-event delete, shared with deleting a calendar or a family
+    # member (#361): attendees, overrides, notifications, reminders and its
+    # packing lists go with it. Its lists come off every day from today on;
+    # past days stay.
     tz = _tz(db)
     try:
-        packing_lists.release_event_packing_lists(
-            db, event.id, now_utc().astimezone(tz).date(), release=release
-        )
+        member_removal.delete_event_rows(db, event, now_utc().astimezone(tz).date(), release)
     except packing_lists.ReleaseNeeded as exc:
         db.rollback()
         raise _release_needed(exc, dated=not event.rrule) from exc
-    db.delete(event)
     return notice
 
 

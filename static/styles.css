@@ -1818,6 +1818,16 @@ html.modal-open {
     min-width: 0;
 }
 
+/* Two selects that answer one question — what happens to a calendar, then
+   where it goes (deleting a family member, #361). Side by side where there is
+   room; stacked on a phone, where two halves of 358px cut off both labels. */
+@media screen and (max-width: 767px) {
+    .manage-row--pair {
+        flex-direction: column;
+        align-items: stretch;
+    }
+}
+
 /* Rows a form has picked and will save with it — the packing lists an event
    brings — each on a sunken ground, so they read as the form's contents
    rather than as more of its labels. The hairline between manage rows gives
