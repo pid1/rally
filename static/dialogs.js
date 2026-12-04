@@ -17,6 +17,14 @@
  *       drawn as radios under the message with nothing chosen, and the
  *       confirm button waits for one (#313). Resolves to the chosen `value`,
  *       or false on Cancel or the backdrop.
+ *   confirmModal({ title, messageHtml, confirmLabel, choices, multiple: true })
+ *                                                       → Promise<value[]|false>
+ *       A question with several answers to pick (#362): the same `choices`,
+ *       drawn as checkboxes with none checked, and the confirm button waits
+ *       for one. Resolves to the checked values in the order given, or false.
+ *       `allLabel` adds a checkbox above them: checking or unchecking it does
+ *       the same to every one, and it reads checked exactly when they all
+ *       are. It is never in the answer.
  *   alertModal({ messageHtml })                          → Promise<void>
  *       A failure: the message and OK, with no title. Resolves when it closes.
  *   showFormMessage(id, text, role) / clearFormMessage(id)
@@ -64,10 +72,12 @@
 
     const OVERLAY_ID = 'dialog-modal-overlay';
     const CHOICE_NAME = 'dialog-modal-choice';
+    const ALL_ID = 'dialog-modal-choice-all';
     let resolvePending = null;
     // Whether the open question has choices, so the confirm button answers
-    // with the one picked rather than with true.
+    // with the one picked rather than with true, and whether several can be.
     let choosing = false;
+    let choosingMany = false;
 
     function part(id) {
         return document.getElementById(id);
@@ -86,11 +96,20 @@
         overlay.dataset.dialogWired = 'true';
         part('btn-dialog-modal-confirm').addEventListener('click', () => {
             if (!choosing) { close(true); return; }
-            const chosen = overlay.querySelector(`input[name="${CHOICE_NAME}"]:checked`);
-            if (chosen) close(chosen.value);
+            const chosen = [...overlay.querySelectorAll(`input[name="${CHOICE_NAME}"]:checked`)]
+                .map((input) => input.value);
+            if (!chosen.length) return;
+            close(choosingMany ? chosen : chosen[0]);
         });
-        part('dialog-modal-choices').addEventListener('change', () => {
-            part('btn-dialog-modal-confirm').disabled = false;
+        part('dialog-modal-choices').addEventListener('change', (e) => {
+            const boxes = [...overlay.querySelectorAll(`input[name="${CHOICE_NAME}"]`)];
+            const all = part(ALL_ID);
+            if (all && e.target === all) {
+                boxes.forEach((box) => { box.checked = all.checked; });
+            } else if (all) {
+                all.checked = boxes.every((box) => box.checked);
+            }
+            part('btn-dialog-modal-confirm').disabled = !boxes.some((box) => box.checked);
         });
         part('btn-dialog-modal-cancel').addEventListener('click', () => close(false));
         overlay.addEventListener('click', (e) => {
@@ -98,7 +117,10 @@
         });
     }
 
-    function open({ title, messageHtml, confirmLabel, cancellable, choices = null }) {
+    function open({
+        title, messageHtml, confirmLabel, cancellable, choices = null, multiple = false,
+        allLabel = null,
+    }) {
         wire();
         // A dialog asked while another is still open answers the first one
         // as Cancel: only one question is ever waiting.
@@ -112,9 +134,17 @@
         // Nothing is chosen in advance, the scope modal's rule: a preselected
         // answer is how the wrong one gets picked.
         choosing = Boolean(choices && choices.length);
+        choosingMany = choosing && multiple;
         const list = part('dialog-modal-choices');
+        // Checkboxes are a group, radios a radiogroup.
+        list.setAttribute('role', choosingMany ? 'group' : 'radiogroup');
+        const type = choosingMany ? 'checkbox' : 'radio';
+        // The All box has no name, so it is never one of the answers.
+        const allBox = choosingMany && allLabel
+            ? `<label><input type="checkbox" id="${ALL_ID}"> <span>${allLabel}</span></label>`
+            : '';
         list.innerHTML = choosing
-            ? choices.map((choice) => `<label><input type="radio" name="${CHOICE_NAME}"
+            ? allBox + choices.map((choice) => `<label><input type="${type}" name="${CHOICE_NAME}"
                 value="${String(choice.value).replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`)}">
                 <span>${choice.labelHtml}</span></label>`).join('')
             : '';
@@ -126,8 +156,12 @@
         return new Promise((resolve) => { resolvePending = resolve; });
     }
 
-    function confirmModal({ title, messageHtml, confirmLabel, choices = null }) {
-        return open({ title, messageHtml, confirmLabel, cancellable: true, choices });
+    function confirmModal({
+        title, messageHtml, confirmLabel, choices = null, multiple = false, allLabel = null,
+    }) {
+        return open({
+            title, messageHtml, confirmLabel, cancellable: true, choices, multiple, allLabel,
+        });
     }
 
     function alertModal({ messageHtml }) {

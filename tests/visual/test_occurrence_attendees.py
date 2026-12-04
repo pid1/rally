@@ -4,8 +4,8 @@ The API's rules are pinned in ``tests/test_occurrence_attendees.py``. What only
 a browser can show is the form: that it opens on the occurrence's people and
 marks an own list `(changed)`, that a save with nobody checked is refused under
 the field before the scope question, that a title-only save sends no
-attendees, and that `All events` from a changed occurrence applies the form's
-change to the series' list rather than copying the occurrence's.
+attendees, and that a changed occurrence saves to itself without the scope
+question (#362).
 """
 
 from __future__ import annotations
@@ -140,13 +140,22 @@ def test_a_title_only_save_sends_no_attendees(page):
     assert "attendee_ids" not in _save_with_scope(page, "this")
 
 
-def test_all_events_from_a_changed_occurrence_changes_only_what_was_changed(page):
+def test_a_changed_occurrence_saves_to_itself_without_asking(page):
+    """An occurrence with changes of its own saves as `This occurrence`, with
+    no scope question (#362): an edit for every event would miss it."""
     title, _ = _scouts(page, "Mom", "Jake")
     members = _members(page)
     _open_edit(page, _occurrence(page, title, SECOND))
+    assert page.locator("#event-own-note").is_visible()
     _check(page, "Emma")
 
-    sent = _save_with_scope(page, "all")
+    with page.expect_request(lambda r: r.method == "PUT" and "/api/events/" in r.url) as sent:
+        page.click("#btn-save-event")
 
-    # The series' Mom and Jake, plus Emma — not the occurrence's Jake and Emma.
-    assert sent["attendee_ids"] == [members["Mom"], members["Jake"], members["Emma"]]
+    assert "scope=this" in sent.value.url
+    assert sorted(json.loads(sent.value.post_data)["attendee_ids"]) == sorted(
+        [members["Jake"], members["Emma"]]
+    )
+    assert page.evaluate(
+        "document.getElementById('event-scope-modal-overlay').style.display !== 'flex'"
+    )
