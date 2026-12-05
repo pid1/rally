@@ -36,6 +36,9 @@ const eventModalHooks = {
 
 let familyMembers = [];
 let nativeCalendars = [];     // Rally-owned calendars, the only ones an event can sit on
+// Every calendar's owner by calendar id, feeds included: who an
+// external event belongs to, which Duplicate checks (#370).
+let calendarOwners = {};
 
 let editingEvent = null;      // Full event record while the modal is open
 let editingOccurrence = null; // The occurrence that was clicked
@@ -50,6 +53,9 @@ let detailOccurrence = null;
 // own (#362), so a save sends them only when they were edited, as it does
 // reminders and attendees. Null while adding.
 let textOpened = null;
+// The rule a duplicate copied (#370), sent even when the form can only
+// show it as `Custom schedule`. Null for an ordinary add or an edit.
+let duplicateRule = null;
 let packingTemplates = [];
 let packingChosen = [];
 let packingOpened = [];
@@ -95,6 +101,7 @@ async function fetchNativeCalendars() {
     if (!response.ok) return;
     const all = await response.json();
     nativeCalendars = all.filter(c => c.cal_type === 'native');
+    calendarOwners = Object.fromEntries(all.map(c => [c.id, c.family_member_id]));
     renderCalendarOptions();
 }
 
@@ -750,6 +757,7 @@ function openAddEventModal(dateIso) {
     editingEvent = null;
     editingOccurrence = null;
     textOpened = null;
+    duplicateRule = null;
     document.getElementById('event-own-group').style.display = 'none';
     document.getElementById('event-modal-title').textContent = 'Add Event';
     document.getElementById('event-history-link').hidden = true;
@@ -785,6 +793,66 @@ function openAddEventModal(dateIso) {
     updateNotifyHelp();
     clearFormMessages('event-modal-overlay');
     showModalOverlay('event-modal-overlay');
+}
+
+/* Duplicate (#370): Add Event, filled in from what the detail view
+   showed: the occurrence's own title, times, repeat rule, place, notes,
+   calendar, people, reminders and packing lists. Nothing ties the new
+   event to the original, and it saves as any add does.
+
+   It is an add, so it opens with nothing to compare against: every
+   "opened" baseline stays empty and everything copied is sent. Taking
+   the copied values as the baseline, as an edit does, would make the
+   reminders and packing lists read as unchanged and drop them. */
+function openDuplicateEventModal(occurrence) {
+    openAddEventModal(occurrence.start_date);
+
+    document.getElementById('event-title').value = occurrence.title || '';
+    document.getElementById('event-description').value = occurrence.description || '';
+    document.getElementById('event-location').value = occurrence.location || '';
+
+    document.getElementById('event-all-day').checked = occurrence.all_day;
+    if (occurrence.all_day) {
+        document.getElementById('event-start-date').value = occurrence.start_form;
+        document.getElementById('event-end-date').value = occurrence.end_form;
+    } else {
+        document.getElementById('event-start-time').value = occurrence.start_form;
+        document.getElementById('event-end-time').value = occurrence.end_form;
+    }
+    toggleAllDayFields();
+    rememberStartValues();
+
+    // The series' rule, against the copied start. A rule richer than the
+    // controls opens as `Custom schedule`, which an add would otherwise
+    // never send.
+    duplicateRule = occurrence.rrule || null;
+    applyRuleToForm(duplicateRule, occurrence.start_form.slice(0, 10));
+    refreshRecurrencePreview();
+
+    // Where this occurrence sits, when that is one of Rally's own
+    // calendars; an external event's stays as Add Event leaves it.
+    const calendarSelect = document.getElementById('event-calendar');
+    const native = nativeCalendars.some(c => c.id === occurrence.calendar_id);
+    if (native) calendarSelect.value = String(occurrence.calendar_id);
+
+    if (occurrence.editable) {
+        setAttendeesForm(occurrence.attendee_ids || []);
+    } else {
+        // An external event has no attendee ids, only its feed's owner.
+        const owner = calendarOwners[occurrence.calendar_id];
+        setAttendeesForm(owner ? [owner] : []);
+        // The only Rally calendar, preselected, checks its owner too.
+        if (calendarSelect.value) checkCalendarOwner();
+    }
+
+    setRemindersForm(remindersOf(occurrence));
+    remindersOpened = [];
+    // Each list by name and templates, without its key: a key is the
+    // list's identity on the original event.
+    setPackingForm(occurrencePackingLists(occurrence).map(({ key, ...list }) => list));
+    packingOpened = [];
+
+    updateNotifyHelp();
 }
 
 async function openEditEventModal(occurrence) {
@@ -1077,7 +1145,7 @@ function rruleChange(choice, startIso, allDay) {
     // it can only mean "leave it". The option is only in the select for
     // such a rule, but relying on that to hold would make a cleared
     // recurrence the failure mode.
-    if (choice === 'other') return {};
+    if (choice === 'other') return !editingEvent && duplicateRule ? { rrule: duplicateRule } : {};
     const compiled = compileRepeat(choice, startIso, allDay);
     if (!editingEvent) return { rrule: compiled };
     if (normalizeRule(compiled) === normalizeRule(editingEvent.rrule)) return {};
@@ -1607,7 +1675,7 @@ function closeEventModal() {
     textOpened = null;
 }
 
-// --- Detail (external events, and Notify attendees)
+// --- Detail: an occurrence read, Notify attendees and Duplicate
 
 
 const CHANGED_MARK = ' <span class="item-mark">(changed)</span>';
@@ -1732,8 +1800,11 @@ function openDetail(occurrence) {
             ? '' : 'none';
     document.getElementById('btn-confirm-booking').style.display =
         occurrence.pending_confirmation && occurrence.event_id ? '' : 'none';
-    document.getElementById('btn-notify-attendees').style.display =
-        occurrence.editable && occurrence.attendees.length ? '' : 'none';
+    /* In the ⋯ menu, left out rather than disabled when there is
+       nobody Rally could notify (#370). Duplicate is always there. */
+    document.getElementById('btn-notify-attendees').hidden =
+        !(occurrence.editable && occurrence.attendees.length);
+    closeActionMenus();
     showModalOverlay('detail-modal-overlay');
 }
 
@@ -1874,6 +1945,10 @@ document.getElementById('btn-detail-reset').addEventListener('click', askReset);
 document.getElementById('btn-detail-edit').addEventListener('click', () => {
     hideModalOverlay('detail-modal-overlay');
     if (detailOccurrence) openEditEventModal(detailOccurrence);
+});
+document.getElementById('btn-detail-duplicate').addEventListener('click', () => {
+    hideModalOverlay('detail-modal-overlay');
+    if (detailOccurrence) openDuplicateEventModal(detailOccurrence);
 });
 
 document.getElementById('event-all-day').addEventListener('change', toggleAllDayFields);

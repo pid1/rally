@@ -1176,6 +1176,99 @@ html.modal-open {
     margin-left: auto;
 }
 
+/* A heading with something beside it (#370): the event detail view's title and
+   its ⋯ menu. The row takes the heading's spacing below it; the title takes
+   the width and wraps beside the menu rather than running under it, and the
+   two share a baseline so the glyph sits on the title's first line. */
+.modal-heading {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+    margin-bottom: var(--space-5);
+    flex-shrink: 0;
+}
+
+.modal-content .modal-heading h3 {
+    flex: 1;
+    min-width: 0;
+    margin-bottom: 0;
+    overflow-wrap: anywhere;
+}
+
+/* ---- Action menu ----
+   A few commands behind one button (`static/action_menu.js`, #370): the event
+   detail view's ⋯. It holds commands, never content, so it is not a second
+   modal chassis: nothing is read or edited in it. Drawn as the autocomplete
+   menu is, a bordered list on the surface, each item a full target. */
+.action-menu {
+    position: relative;
+    flex-shrink: 0;
+}
+
+/* A lone glyph, drawn as the field chip's ×: no border and no underline, which
+   is why it is not a `.btn--quiet`. */
+.action-menu-toggle {
+    min-width: var(--target-min);
+    min-height: var(--target-min);
+    border: none;
+    background: none;
+    color: var(--ink-muted);
+    font-family: var(--font-body);
+    font-size: var(--text-lg);
+    line-height: 1;
+    cursor: pointer;
+}
+
+.action-menu-toggle:hover,
+.action-menu-toggle[aria-expanded="true"] {
+    color: var(--ink);
+}
+
+.action-menu-list {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    /* Over the modal's scroll fade, which sits at 1. */
+    z-index: 20;
+    min-width: 12rem;
+    border: 1px solid var(--ink);
+    background: var(--surface);
+}
+
+.action-menu-list[hidden] {
+    display: none;
+}
+
+.action-menu-item {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: var(--target-min);
+    padding: var(--space-2) var(--space-3);
+    border: none;
+    border-bottom: 1px solid var(--rule-subtle);
+    background: none;
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: var(--text-base);
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.action-menu-item:last-child {
+    border-bottom: none;
+}
+
+.action-menu-item[hidden] {
+    display: none;
+}
+
+.action-menu-item:hover,
+.action-menu-item:focus-visible {
+    background: var(--surface-sunken);
+}
+
 /* ---- List rows ---- */
 .editable-item {
     display: flex;
@@ -2255,7 +2348,9 @@ body.is-dragging {
  *   the only color on the page is the family-member dots; a filled cell
  *   fights them and wins, which makes the wrong thing loudest.
  * - A day that overflows offers "+N more" and switches to that day's agenda.
- *   A popover would be a second modal chassis, and there is exactly one.
+ *   A popover of a day's events would be a second modal chassis, and there is
+ *   exactly one. (The action menu is not that: it holds commands, never
+ *   content.)
  */
 /* The name of whatever slice is on screen, sitting on top of the grid it
    names — every Calendar range, so the heading does not move when you change
