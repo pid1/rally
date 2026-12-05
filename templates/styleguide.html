@@ -336,7 +336,8 @@
                 Today is marked with a rule, never a fill: the palette is grayscale, so the
                 only color on the page is the family-member dots and a filled cell would
                 shout over them. A day that overflows offers &ldquo;+N more&rdquo; and switches
-                to that day&rsquo;s agenda &mdash; a popover would be a second modal chassis.
+                to that day&rsquo;s agenda &mdash; a popover of a day&rsquo;s events would be a second
+                modal chassis. (The action menu below is not one: it holds commands, never content.)
                 The grid renders at every width. It was once hidden below 768px on a
                 measurement of 42px per column, but that was taken at 320px; re-measured, a
                 390px phone gives 51px and the grid earns its place. On a phone the cell
@@ -530,6 +531,31 @@
             </p>
             <div class="page-header-actions">
                 <button class="btn" onclick="showModalOverlay('sg-modal')">Open modal</button>
+            </div>
+        </section>
+
+        <section>
+            <div class="card-header">Action menu</div>
+            <p class="page-note">
+                A few commands behind one &#8943; button, beside a modal&rsquo;s heading
+                (<code>.modal-heading</code>): the event detail view&rsquo;s
+                <code>Notify attendees</code> and <code>Duplicate</code>. It holds commands, never
+                content, so it is not a second modal chassis. Opened by a click, Enter, Space or
+                &darr;; &uarr;/&darr; move, Esc closes it and returns to the button, and a click
+                outside closes it. An item that does not apply is left out (<code>hidden</code>),
+                not disabled. <code>static/action_menu.js</code>, loaded on every page.
+            </p>
+            <div class="modal-heading">
+                <h3>Dentist &mdash; Emma</h3>
+                <div class="action-menu">
+                    <button type="button" class="action-menu-toggle" data-action-menu-toggle
+                            aria-haspopup="menu" aria-expanded="false" aria-controls="sg-action-menu"
+                            aria-label="More actions" title="More actions">&#8943;</button>
+                    <div class="action-menu-list" id="sg-action-menu" role="menu" aria-label="More actions" hidden>
+                        <button type="button" class="action-menu-item" role="menuitem">Notify attendees</button>
+                        <button type="button" class="action-menu-item" role="menuitem">Duplicate</button>
+                    </div>
+                </div>
             </div>
         </section>
 

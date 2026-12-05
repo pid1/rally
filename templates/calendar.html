@@ -295,7 +295,8 @@
             container.querySelectorAll('[data-agenda-date]').forEach(node => {
                 node.addEventListener('click', () => {
                     // Tapping a day drills into that day rather than opening a
-                    // popover: there is exactly one modal chassis. The mode is
+                    // popover of its events: there is exactly one modal chassis
+                    // (the action menu holds commands, not content, #370). The mode is
                     // left alone — drilling in from a grid should keep you in
                     // the grid, and from a list, in the list.
                     setRange('day');

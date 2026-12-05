@@ -202,17 +202,28 @@
     </div>
 </div>
 
-<!-- Read-only detail, used for external events and for Notify attendees -->
+<!-- An occurrence read before it is edited, and every external event. The
+     ⋯ menu holds the commands used less often than Edit (#370). -->
 <div class="modal-overlay" id="detail-modal-overlay">
     <div class="modal-content">
-        <h3 id="detail-modal-title" class="modal-title--as-typed">Event</h3>
+        <div class="modal-heading">
+            <h3 id="detail-modal-title" class="modal-title--as-typed">Event</h3>
+            <div class="action-menu">
+                <button type="button" class="action-menu-toggle" id="btn-detail-menu" data-action-menu-toggle
+                        aria-haspopup="menu" aria-expanded="false" aria-controls="detail-menu"
+                        aria-label="More actions" title="More actions">⋯</button>
+                <div class="action-menu-list" id="detail-menu" role="menu" aria-label="More actions" hidden>
+                    <button type="button" class="action-menu-item" role="menuitem" id="btn-notify-attendees" hidden>Notify attendees</button>
+                    <button type="button" class="action-menu-item" role="menuitem" id="btn-detail-duplicate">Duplicate</button>
+                </div>
+            </div>
+        </div>
         <div class="modal-scroll">
         <div class="modal-body">
             <div id="detail-body"></div>
             <div id="detail-notify-result"></div>
             <div class="modal-actions">
                 <button type="button" class="btn" id="btn-confirm-booking" style="display:none;">Confirm booking</button>
-                <button type="button" class="btn" id="btn-notify-attendees" style="display:none;">Notify attendees</button>
                 <button type="button" class="btn" id="btn-detail-edit" style="display:none;">Edit</button>
                 <button type="button" class="btn" id="btn-close-detail">Close</button>
                 <button type="button" class="btn btn--quiet" id="btn-detail-reset" style="display:none;">Reset</button>
