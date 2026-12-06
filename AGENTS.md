@@ -1740,11 +1740,12 @@ The README is Rally's homepage, with the guides in docs/ that it links to. The r
 Don't auto-merge. Facts, upkeep and issue PRs all need review.
 
 ### Build and test
-- Install with `uv sync`. Run the tests with `uv run pytest`: 3269 passed and 1 skipped on 2026-11-22, in about 140 seconds locally and 2.3 minutes on a GitHub-hosted runner. The visual suite in `tests/visual` skips itself without Playwright.
+- Install with `uv sync`. Run the tests with `uv run pytest`: 3411 passed and 1 skipped on 2026-12-06, in about 165 seconds locally and 3.1 minutes on a GitHub-hosted runner. The visual suite in `tests/visual` skips itself without Playwright.
 - Check style with `uv run ruff check .` and `uv run ruff format --check .`. Both pass on the default branch. CI runs these three commands.
-- rally-mcp in `mcp/` is its own uv project: `cd mcp && uv sync --frozen && uv run pytest` (202 passed on 2026-11-22), then `uv run ruff check .` and `uv run ruff format --check .`.
-- The visual suite needs `uv sync --group visual` and `uv run playwright install --with-deps chromium`. Then `uv run pytest tests/visual`: 777 passed and 20 skipped on 2026-11-22.
+- rally-mcp in `mcp/` is its own uv project: `cd mcp && uv sync --frozen && uv run pytest` (207 passed on 2026-12-06), then `uv run ruff check .` and `uv run ruff format --check .`.
+- The visual suite needs `uv sync --group visual` and `uv run playwright install --with-deps chromium`. Then `uv run pytest tests/visual`: 883 passed and 25 skipped on 2026-12-06.
 - `devenv` is not needed to run these commands. Sadr runs them with `uv` directly.
+- The Docker image runs as uid 10001 (`USER 10001` in the Dockerfile). To run it locally, mount a named Docker volume at `/data`, for example `docker run -d -p 8000:8000 -v rally-data:/data --name rally rally`. A bind-mounted host folder at `/data` must be writable by uid 10001. Otherwise the container fails with `sqlite3.OperationalError: unable to open database file`.
 
 ### Toolchain
 - Python 3.15 and uv. Both Dockerfiles pin the uv image by digest, and the three `setup-uv` steps in `.github/workflows/tests.yml` pin the same uv version. `mcp/.python-version` must name a Python that the pinned uv can install, because each uv release can install only the CPython patches it knows. The root project has no `.python-version`.
@@ -1752,3 +1753,6 @@ Don't auto-merge. Facts, upkeep and issue PRs all need review.
 
 ### Deploys outside CI
 - The container workflow builds the Dockerfile on every push to `main`. The Dockerfile runs `uv sync --no-dev --frozen`, so the image installs exactly what `uv.lock` pins.
+
+### Security notes
+- Semgrep's `tainted-path-traversal-stdlib-fastapi` rule reads `datetime.replace` and `str.replace` on data that came through the `get_db` session as `Path.replace`. Those calls open no file, so such findings are false positives. Semgrep raised them in recurrence.py, calendars/inputs.py, occurrence.py, native.py and declined.py.
