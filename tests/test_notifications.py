@@ -667,9 +667,12 @@ def test_a_recurring_notice_describes_the_next_occurrence(client, token, reachab
     assert "When: Tuesday, Aug 11, 2026 · 7:00 – 8:00 PM CDT" in mock_pushover.sent[0]["message"]
 
 
-def test_an_event_with_no_attendees_announces_nothing(client, token, reachable, mock_pushover):
+def test_an_event_that_names_nobody_is_announced_to_its_calendars_owner(
+    client, token, reachable, mock_pushover
+):
+    """Every event has somebody on it (#360): naming nobody puts the owner on it."""
     _create(client)
-    assert mock_pushover.sent == []
+    assert [push["user"] for push in mock_pushover.sent] == [reachable.pushover_user_key]
 
 
 def test_a_modification_says_so(client, token, reachable, make_event, mock_pushover):

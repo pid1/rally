@@ -548,6 +548,35 @@ def prune_bag_checks(db: Session, day: PackingListDay, bags: list[BagOnList]) ->
     return bool(stale)
 
 
+def prune_bag_readings(
+    db: Session, bags: list[BagOnList], *, template_id: int | None = None, day_id: int | None = None
+) -> bool:
+    """Delete a list's readings of bags no longer on it (#356), as
+    ``prune_bag_checks`` does grab checks: a reading nobody can see or reset
+    still decided whose a bag was there. A bag that comes back reads as the
+    level above has it. Pass one of ``template_id`` or ``day_id``. Returns
+    whether anything was deleted. Does not commit.
+
+    Readings of the bags still on the list stay, including those a removal
+    un-nested (``removed_from_bag_id``), which a resync needs."""
+    on_list = {bag.id for bag in bags}
+    if day_id is not None:
+        model, column, owner = PackingListDayBag, PackingListDayBag.day_id, day_id
+    else:
+        model, column = PackingListTemplateBag, PackingListTemplateBag.packing_list_template_id
+        owner = template_id
+    stale = [
+        bag_id
+        for (bag_id,) in db.query(model.bag_id).filter(column == owner)
+        if bag_id not in on_list
+    ]
+    if stale:
+        db.query(model).filter(column == owner, model.bag_id.in_(stale)).delete(
+            synchronize_session=False
+        )
+    return bool(stale)
+
+
 def nests_in_itself(
     db: Session,
     bag_id: int,
@@ -1918,6 +1947,37 @@ def release_event_packing_lists(
         synchronize_session=False
     )
     db.flush()
+
+
+def releases_for_events(db: Session, event_ids, today: date) -> list[dict]:
+    """The days deleting all of these events together would take a list off,
+    each a day no event outside them is linked to (#361): one entry per day,
+    as ``release_details`` gives them. Deleting the events one at a time asks
+    about a shared day only at the last of them, so a delete of many events
+    asks once, up front, from this."""
+    ids = list(set(event_ids))
+    if not ids:
+        return []
+    links = (
+        db.query(PackingListDayEvent)
+        .filter(
+            PackingListDayEvent.event_id.in_(ids),
+            PackingListDayEvent.date >= today.isoformat(),
+        )
+        .all()
+    )
+    return release_details(db, _asked_releases(db, links, lambda link: True))
+
+
+def release_count_labels(count: int) -> dict:
+    """The two choices for a question about many lists at once (#361), which
+    counts them rather than naming them, since they add up over time."""
+    if count == 1:
+        return {"keep_label": "Keep 1 packing list", "remove_label": "Remove 1 packing list"}
+    return {
+        "keep_label": f"Keep all {count} packing lists",
+        "remove_label": f"Remove all {count} packing lists",
+    }
 
 
 def unlink_day(db: Session, day: PackingListDay) -> None:

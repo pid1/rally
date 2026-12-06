@@ -522,3 +522,65 @@ def test_member_email_is_stored_normalized(client):
 def test_dashboard_summary_as_data(client):
     body = client.get("/api/dashboard/summary").json()
     assert set(body) == {"date", "generated_at", "summary", "daily_note"}
+
+
+def test_an_occurrences_own_attendees_are_audited(client, db_session, make_member):
+    """`This occurrence` writes its own attendee list (#360), and it shows as such."""
+    mom = make_member("Mom")
+    jake = make_member("Jake")
+    event = client.post(
+        "/api/events",
+        json={
+            "title": "Scouts",
+            "start": "2026-08-04T19:00",
+            "end": "2026-08-04T20:00",
+            "rrule": "FREQ=WEEKLY;BYDAY=TU",
+            "attendee_ids": [mom.id, jake.id],
+        },
+    ).json()
+
+    updated = client.put(
+        f"/api/events/{event['id']}",
+        params={"scope": "this", "occurrence_date": "2026-08-11"},
+        json={"attendee_ids": [jake.id]},
+    )
+
+    assert updated.status_code == 200, updated.text
+    events = request_events(db_session, updated)
+    [added] = [e for e in events if e.action == "event_attendee.create"]
+    assert added.after["occurrence_date"] == "2026-08-11"
+    assert added.after["family_member_id"] == jake.id
+    [flagged] = [e for e in events if e.action == "event_override.create"]
+    assert flagged.after["own_attendees"] is True
+
+
+def test_resetting_an_occurrence_is_audited(client, db_session, make_member):
+    """Reset (#362) clears the occurrence's own list (a bulk delete) and its
+    override, and both are recorded."""
+    mom = make_member("Mom")
+    jake = make_member("Jake")
+    event = client.post(
+        "/api/events",
+        json={
+            "title": "Scouts",
+            "start": "2026-08-04T19:00",
+            "end": "2026-08-04T20:00",
+            "rrule": "FREQ=WEEKLY;BYDAY=TU",
+            "attendee_ids": [mom.id, jake.id],
+        },
+    ).json()
+    client.put(
+        f"/api/events/{event['id']}",
+        params={"scope": "this", "occurrence_date": "2026-08-11"},
+        json={"attendee_ids": [jake.id]},
+    )
+
+    reset = client.post(
+        f"/api/events/{event['id']}/occurrences/2026-08-11/reset", json={"fields": ["who"]}
+    )
+
+    assert reset.status_code == 200, reset.text
+    events = request_events(db_session, reset)
+    assert [e for e in events if e.action == "event_attendee.bulk_delete"]
+    [override] = [e for e in events if e.action == "event_override.delete"]
+    assert override.before["occurrence_date"] == "2026-08-11"

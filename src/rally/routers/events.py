@@ -20,26 +20,27 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from rally import packing_lists
+from rally import member_removal, packing_lists
 from rally.calendars import (
     Occurrence,
     RecurrenceError,
+    collect_native,
     collect_occurrences,
     dates_covered,
     expand_event,
     series_end_date,
     validate_rrule,
 )
+from rally.calendars import attendees as event_attendees
 from rally.calendars import cache as calendar_cache
 from rally.calendars import reminders as event_reminders
 from rally.calendars.describe import describe_recurrence
 from rally.calendars.inputs import EventTimeError, local_form_values, resolve_event_times
+from rally.calendars.search import search_occurrences
 from rally.database import get_db
 from rally.models import (
     Calendar,
     Event,
-    EventAttendee,
-    EventNotification,
     EventOverride,
     EventPackingList,
     FamilyMember,
@@ -57,13 +58,16 @@ from rally.notifications import (
     send_change_notice,
 )
 from rally.schemas import (
+    RESET_PARTS,
     UNSET,
     EventCreate,
     EventNotifyRequest,
     EventNotifyResponse,
     EventOverrideResponse,
     EventPackingListResponse,
+    EventResetRequest,
     EventResponse,
+    EventSearchPage,
     EventUpdate,
     OccurrencePackingList,
     OccurrencePage,
@@ -74,7 +78,7 @@ from rally.schemas import (
     ReminderSpec,
 )
 from rally.utils.display import display_date, display_time
-from rally.utils.settings import local_timezone_name
+from rally.utils.settings import local_timezone_name, today_local_str
 from rally.utils.timezone import now_utc, today_local
 
 router = APIRouter(prefix="/api/events", tags=["events"])
@@ -144,32 +148,23 @@ def _require_native_calendar(db: Session, calendar_id: int | None) -> Calendar |
     return calendar
 
 
-def _attendee_ids(db: Session, event_id: int) -> list[int]:
-    return [
-        row.family_member_id
-        for row in db.query(EventAttendee)
-        .filter(EventAttendee.event_id == event_id)
-        .order_by(EventAttendee.id.asc())
-        .all()
-    ]
+def _required_attendees(db: Session, member_ids: list[int] | None) -> list[int] | None:
+    """A write's attendees, or ``None`` to leave them alone (#360).
 
-
-def _set_attendees(db: Session, event_id: int, member_ids: list[int]) -> None:
-    """Replace an event's attendees, ignoring ids that are not family members.
-
-    SQLite does not enforce foreign keys here, so a bad id would otherwise
-    become a permanently invisible attendee.
+    Every event needs at least one: a list with nobody on it, or nobody who is
+    a family member, is a ``422`` in the words the form shows under the field.
     """
-    valid = {
-        member.id
-        for member in db.query(FamilyMember).filter(FamilyMember.id.in_(member_ids or [])).all()
-    }
-    db.query(EventAttendee).filter(EventAttendee.event_id == event_id).delete(
-        synchronize_session=False
-    )
-    for member_id in member_ids or []:
-        if member_id in valid:
-            db.add(EventAttendee(event_id=event_id, family_member_id=member_id))
+    if member_ids is None:
+        return None
+    valid = event_attendees.valid_ids(db, member_ids)
+    if not valid:
+        raise HTTPException(status_code=422, detail=event_attendees.AT_LEAST_ONE)
+    return valid
+
+
+def _calendar_owner_ids(db: Session, calendar: Calendar) -> list[int]:
+    """The calendar's owner, as the attendee list of an event that named nobody."""
+    return event_attendees.valid_ids(db, [calendar.family_member_id])
 
 
 def _overrides(db: Session, event_id: int) -> list[EventOverride]:
@@ -203,7 +198,7 @@ def _event_response(db: Session, event: Event) -> EventResponse:
             ReminderResponse(**reminder.as_dict())
             for reminder in event_reminders.series_reminders(db, event.id)
         ],
-        attendee_ids=_attendee_ids(db, event.id),
+        attendee_ids=event_attendees.series_ids(db, event.id),
         packing_lists=[
             EventPackingListResponse(
                 key=spec.key, name=spec.name, packing_list_template_ids=list(spec.template_ids)
@@ -226,6 +221,7 @@ def _event_response(db: Session, event: Event) -> EventResponse:
                 end_date=override.end_date,
                 calendar_id=override.calendar_id,
                 own_reminders=bool(override.own_reminders),
+                own_attendees=bool(override.own_attendees),
             )
             for override in _overrides(db, event.id)
         ],
@@ -257,6 +253,8 @@ def _occurrence_response(occurrence: Occurrence, tz: ZoneInfo) -> OccurrenceResp
         member=occurrence.member,
         member_color=occurrence.member_color,
         attendees=list(occurrence.attendees),
+        attendee_ids=list(occurrence.attendee_ids),
+        attendees_own=occurrence.attendees_own,
         event_id=occurrence.event_id,
         occurrence_date=occurrence.occurrence_date,
         recurring=occurrence.recurring,
@@ -289,6 +287,97 @@ def _with_reminders(db: Session, responses: list[OccurrenceResponse]) -> list[Oc
         )
         response.reminders = [ReminderResponse(**reminder.as_dict()) for reminder in found]
         response.reminders_own = is_own
+    return responses
+
+
+# The override columns each part of an occurrence is held in (#362). Who,
+# Packing lists and Reminders are held in rows of their own instead.
+_OVERRIDE_COLUMNS = {
+    "title": ("title",),
+    "when": ("all_day", "start_utc", "end_utc", "start_date", "end_date"),
+    "where": ("location",),
+    "calendar": ("calendar_id",),
+    "notes": ("description",),
+}
+
+
+def _changed_parts(override: EventOverride | None, own_packing_lists: bool) -> list[str]:
+    """What one occurrence holds differently from its series, in
+    ``RESET_PARTS`` order. A value set back to the series' own still counts:
+    it is still the occurrence's, and a later series change would not reach it."""
+    found: set[str] = set()
+    if override is not None and not override.cancelled:
+        for part, columns in _OVERRIDE_COLUMNS.items():
+            if any(getattr(override, column) is not None for column in columns):
+                found.add(part)
+        if override.own_attendees:
+            found.add("who")
+        if override.own_reminders:
+            found.add("reminders")
+    if own_packing_lists:
+        found.add("packing_lists")
+    return [part for part in RESET_PARTS if part in found]
+
+
+OWN_CHANGES = (
+    "This occurrence differs from its series, so an edit can only apply to it. "
+    "Reset it to change every event."
+)
+
+
+def _refuse_series_edit_of_changed(db: Session, event: Event, occurrence_date: str) -> None:
+    """A ``following`` or ``all`` edit made from an occurrence that differs
+    from its series is a ``422`` (#362): its own values win, so the edit would
+    miss the very occurrence it was made from, and a time edit would move the
+    series' start to its date. ``scope=this`` and Reset are the ways on."""
+    override = (
+        db.query(EventOverride)
+        .filter(
+            EventOverride.event_id == event.id,
+            EventOverride.occurrence_date == occurrence_date,
+        )
+        .first()
+    )
+    own_lists = (
+        db.query(EventPackingList.id)
+        .filter(
+            EventPackingList.event_id == event.id,
+            EventPackingList.occurrence_date == occurrence_date,
+        )
+        .first()
+        is not None
+    )
+    if _changed_parts(override, own_lists):
+        raise HTTPException(status_code=422, detail=OWN_CHANGES)
+
+
+def _with_changes(db: Session, responses: list[OccurrenceResponse]) -> list[OccurrenceResponse]:
+    """Fill in what each occurrence of a repeating Rally event changed from
+    its series (#362), in one pass for the page."""
+    repeating = [
+        response
+        for response in responses
+        if response.event_id is not None and response.occurrence_date and response.recurring
+    ]
+    if not repeating:
+        return responses
+    event_ids = {response.event_id for response in repeating}
+    overrides = {
+        (override.event_id, override.occurrence_date): override
+        for override in db.query(EventOverride).filter(EventOverride.event_id.in_(event_ids))
+    }
+    own_lists = {
+        (event_id, occurrence_date)
+        for event_id, occurrence_date in db.query(
+            EventPackingList.event_id, EventPackingList.occurrence_date
+        ).filter(
+            EventPackingList.event_id.in_(event_ids),
+            EventPackingList.occurrence_date.isnot(None),
+        )
+    }
+    for response in repeating:
+        pair = (response.event_id, response.occurrence_date)
+        response.changed = _changed_parts(overrides.get(pair), pair in own_lists)
     return responses
 
 
@@ -540,20 +629,79 @@ def list_occurrences(
         # owner in as well would make every event on a shared native calendar
         # match its owner — including the ones explicitly assigned to somebody
         # else.
-        wanted = {name.strip().lower() for name in member if name.strip()}
         occurrences = [
-            occurrence
-            for occurrence in occurrences
-            if {name.lower() for name in occurrence.attendees} & wanted
+            occurrence for occurrence in occurrences if _matches_members(occurrence, member)
         ]
 
     return OccurrencePage(
-        occurrences=_with_reminders(
+        occurrences=_with_changes(
             db,
-            _with_packing_lists(
-                db, [_occurrence_response(occurrence, tz) for occurrence in occurrences]
+            _with_reminders(
+                db,
+                _with_packing_lists(
+                    db, [_occurrence_response(occurrence, tz) for occurrence in occurrences]
+                ),
             ),
         ),
+        failures=result.failures,
+    )
+
+
+SEARCH_PAGE_SIZE = 50
+SEARCH_MAX_PAGE = 200
+
+
+def _matches_members(occurrence: Occurrence, members: list[str]) -> bool:
+    """OR over names, matched on attendees alone (see ``list_occurrences``)."""
+    wanted = {name.strip().lower() for name in members if name.strip()}
+    if not wanted:
+        return True
+    return bool({name.lower() for name in occurrence.attendees} & wanted)
+
+
+@router.get("/search", response_model=EventSearchPage)
+def search_events(
+    search: str | None = Query(None, description="Phrase to find in titles, notes and locations"),
+    member: list[str] = Query(default=[]),
+    when: str | None = Query(None, pattern="^(past|upcoming)$"),
+    limit: int = Query(SEARCH_PAGE_SIZE, ge=1, le=SEARCH_MAX_PAGE),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """Calendar Search (#358): every past and upcoming event matching a phrase.
+
+    Oldest first. ``member`` narrows to attendees, as ``GET /api/events`` does;
+    ``when`` narrows by date — ``past`` is an occurrence over before today,
+    ``upcoming`` one that ends today or later, so an event still going today
+    is upcoming though its row sits under the day it started. ``total`` counts what the filters leave.
+    """
+    tz = _tz(db)
+    try:
+        calendar_cache.sync_if_stale(db, tz)
+    except Exception as exc:  # pragma: no cover - a sync must not fail a read
+        print(f"Calendar sync failed: {exc}")
+
+    result = search_occurrences(db, search or "", tz)
+    today = today_local_str(db)
+    occurrences = [
+        occurrence
+        for occurrence in result.occurrences
+        if _matches_members(occurrence, member)
+        and (when is None or (when == "past") == (occurrence.end_local_date < today))
+    ]
+    page = occurrences[offset : offset + limit]
+    return EventSearchPage(
+        items=_with_changes(
+            db,
+            _with_reminders(
+                db,
+                _with_packing_lists(
+                    db, [_occurrence_response(occurrence, tz) for occurrence in page]
+                ),
+            ),
+        ),
+        has_more=offset + limit < len(occurrences),
+        total=len(occurrences),
         failures=result.failures,
     )
 
@@ -628,6 +776,11 @@ def create_event(
     rrule = _validated_rrule(payload.rrule)
     reminders = _validated_reminders(payload.reminders, all_day=fields["all_day"]) or []
     specs = _list_specs(db, payload) or []
+    # Every event has somebody on it (#360): naming nobody puts it on its
+    # calendar's owner, which is whose it reads as anyway.
+    attendee_ids = event_attendees.valid_ids(db, payload.attendee_ids) or _calendar_owner_ids(
+        db, calendar
+    )
 
     event = Event(
         calendar_id=calendar.id,
@@ -645,7 +798,7 @@ def create_event(
     # packing lists, and a refused packing list sync must leave nothing behind.
     db.flush()
 
-    _set_attendees(db, event.id, payload.attendee_ids)
+    event_attendees.set_attendees(db, event.id, None, attendee_ids)
     event_reminders.set_reminders(db, event.id, None, reminders)
     if specs:
         packing_lists.set_series_lists(db, event.id, specs)
@@ -688,7 +841,12 @@ def list_event_occurrences(
     end: str | None = None,
     db: Session = Depends(get_db),
 ):
-    """Occurrences of one series, so the UI can show what a change affects."""
+    """Occurrences of one series, so the UI can show what a change affects.
+
+    Expanded as the calendar and Calendar Search expand it (``collect_native``),
+    so each carries its calendar, owner and attendees: Calendar Search reads
+    them to tell whether a filter hides an event it just saved (#368).
+    """
     event = _load_event(db, event_id)
     tz = _tz(db)
     today = now_utc().astimezone(tz).date()
@@ -702,17 +860,20 @@ def list_event_occurrences(
     from rally.calendars.sources import window_bounds
 
     window_start, window_end = window_bounds(start_day, end_day, tz)
-    occurrences = expand_event(
-        event,
-        overrides=_overrides(db, event.id),
+    occurrences = collect_native(
+        db,
         window_start=window_start,
         window_end=window_end,
         local_tz=tz,
+        event_ids=[event.id],
     )
-    return _with_reminders(
+    return _with_changes(
         db,
-        _with_packing_lists(
-            db, [_occurrence_response(occurrence, tz) for occurrence in occurrences]
+        _with_reminders(
+            db,
+            _with_packing_lists(
+                db, [_occurrence_response(occurrence, tz) for occurrence in occurrences]
+            ),
         ),
     )
 
@@ -767,6 +928,9 @@ def update_event(
     into the past is a ``422``. Taking a list off a day nobody else uses is a
     ``409`` with ``releases`` until ``release`` says whether the day stays.
     Either way nothing is written.
+
+    A ``following`` or ``all`` edit from an occurrence with changes of its own
+    (``occurrence_date`` naming one) is a ``422`` (#362).
     """
     event = _load_event(db, event_id)
     tz_name = payload.tzid or event.tzid or local_timezone_name(db)
@@ -781,6 +945,8 @@ def update_event(
             before = packing_lists.occurrence_lists(db, event.id, occurrence)
             added = {spec.key for spec in specs} - before
             removed = before - {spec.key for spec in specs}
+        # Who this save takes off, found before the write (#360).
+        before = event_attendees.member_ids(db, event.id, occurrence)
         _update_single_occurrence(db, event, payload, split_day, tz_name)
         if specs is not None:
             packing_lists.set_occurrence_lists(db, event.id, occurrence, specs)
@@ -795,18 +961,30 @@ def update_event(
         )
         db.commit()
         db.refresh(event)
-        notify_event_change(db, event, kind=KIND_UPDATED, occurrence_date=split_day.isoformat())
+        removed = set(before) - set(event_attendees.member_ids(db, event.id, occurrence))
+        notify_event_change(
+            db, event, kind=KIND_UPDATED, occurrence_date=occurrence, removed=removed
+        )
         return _event_response(db, event)
 
     if scope == SCOPE_FOLLOWING:
         split_day = _require_occurrence_date(event, scope, occurrence_date)
+        _refuse_series_edit_of_changed(db, event, split_day.isoformat())
+        before = event_attendees.series_ids(db, event.id)
         response = _split_series(db, event, payload, split_day, tz_name, specs, adopt, release)
         # The edit now lives on the tail series, so that is what gets described.
         tail = db.query(Event).filter(Event.id == response.id).first()
         if tail is not None:
-            notify_event_change(db, tail, kind=KIND_UPDATED)
+            removed = set(before) - set(event_attendees.series_ids(db, tail.id))
+            notify_event_change(db, tail, kind=KIND_UPDATED, removed=removed)
         return response
 
+    # `all` needs no occurrence, but one named is the one it was made from.
+    if occurrence_date and event.rrule:
+        _refuse_series_edit_of_changed(
+            db, event, _require_occurrence_date(event, scope, occurrence_date).isoformat()
+        )
+    before = event_attendees.series_ids(db, event.id)
     _apply_event_fields(db, event, payload, tz_name)
     # The fields are already staged on the session, so a rejection has to undo
     # them explicitly. Letting `get_db` discard them on close would work in the
@@ -835,7 +1013,107 @@ def update_event(
     )
     db.commit()
     db.refresh(event)
-    notify_event_change(db, event, kind=KIND_UPDATED)
+    # Somebody taken off the series is told, even one still on an
+    # occurrence's own list: they are off every other date (#360).
+    removed = set(before) - set(event_attendees.series_ids(db, event.id))
+    notify_event_change(db, event, kind=KIND_UPDATED, removed=removed)
+    return _event_response(db, event)
+
+
+@router.post("/{event_id}/occurrences/{occurrence_date}/reset", response_model=EventResponse)
+def reset_occurrence(
+    event_id: int,
+    occurrence_date: str,
+    payload: EventResetRequest,
+    adopt: bool = Query(False, description="Go ahead when a move adopts a packing list day"),
+    release: str | None = RELEASE_QUERY,
+    db: Session = Depends(get_db),
+):
+    """Put parts of one occurrence of a repeating event back the way its
+    series has them (#362).
+
+    ``fields`` names the parts, by the detail view's rows: ``title``,
+    ``when``, ``where``, ``who``, ``packing_lists``, ``calendar``, ``notes``
+    and ``reminders``. Each is cleared on the occurrence: its override columns
+    go back to NULL ("inherit"), its own attendee or reminder list goes with
+    its flag, and its own packing list additions and removals are deleted. An
+    override left holding nothing is deleted. A part the occurrence does not
+    change is left alone, so a reset is idempotent.
+
+    Putting ``when`` back is a move and putting ``packing_lists`` back can add
+    or take off lists, so both go through the packing list sync exactly as a
+    ``This occurrence`` edit does: ``adopt`` and ``release`` answer the same
+    ``409`` questions, and a move of an occurrence with packing lists into the
+    past is a ``422``. A reset that changed anything announces itself to the
+    occurrence's attendees, and to anyone it took off.
+    """
+    event = _load_event(db, event_id)
+    if not event.rrule:
+        raise HTTPException(
+            status_code=422, detail="Only an occurrence of a repeating event has a series to match."
+        )
+    try:
+        occurrence = date.fromisoformat(occurrence_date).isoformat()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="occurrence_date must be YYYY-MM-DD") from exc
+    parts = set(payload.fields)
+    override = (
+        db.query(EventOverride)
+        .filter(EventOverride.event_id == event.id, EventOverride.occurrence_date == occurrence)
+        .first()
+    )
+    if override is not None and override.cancelled:
+        raise HTTPException(status_code=404, detail="That occurrence was deleted")
+
+    own_list_rows = [
+        row for row in packing_lists._event_rows(db, event.id) if row.occurrence_date == occurrence
+    ]
+    changing = set(_changed_parts(override, bool(own_list_rows))) & parts
+    if not changing:
+        return _event_response(db, event)
+
+    before = event_attendees.member_ids(db, event.id, occurrence)
+    lists_before = packing_lists.occurrence_lists(db, event.id, occurrence)
+
+    if override is not None:
+        was_all_day = bool(event.all_day if override.all_day is None else override.all_day)
+        for part in changing & set(_OVERRIDE_COLUMNS):
+            for column in _OVERRIDE_COLUMNS[part]:
+                setattr(override, column, None)
+        if "who" in changing:
+            override.own_attendees = False
+            event_attendees.set_attendees(db, event.id, occurrence, [])
+        if "reminders" in changing:
+            override.own_reminders = False
+            event_reminders.set_reminders(db, event.id, occurrence, [])
+        elif override.own_reminders and bool(event.all_day) != was_all_day:
+            # Back to the series' kind of time with a list of the other kind:
+            # a change between timed and all-day clears them, as an edit does.
+            event_reminders.set_reminders(db, event.id, occurrence, [])
+        if not _changed_parts(override, False):
+            db.delete(override)
+
+    if "packing_lists" in changing:
+        for row in own_list_rows:
+            db.delete(row)
+    db.flush()
+
+    lists_after = packing_lists.occurrence_lists(db, event.id, occurrence)
+    added = lists_after - lists_before
+    removed_lists = lists_before - lists_after
+    _sync_packing_lists(
+        db,
+        event,
+        adopt=adopt,
+        added=added,
+        occurrence_date=occurrence,
+        asking=lambda link: link.occurrence_date == occurrence and link.list_key in removed_lists,
+        release=release,
+    )
+    db.commit()
+    db.refresh(event)
+    removed = set(before) - set(event_attendees.member_ids(db, event.id, occurrence))
+    notify_event_change(db, event, kind=KIND_UPDATED, occurrence_date=occurrence, removed=removed)
     return _event_response(db, event)
 
 
@@ -845,6 +1123,7 @@ def _apply_event_fields(db: Session, event: Event, payload: EventUpdate, tz_name
     all_day = was_all_day if payload.start is None or payload.all_day is None else payload.all_day
     # Checked before anything is staged, so a refused list writes nothing.
     reminders = _validated_reminders(payload.reminders, all_day=all_day)
+    attendee_ids = _required_attendees(db, payload.attendee_ids)
     if payload.title is not None:
         event.title = payload.title.strip()
     if payload.description is not UNSET:
@@ -866,8 +1145,9 @@ def _apply_event_fields(db: Session, event: Event, payload: EventUpdate, tz_name
         for key, value in fields.items():
             setattr(event, key, value)
 
-    if payload.attendee_ids is not None:
-        _set_attendees(db, event.id, payload.attendee_ids)
+    # The series' list only: an occurrence with its own keeps it (#360).
+    if attendee_ids is not None:
+        event_attendees.set_attendees(db, event.id, None, attendee_ids)
 
     if reminders is not None:
         event_reminders.set_reminders(db, event.id, None, reminders)
@@ -896,6 +1176,7 @@ def _update_single_occurrence(
     all_day = was_all_day if payload.start is None or payload.all_day is None else payload.all_day
     # Checked before the override is staged, so a refused list writes nothing.
     reminders = _validated_reminders(payload.reminders, all_day=all_day)
+    attendee_ids = _required_attendees(db, payload.attendee_ids)
 
     if override is None:
         override = EventOverride(event_id=event.id, occurrence_date=split_day.isoformat())
@@ -927,13 +1208,12 @@ def _update_single_occurrence(
         override.start_date = fields["start_date"]
         override.end_date = fields["end_date"]
 
-    # Attendees belong to the series: a per-occurrence recipient list is a
-    # second notification model, and nobody asked for one.
-    if payload.attendee_ids is not None:
-        _set_attendees(db, event.id, payload.attendee_ids)
+    # Attendees and reminders (#360, #336): the occurrence keeps a whole list
+    # of its own, which a later change to the series' list does not reach.
+    if attendee_ids is not None:
+        override.own_attendees = True
+        event_attendees.set_attendees(db, event.id, split_day.isoformat(), attendee_ids)
 
-    # Reminders do not (#336): the occurrence keeps a whole list of its own,
-    # which a later change to the series' list does not reach.
     if reminders is None and bool(all_day) != was_all_day and override.own_reminders:
         reminders = []
     if reminders is not None:
@@ -984,6 +1264,7 @@ def _split_series(
 
     all_day = event.all_day if payload.all_day is None else payload.all_day
     reminders = _validated_reminders(payload.reminders, all_day=all_day)
+    attendee_ids = _required_attendees(db, payload.attendee_ids)
     fields: dict = {}
     _apply_times(fields, start=new_start, end=new_end, all_day=all_day, tzid=tz_name)
 
@@ -1007,11 +1288,6 @@ def _split_series(
     db.add(tail)
     db.flush()
 
-    attendee_ids = (
-        payload.attendee_ids if payload.attendee_ids is not None else _attendee_ids(db, event.id)
-    )
-    _set_attendees(db, tail.id, attendee_ids)
-
     # Overrides on or after the split describe occurrences that now belong to
     # the tail; earlier ones stay with the head.
     for override in _overrides(db, event.id):
@@ -1020,6 +1296,7 @@ def _split_series(
 
     # The tail starts with the series' reminders and takes the occurrences'
     # own lists along with their overrides; the edit then applies to it.
+    event_attendees.split(db, event.id, tail.id, split_day.isoformat(), attendee_ids)
     event_reminders.split(db, event.id, tail.id, split_day.isoformat())
     if reminders is not None:
         event_reminders.set_reminders(db, tail.id, None, reminders)
@@ -1134,13 +1411,16 @@ def _delete(db: Session, event: Event, scope: str, occurrence_date: str | None, 
         split = split_day.isoformat()
         # The first occurrence being removed is the one worth naming: everything
         # from here on is going, and that is the date people had in their heads.
-        notice = plan_change_notice(db, event, kind=KIND_DELETED, occurrence_date=split)
+        notice = plan_change_notice(
+            db, event, kind=KIND_DELETED, occurrence_date=split, series_list=True
+        )
         _truncate_series(event, split_day)
         db.query(EventOverride).filter(
             EventOverride.event_id == event.id,
             EventOverride.occurrence_date >= split,
         ).delete(synchronize_session=False)
         event_reminders.delete(db, event.id, from_date=split)
+        event_attendees.delete(db, event.id, from_date=split)
         db.query(EventPackingList).filter(
             EventPackingList.event_id == event.id,
             EventPackingList.occurrence_date >= split,
@@ -1161,28 +1441,16 @@ def _delete(db: Session, event: Event, scope: str, occurrence_date: str | None, 
     # cascaded away, so writing another would leave an orphan behind.
     notice = plan_change_notice(db, event, kind=KIND_DELETED, record=False)
 
-    # SQLite foreign keys are not enforced, so the cascade is explicit — an
-    # orphaned attendee or notification row would otherwise linger invisibly.
-    db.query(EventAttendee).filter(EventAttendee.event_id == event.id).delete(
-        synchronize_session=False
-    )
-    db.query(EventOverride).filter(EventOverride.event_id == event.id).delete(
-        synchronize_session=False
-    )
-    db.query(EventNotification).filter(EventNotification.event_id == event.id).delete(
-        synchronize_session=False
-    )
-    event_reminders.delete(db, event.id)
-    # Its packing lists come off every day from today on; past days stay.
+    # The one whole-event delete, shared with deleting a calendar or a family
+    # member (#361): attendees, overrides, notifications, reminders and its
+    # packing lists go with it. Its lists come off every day from today on;
+    # past days stay.
     tz = _tz(db)
     try:
-        packing_lists.release_event_packing_lists(
-            db, event.id, now_utc().astimezone(tz).date(), release=release
-        )
+        member_removal.delete_event_rows(db, event, now_utc().astimezone(tz).date(), release)
     except packing_lists.ReleaseNeeded as exc:
         db.rollback()
         raise _release_needed(exc, dated=not event.rrule) from exc
-    db.delete(event)
     return notice
 
 

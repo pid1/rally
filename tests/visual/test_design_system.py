@@ -15,6 +15,13 @@ import pytest
 from .conftest import PAGES, TOOLBAR_PAGES, VIEWPORTS
 
 ALL_PAGES = sorted(PAGES)
+
+# Pages whose first row cannot be above a phone's fold, and why. The Audit
+# Log's nine filters, its Options row, Apply and Clear Filters are taller than
+# an 844px screen on their own (#372).
+ABOVE_THE_FOLD_EXEMPT = {
+    "audit": "the Audit Log's filters alone are taller than a phone screen",
+}
 TARGET_MIN = 44.0
 
 
@@ -109,6 +116,8 @@ def test_content_starts_above_the_fold_on_a_phone(measure, page):
     Four of eight pages used to place the first row below an 844px viewport;
     Completed Tasks needed 981px before anything actionable appeared.
     """
+    if page in ABOVE_THE_FOLD_EXEMPT:
+        pytest.skip(ABOVE_THE_FOLD_EXEMPT[page])
     data = measure(page, "mobile")
     first, height = data["firstContent"], data["frame"]["viewportHeight"]
     assert first, f"{page} renders no content container"

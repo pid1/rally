@@ -1,0 +1,262 @@
+{# The event modals, shared by /calendar and /calendar/search (#358): the
+   Add/Edit Event form, the detail view and the scope question. Their script,
+   static/event_modals.js, is loaded here, after the markup it wires. #}
+<!-- Modal for add/edit -->
+<div class="modal-overlay" id="event-modal-overlay">
+    <div class="modal-content">
+        <h3 id="event-modal-title">Add Event</h3>
+        <div class="modal-scroll">
+        <div class="modal-body">
+            <form id="event-form">
+                <input type="hidden" id="event-id">
+                <input type="hidden" id="event-occurrence-date">
+                {# An occurrence with changes of its own saves to itself alone (#362). #}
+                <div class="form-group" id="event-own-group" style="display:none">
+                    <small id="event-own-note">This event differs from its series, so changes apply to it only. Reset it to change every event.</small>
+                </div>
+                <div class="form-group" id="event-title-group">
+                    <label for="event-title">Event</label>
+                    <input type="text" id="event-title" placeholder="Event title" required>
+                    <div class="form-message" id="event-title-message" role="alert" hidden></div>
+                </div>
+                <div class="form-group" id="event-description-group">
+                    <label for="event-description">Notes (optional)</label>
+                    <textarea id="event-description" placeholder="Additional details" rows="3"></textarea>
+                </div>
+                <div class="form-group" id="event-location-group">
+                    <label for="event-location">Location (optional)</label>
+                    <input type="text" id="event-location" placeholder="e.g. Dr. Kim's office">
+                </div>
+                <div class="form-group" id="event-all-day-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="event-all-day">
+                        All day
+                    </label>
+                </div>
+                <div class="form-group" id="event-timed-group">
+                    <label for="event-start-time">Starts</label>
+                    <input type="datetime-local" id="event-start-time">
+                    <div class="form-message" id="event-start-time-message" role="alert" hidden></div>
+                    <label for="event-end-time">Ends</label>
+                    <input type="datetime-local" id="event-end-time">
+                </div>
+                <div class="form-group" id="event-allday-group" style="display:none;">
+                    <label for="event-start-date">First day</label>
+                    <input type="date" id="event-start-date">
+                    <div class="form-message" id="event-start-date-message" role="alert" hidden></div>
+                    <label for="event-end-date">Last day</label>
+                    <input type="date" id="event-end-date">
+                    <small>The last day is included — a one-day event has both the same.</small>
+                </div>
+                <div class="form-group" id="event-repeat-group">
+                    <label for="event-repeat">Repeats</label>
+                    <select id="event-repeat">
+                        <option value="">Does not repeat</option>
+                        <option value="daily">Daily</option>
+                        <option value="weekly">Weekly on this day</option>
+                        <option value="biweekly">Every 2 weeks on this day</option>
+                        <option value="monthly">Monthly on this date</option>
+                        <option value="yearly">Yearly on this date</option>
+                        <option value="custom">Custom…</option>
+                        <!-- Named only by `repeatFromRrule` for a stored rule
+                             richer than even the custom controls: it names a
+                             rule, it does not build one. Detached from the select
+                             except while such an event is open (OTHER_REPEAT_OPTION),
+                             because Safari ignores `hidden` on an <option>. -->
+                        <option value="other">Custom schedule</option>
+                    </select>
+                    <small id="event-repeat-help" style="display:none;">This event repeats on a schedule this form cannot edit. Leave it as it is to keep the schedule; picking another option replaces it.</small>
+                </div>
+
+                <div id="event-custom-group" style="display:none;">
+                    <div class="form-group">
+                        <label for="event-custom-interval">Repeat every</label>
+                        <div class="custom-recurrence-row">
+                            <input type="number" id="event-custom-interval" min="1" value="1" class="remind-days-input">
+                            <select id="event-custom-freq" style="flex:1;">
+                                <option value="daily">Days</option>
+                                <option value="weekly">Weeks</option>
+                                <option value="monthly">Months</option>
+                                <option value="yearly">Years</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group" id="event-custom-weekdays-only-group" style="display:none;">
+                        <label>
+                            <input type="checkbox" id="event-custom-weekdays-only">
+                            Every weekday
+                        </label>
+                        <small>Monday to Friday. This has no interval — “every 3 weekdays” is not something a calendar rule can say.</small>
+                    </div>
+                    <div class="form-group" id="event-custom-weekly-group" style="display:none;">
+                        <label id="event-custom-weekdays-label">On</label>
+                        <div class="weekday-checkboxes" id="event-custom-weekdays" role="group" aria-labelledby="event-custom-weekdays-label">
+                            <label class="weekday-label"><input type="checkbox" id="event-custom-weekdays-su" value="SU"> Sun</label>
+                            <label class="weekday-label"><input type="checkbox" id="event-custom-weekdays-mo" value="MO"> Mon</label>
+                            <label class="weekday-label"><input type="checkbox" id="event-custom-weekdays-tu" value="TU"> Tue</label>
+                            <label class="weekday-label"><input type="checkbox" id="event-custom-weekdays-we" value="WE"> Wed</label>
+                            <label class="weekday-label"><input type="checkbox" id="event-custom-weekdays-th" value="TH"> Thu</label>
+                            <label class="weekday-label"><input type="checkbox" id="event-custom-weekdays-fr" value="FR"> Fri</label>
+                            <label class="weekday-label"><input type="checkbox" id="event-custom-weekdays-sa" value="SA"> Sat</label>
+                        </div>
+                    </div>
+                    <div class="form-group" id="event-custom-monthly-group" style="display:none;">
+                        <label id="event-custom-monthly-mode-label">On</label>
+                        <div class="radio-options" style="margin-bottom:8px;" role="group" aria-labelledby="event-custom-monthly-mode-label">
+                            <label><input type="radio" id="event-custom-monthly-mode-day" name="event-custom-monthly-mode" value="day" checked> Day of month</label>
+                            <label><input type="radio" id="event-custom-monthly-mode-weekday" name="event-custom-monthly-mode" value="weekday"> Relative weekday</label>
+                        </div>
+                        <div id="event-custom-monthly-day-group">
+                            <select id="event-custom-monthly-day"></select>
+                            <small id="event-custom-monthly-day-hint" style="display:none;">Months without that day are skipped. Choose <strong>Last day</strong> if you mean the end of every month.</small>
+                        </div>
+                        <div id="event-custom-monthly-weekday-group" style="display:none;">
+                            <div class="custom-recurrence-row">
+                                <select id="event-custom-ordinal" style="flex:1;">
+                                    <option value="1">First</option>
+                                    <option value="2">Second</option>
+                                    <option value="3">Third</option>
+                                    <option value="4">Fourth</option>
+                                    <option value="-1">Last</option>
+                                </select>
+                                <select id="event-custom-weekday" style="flex:1;">
+                                    <option value="MO">Monday</option>
+                                    <option value="TU">Tuesday</option>
+                                    <option value="WE">Wednesday</option>
+                                    <option value="TH">Thursday</option>
+                                    <option value="FR">Friday</option>
+                                    <option value="SA">Saturday</option>
+                                    <option value="SU">Sunday</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-group" id="event-ends-group" style="display:none;">
+                    <label id="event-ends-mode-label">Ends</label>
+                    <div class="radio-options" role="group" aria-labelledby="event-ends-mode-label">
+                        <label><input type="radio" id="event-ends-mode-never" name="event-ends" value="never" checked> Never</label>
+                        <label><input type="radio" id="event-ends-mode-until" name="event-ends" value="until"> On date</label>
+                        <label><input type="radio" id="event-ends-mode-count" name="event-ends" value="count"> After a number of times</label>
+                    </div>
+                    <div id="event-ends-until-group" style="display:none;">
+                        <input type="date" id="event-ends-until">
+                        <small>The last day it can fall on. That day is included.</small>
+                    </div>
+                    <div id="event-ends-count-group" style="display:none;">
+                        <div class="custom-recurrence-row">
+                            <input type="number" id="event-ends-count" min="1" value="10" class="remind-days-input">
+                            <span>occurrences</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="recurrence-preview" id="event-recurrence-preview" aria-live="polite"></div>
+                <div class="form-group" id="event-calendar-group">
+                    <label for="event-calendar">Whose calendar</label>
+                    <select id="event-calendar" required></select>
+                    <small id="event-calendar-help">Decides the color it draws in and who it belongs to.</small>
+                    <div class="form-message" id="event-calendar-message" role="alert" hidden></div>
+                </div>
+                <div class="form-group" id="event-attendees-group">
+                    <label id="event-attendees-label">Who's involved<span class="item-mark" id="event-attendees-changed" hidden> (changed)</span></label>
+                    <div class="weekday-checkboxes" id="event-attendees" role="group" aria-labelledby="event-attendees-label"></div>
+                    <div class="form-message" id="event-attendees-message" role="alert" hidden></div>
+                    <small>Attendees decide who a reminder reaches.</small>
+                </div>
+                <!-- Packing lists the event brings (#281): a row per list,
+                     then a select that adds whatever is picked in it — a
+                     template, which brings a list named after it, or "New
+                     packing list…", a list with its own name that
+                     includes templates. Nothing is written until Save. -->
+                <div class="form-group" id="event-packing-group">
+                    <label for="event-packing-select">What to pack</label>
+                    <div class="picked-list" id="event-packing-list"></div>
+                    <div class="manage-row" id="event-packing-add-row">
+                        <select id="event-packing-select" aria-label="Packing list to add"></select>
+                    </div>
+                    <div class="form-message" id="event-packing-message" role="alert" hidden></div>
+                    <small>Packing lists go on the event's first day and follow it when it moves. Removing one, or deleting the event, asks whether to keep the list on its day. Add the trip's own items on the Packing Lists page.</small>
+                </div>
+                <div class="form-group" id="event-reminders-group">
+                    <label for="event-reminder-select">Reminders<span class="item-mark" id="event-reminders-changed" hidden> (changed)</span></label>
+                    <div class="picked-list" id="event-reminder-list"></div>
+                    <div class="manage-row" id="event-reminder-add-row">
+                        <select id="event-reminder-select" aria-label="Reminder to add"></select>
+                    </div>
+                    <div class="form-message" id="event-reminders-message" role="alert" hidden></div>
+                    <small id="event-notify-help">Reminders are sent by Pushover.</small>
+                </div>
+            </form>
+
+            <div class="form-message" id="event-form-message" role="alert" hidden></div>
+            <div class="modal-actions" id="event-modal-actions">
+                <button type="submit" form="event-form" class="btn btn--primary" id="btn-save-event">Save</button>
+                <button type="button" class="btn" id="btn-cancel-event">Cancel</button>
+                <button type="button" class="btn modal-delete" id="btn-delete-event" style="display:none">Delete</button>
+                <a class="link-quiet" id="event-history-link" href="/audit" hidden>Change history</a>
+            </div>
+        </div>
+        </div>
+    </div>
+</div>
+
+<!-- An occurrence read before it is edited, and every external event. The
+     ⋯ menu holds the commands used less often than Edit (#370). -->
+<div class="modal-overlay" id="detail-modal-overlay">
+    <div class="modal-content">
+        <div class="modal-heading">
+            <h3 id="detail-modal-title" class="modal-title--as-typed">Event</h3>
+            <div class="action-menu">
+                <button type="button" class="action-menu-toggle" id="btn-detail-menu" data-action-menu-toggle
+                        aria-haspopup="menu" aria-expanded="false" aria-controls="detail-menu"
+                        aria-label="More actions" title="More actions">⋯</button>
+                <div class="action-menu-list" id="detail-menu" role="menu" aria-label="More actions" hidden>
+                    <button type="button" class="action-menu-item" role="menuitem" id="btn-notify-attendees" hidden>Notify attendees</button>
+                    <button type="button" class="action-menu-item" role="menuitem" id="btn-detail-duplicate">Duplicate</button>
+                </div>
+            </div>
+        </div>
+        <div class="modal-scroll">
+        <div class="modal-body">
+            <div id="detail-body"></div>
+            <div id="detail-notify-result"></div>
+            <div class="modal-actions">
+                <button type="button" class="btn" id="btn-confirm-booking" style="display:none;">Confirm booking</button>
+                <button type="button" class="btn" id="btn-detail-edit" style="display:none;">Edit</button>
+                <button type="button" class="btn" id="btn-close-detail">Close</button>
+                <button type="button" class="btn btn--quiet" id="btn-detail-reset" style="display:none;">Reset</button>
+            </div>
+        </div>
+        </div>
+    </div>
+</div>
+
+<!-- Which events a save or delete on a series reaches. Asked after Save or
+     Delete, over the edit modal, so the edit modal's buttons say what they
+     do. Later in the document than the edit modal, which is what draws it
+     on top: every overlay shares one z-index. -->
+<div class="modal-overlay" id="event-scope-modal-overlay">
+    <div class="modal-content modal-content--narrow">
+        <h3 id="event-scope-modal-title">Save repeating event</h3>
+        <div class="modal-scroll">
+        <div class="modal-body">
+            <div class="form-group">
+                <label id="event-scope-modal-label">Apply to:</label>
+                <div class="radio-options" role="radiogroup" aria-labelledby="event-scope-modal-label">
+                    <label><input type="radio" name="event-scope" value="this"> This occurrence</label>
+                    <label><input type="radio" name="event-scope" value="following"> This and following</label>
+                    <label><input type="radio" name="event-scope" value="all"> All events</label>
+                </div>
+                <small id="event-scope-modal-help"></small>
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn btn--primary" id="btn-scope-confirm" disabled>Save</button>
+                <button type="button" class="btn" id="btn-scope-cancel">Cancel</button>
+            </div>
+        </div>
+        </div>
+    </div>
+</div>
+<script src="/static/event_modals.js?v={{ css_version }}"></script>

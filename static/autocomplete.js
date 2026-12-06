@@ -12,7 +12,7 @@
  * a reply arriving after a newer keystroke's, ↑/↓/Enter/Esc, the menu, and the
  * optional × that forgets a suggestion.
  *
- *   attachAutocomplete({
+ *   const field = attachAutocomplete({
  *       input, menu,
  *       source: async (query) => [suggestion, …],
  *       label: (suggestion) => ({ name, detail }),  // detail is optional
@@ -20,10 +20,34 @@
  *       onForget: async (suggestion) => void,       // omit for no ×
  *       enabled: () => bool,                        // e.g. add mode only
  *       scrollBox,                                  // the .modal-body the menu is shown inside
+ *       addOption: (query) => bool,                 // optional: offer `+ Add "<query>"` last
+ *       chip: { label: (suggestion) => text,        // optional: show a pick as a .field-chip
+ *               clearLabel: 'Clear bag',
+ *               onEnter: () => void },              // Enter on the chip; default submits the form
  *   })
  *
  * Enter with nothing highlighted is left alone, so it submits what was typed:
  * a suggestion menu must never stand between somebody and a new item.
+ *
+ * `addOption` says whether the query, trimmed, would be something new. When
+ * it does, the menu ends with `+ Add "<query>"`, and accepting it hands
+ * `onAccept` (and `chip.label`) `{ isNew: true, name }` in place of a
+ * suggestion from `source`.
+ *
+ * With `chip`, an accepted pick replaces the input with a `.field-chip`
+ * (`.field-chip-text` + a `.field-chip-dismiss` ×) inside the wrap, and focus
+ * moves to the ×. The × (a click, Space, Backspace or Delete) brings the
+ * empty input back and puts the cursor in it; Enter on it submits instead, as
+ * Enter in the field would. A pick or a × fires `change` on the input, so
+ * `clearFormMessagesOn()` hears it; `choose()` and `clear()` from the page
+ * fire nothing.
+ *
+ * It returns:
+ *   close()                — close the menu
+ *   choose(suggestion)     — show this pick as the chip (chip mode)
+ *   clear({ focus })       — back to the empty input; `focus` puts the cursor in it
+ *   chosen()               — the pick the chip shows, or null
+ *   search()               — look the input's text up now and open the menu
  */
 (function () {
     'use strict';
@@ -31,13 +55,81 @@
     const DEBOUNCE_MS = 150;
 
     function attachAutocomplete(config) {
-        const { input, menu, source, label, onAccept, onForget, scrollBox } = config;
+        const { input, menu, source, label, onAccept, onForget, scrollBox, addOption, chip } = config;
         const enabled = config.enabled || (() => true);
 
         let suggestions = [];
         let active = -1;
         let sequence = 0;
         let timer = null;
+        let picked = null;
+
+        // What an option reads as: the page's words, or `+ Add "<name>"`.
+        function optionLabel(suggestion) {
+            return suggestion.isNew ? { name: `+ Add "${suggestion.name}"` } : label(suggestion);
+        }
+
+        // The chip lives in the wrap beside the input and takes its place.
+        let chipEl = null;
+        let chipText = null;
+        let chipDismiss = null;
+        if (chip) {
+            chipEl = document.createElement('div');
+            chipEl.className = 'field-chip';
+            chipEl.hidden = true;
+            chipText = document.createElement('span');
+            chipText.className = 'field-chip-text';
+            chipDismiss = document.createElement('button');
+            chipDismiss.type = 'button';
+            chipDismiss.className = 'field-chip-dismiss';
+            chipDismiss.setAttribute('aria-label', chip.clearLabel || 'Clear');
+            chipDismiss.textContent = '×';
+            chipEl.append(chipText, chipDismiss);
+            input.after(chipEl);
+            const dismiss = () => {
+                clear({ focus: true });
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+            };
+            chipDismiss.addEventListener('click', dismiss);
+            // Enter on the chip does what Enter in the field does: submit
+            // (`chip.onEnter`, else the form's own submit), so a pick by
+            // keyboard is type, Enter, Enter. Clearing is a click, Space,
+            // Backspace or Delete.
+            chipDismiss.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (chip.onEnter) chip.onEnter();
+                    else if (input.form) input.form.requestSubmit();
+                } else if (e.key === 'Backspace' || e.key === 'Delete') {
+                    e.preventDefault();
+                    dismiss();
+                }
+            });
+        }
+
+        function choose(suggestion) {
+            if (!chip) return;
+            if (!suggestion) {
+                clear();
+                return;
+            }
+            picked = suggestion;
+            chipText.textContent = chip.label(suggestion);
+            input.value = '';
+            input.hidden = true;
+            chipEl.hidden = false;
+        }
+
+        function clear({ focus = false } = {}) {
+            picked = null;
+            if (chip) {
+                chipEl.hidden = true;
+                input.hidden = false;
+            }
+            input.value = '';
+            close();
+            if (focus) input.focus();
+        }
 
         function close() {
             suggestions = [];
@@ -53,13 +145,13 @@
                 return;
             }
             menu.innerHTML = suggestions.map((suggestion, index) => {
-                const { name, detail } = label(suggestion);
+                const { name, detail } = optionLabel(suggestion);
                 return `
                     <div class="autocomplete-option ${index === active ? 'active' : ''}"
                          role="option" aria-selected="${index === active}" data-index="${index}">
                         <span class="autocomplete-name">${escapeHtml(name)}</span>
                         ${detail ? `<span class="autocomplete-detail">${escapeHtml(detail)}</span>` : ''}
-                        ${onForget ? `<button type="button" class="autocomplete-dismiss" data-dismiss="${index}"
+                        ${onForget && !suggestion.isNew ? `<button type="button" class="autocomplete-dismiss" data-dismiss="${index}"
                                 aria-label="Forget ${escapeHtml(name)}">×</button>` : ''}
                     </div>
                 `;
@@ -98,6 +190,7 @@
                 const found = await source(query);
                 if (mine !== sequence) return; // a newer keystroke already answered
                 suggestions = found || [];
+                if (addOption && addOption(query)) suggestions = [...suggestions, { isNew: true, name: query }];
                 active = -1;
                 render();
             } catch (error) {
@@ -118,10 +211,16 @@
         function accept(index) {
             const suggestion = suggestions[index];
             if (!suggestion) return;
-            input.value = label(suggestion).name;
+            input.value = suggestion.isNew ? suggestion.name : label(suggestion).name;
             if (onAccept) onAccept(suggestion);
             close();
-            input.focus();
+            if (chip) {
+                choose(suggestion);
+                chipDismiss.focus();
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+            } else {
+                input.focus();
+            }
         }
 
         async function forget(index) {
@@ -179,7 +278,16 @@
             if (option) accept(parseInt(option.dataset.index, 10));
         });
 
-        return { close };
+        return {
+            close,
+            choose,
+            clear,
+            chosen: () => picked,
+            search: () => {
+                clearTimeout(timer);
+                lookup();
+            },
+        };
     }
 
     window.attachAutocomplete = attachAutocomplete;

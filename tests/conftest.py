@@ -497,6 +497,10 @@ _NOW_UTC_IMPORTERS = (
     "rally.routers.settings",
     "rally.generator.generate",
     "rally.notifications",
+    # The cache's staleness check: unfrozen, a cache written at the frozen
+    # "now" goes stale by the wall clock and a read fetches the feed.
+    "rally.calendars.cache",
+    "rally.calendars.sources",
 )
 
 

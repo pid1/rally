@@ -551,6 +551,14 @@ def test_booking_creates_a_pending_tagged_event_and_returns_only_an_id(client, f
     assert [a.family_member_id for a in attendees] == [family.emma.id]
 
 
+def test_a_booking_for_nobody_in_particular_is_on_the_calendars_owner(client, family, db_session):
+    """Every event has somebody on it (#360); the default calendar is Jon's."""
+    assert book(client).status_code == 201
+    [event] = booked(db_session)
+    attendees = db_session.query(EventAttendee).filter_by(event_id=event.id).all()
+    assert [a.family_member_id for a in attendees] == [family.jon.id]
+
+
 def test_the_confirmation_id_is_opaque(client, family, db_session):
     first = book(client).json()["confirmation_id"]
     second = book(

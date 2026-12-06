@@ -142,7 +142,7 @@
                 </div>
                 <div class="form-group">
                     <label>Model</label>
-                    <input type="text" id="llm-anthropic-model" placeholder="e.g. claude-sonnet-4-20250514">
+                    <input type="text" id="llm-anthropic-model" placeholder="e.g. claude-sonnet-5-5">
                     <small>Responses use the model's maximum output.</small>
                 </div>
             </div>
@@ -504,6 +504,41 @@
         </div>
     </div>
 
+    <!-- Delete Family Member Modal (#361): what happens to the calendars the
+         member owns, then the events only they are on, then — only when the
+         answers would take one off a day nobody else uses — the packing
+         lists. A page modal rather than the shared dialog, which can't hold
+         selects. Delete stays disabled until everything shown is answered. -->
+    <div class="modal-overlay" id="member-delete-modal-overlay">
+        <div class="modal-content">
+            <h3>Delete family member</h3>
+            <div class="modal-scroll">
+            <div class="modal-body">
+                <div class="form-group" id="member-delete-intro"></div>
+                <div id="member-delete-calendars"></div>
+                <div class="form-group" id="member-delete-solo-group" hidden>
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="member-delete-solo">
+                        <span id="member-delete-solo-label"></span>
+                    </label>
+                </div>
+                <div class="form-group" id="member-delete-packing-group" hidden>
+                    <label id="member-delete-packing-label">Packing lists</label>
+                    <div class="radio-options" role="radiogroup" aria-labelledby="member-delete-packing-label">
+                        <label><input type="radio" name="member-delete-release" value="keep"> <span id="member-delete-keep-label"></span></label>
+                        <label><input type="radio" name="member-delete-release" value="remove"> <span id="member-delete-remove-label"></span></label>
+                    </div>
+                </div>
+                <div class="form-message" id="member-delete-actions-message" role="alert" hidden></div>
+                <div class="modal-actions">
+                    <button type="button" class="btn btn--primary" id="btn-member-delete-confirm" disabled>Delete</button>
+                    <button type="button" class="btn" id="btn-member-delete-cancel">Cancel</button>
+                </div>
+            </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Calendar Modal -->
     <div class="modal-overlay" id="calendar-modal-overlay">
         <div class="modal-content">
@@ -713,11 +748,18 @@
             return response.json();
         }
 
-        async function deleteMember(id) {
-            const response = await fetch(`/api/family/${id}`, {
+        async function deleteMember(id, options) {
+            const response = await fetch(`/api/family/${id}?${memberDeleteParams(options)}`, {
                 method: 'DELETE'
             });
-            if (!response.ok) throw new Error('Failed to delete member');
+            if (response.ok) return;
+            // A 409 is the packing list question, asked again because the
+            // answers changed under the modal: say so in its place.
+            const body = await response.json().catch(() => ({}));
+            const error = new Error('Failed to delete member');
+            if (typeof body.detail === 'string') error.refusal = body.detail;
+            else if (body.detail && body.detail.message) error.refusal = body.detail.message;
+            throw error;
         }
 
         function renderMembers() {
@@ -1211,21 +1253,200 @@
 
         async function confirmDeleteMember(id) {
             const member = familyMembers.find(m => m.id === id);
-            const confirmed = await confirmModal({
-                title: 'Delete family member',
-                messageHtml: `Delete <strong>${escapeHtml(member ? member.name : 'this family member')}</strong>?`,
-                confirmLabel: 'Delete',
-            });
-            if (!confirmed) return;
-
+            const name = member ? member.name : 'this family member';
+            let question;
             try {
-                await deleteMember(id);
-                await fetchMembers();
-                await fetchCalendars();
+                question = await fetchDeleteQuestion(id, {});
+            } catch (error) {
+                console.error('Error reading what deleting a member would do:', error);
+                alertModal({ messageHtml: 'Failed to delete family member' });
+                return;
+            }
+            // Nothing to settle: the shared dialog asks as it always has.
+            if (question.calendars.length === 0 && question.solo_count === 0) {
+                const confirmed = await confirmModal({
+                    title: 'Delete family member',
+                    messageHtml: `Delete <strong>${escapeHtml(name)}</strong>?`,
+                    confirmLabel: 'Delete',
+                });
+                if (!confirmed) return;
+                try {
+                    await deleteMember(id, {});
+                    await fetchMembers();
+                    await fetchCalendars();
+                } catch (error) {
+                    console.error('Error deleting member:', error);
+                    alertModal({ messageHtml: 'Failed to delete family member' });
+                }
+                return;
+            }
+            openMemberDeleteModal(id, name, question);
+        }
+
+        // ── Delete family member modal (#361) ──
+
+        let memberDelete = null;
+
+        function memberDeleteParams({ answers = {}, solo = false, release = null }) {
+            const params = new URLSearchParams();
+            Object.entries(answers).forEach(([calendarId, answer]) => {
+                if (answer) params.append('calendar', `${calendarId}:${answer}`);
+            });
+            if (solo) params.set('solo', 'delete');
+            if (release) params.set('release', release);
+            return params;
+        }
+
+        async function fetchDeleteQuestion(id, options) {
+            const response = await fetch(`/api/family/${id}/delete-question?${memberDeleteParams(options)}`);
+            if (!response.ok) throw new Error('Failed to read the delete question');
+            return response.json();
+        }
+
+        function calendarAnswerOptions(cal, memberId) {
+            const options = [
+                '<option value="">Choose…</option>',
+                `<option value="delete">Delete it and its ${cal.event_count} ${cal.event_count === 1 ? 'event' : 'events'}</option>`,
+            ];
+            if (cal.cal_type === 'native' && moveTargets(memberId).length) {
+                options.push('<option value="move">Move its events to…</option>');
+            }
+            if (familyMembers.some(m => m.id !== memberId)) {
+                options.push('<option value="give">Give it to…</option>');
+            }
+            return options.join('');
+        }
+
+        // Other members' Rally calendars: the only place a Rally event can go.
+        function moveTargets(memberId) {
+            return calendars.filter(c => c.cal_type === 'native' && c.family_member_id && c.family_member_id !== memberId);
+        }
+
+        function targetOptions(action, memberId) {
+            if (action === 'move') {
+                return '<option value="">Choose a calendar…</option>' + moveTargets(memberId)
+                    .map(c => `<option value="${c.id}">${escapeHtml(c.label)}</option>`).join('');
+            }
+            return '<option value="">Choose a family member…</option>' + familyMembers
+                .filter(m => m.id !== memberId)
+                .map(m => `<option value="${m.id}">${escapeHtml(m.name)}</option>`).join('');
+        }
+
+        function openMemberDeleteModal(id, name, question) {
+            memberDelete = { id, name, sequence: 0, pending: false, question };
+            const intro = document.getElementById('member-delete-intro');
+            intro.innerHTML = `Delete <strong>${escapeHtml(name)}</strong>?`
+                + (question.calendars.length ? ` Choose what happens to ${escapeHtml(name)}'s calendars.` : '');
+            document.getElementById('member-delete-calendars').innerHTML = question.calendars.map(cal => `
+                <div class="form-group" data-calendar-id="${cal.id}">
+                    <label for="member-delete-cal-${cal.id}"><strong>${escapeHtml(cal.label)}</strong> (${escapeHtml(calTypeLabel(cal.cal_type))})</label>
+                    <div class="manage-row manage-row--pair">
+                        <select id="member-delete-cal-${cal.id}" data-role="action">${calendarAnswerOptions(cal, id)}</select>
+                        <select data-role="target" aria-label="Where it goes" hidden></select>
+                    </div>
+                </div>`).join('');
+            document.getElementById('member-delete-solo').checked = false;
+            document.querySelectorAll('input[name="member-delete-release"]').forEach(r => { r.checked = false; });
+            clearFormMessages('member-delete-modal-overlay');
+            renderMemberDeleteQuestion(question);
+            showModalOverlay('member-delete-modal-overlay');
+        }
+
+        function closeMemberDeleteModal() {
+            hideModalOverlay('member-delete-modal-overlay');
+            memberDelete = null;
+        }
+
+        // Each calendar's answer as the API takes it, `null` while unanswered.
+        function memberDeleteAnswers() {
+            const answers = {};
+            document.querySelectorAll('#member-delete-calendars [data-calendar-id]').forEach(row => {
+                const action = row.querySelector('[data-role="action"]').value;
+                const target = row.querySelector('[data-role="target"]').value;
+                if (action === 'delete') answers[row.dataset.calendarId] = 'delete';
+                else if (action && target) answers[row.dataset.calendarId] = `${action}:${target}`;
+                else answers[row.dataset.calendarId] = null;
+            });
+            return answers;
+        }
+
+        function memberDeleteRelease() {
+            const picked = document.querySelector('input[name="member-delete-release"]:checked');
+            return picked ? picked.value : null;
+        }
+
+        function renderMemberDeleteQuestion(question) {
+            memberDelete.question = question;
+            const name = memberDelete.name;
+            const soloGroup = document.getElementById('member-delete-solo-group');
+            soloGroup.hidden = question.solo_count === 0;
+            if (soloGroup.hidden) document.getElementById('member-delete-solo').checked = false;
+            const events = question.solo_count === 1 ? 'event' : 'events';
+            document.getElementById('member-delete-solo-label').textContent =
+                `Delete ${question.solo_count} ${events} only ${name} is on`;
+
+            const packing = question.packing_lists;
+            const packingGroup = document.getElementById('member-delete-packing-group');
+            packingGroup.hidden = packing.count === 0;
+            if (packingGroup.hidden) {
+                document.querySelectorAll('input[name="member-delete-release"]').forEach(r => { r.checked = false; });
+            }
+            document.getElementById('member-delete-keep-label').textContent = packing.keep_label;
+            document.getElementById('member-delete-remove-label').textContent = packing.remove_label;
+            updateMemberDeleteButton();
+        }
+
+        function updateMemberDeleteButton() {
+            const answered = Object.values(memberDeleteAnswers()).every(Boolean);
+            const packingAsked = memberDelete.question.packing_lists.count > 0;
+            // A count still on its way may add the packing list question.
+            document.getElementById('btn-member-delete-confirm').disabled = memberDelete.pending
+                || !answered || (packingAsked && !memberDeleteRelease());
+        }
+
+        // The counts follow the answers: ask again, and draw only the newest reply.
+        async function refreshMemberDeleteQuestion() {
+            if (!memberDelete) return;
+            const ticket = ++memberDelete.sequence;
+            const { id } = memberDelete;
+            memberDelete.pending = true;
+            updateMemberDeleteButton();
+            try {
+                const question = await fetchDeleteQuestion(id, {
+                    answers: memberDeleteAnswers(),
+                    solo: document.getElementById('member-delete-solo').checked,
+                });
+                if (!memberDelete || memberDelete.id !== id || ticket !== memberDelete.sequence) return;
+                memberDelete.pending = false;
+                renderMemberDeleteQuestion(question);
+            } catch (error) {
+                console.error('Error reading what deleting a member would do:', error);
+                if (memberDelete && ticket === memberDelete.sequence) {
+                    memberDelete.pending = false;
+                    updateMemberDeleteButton();
+                }
+            }
+        }
+
+        async function submitMemberDelete() {
+            if (!memberDelete) return;
+            clearFormMessages('member-delete-modal-overlay');
+            const { id } = memberDelete;
+            try {
+                await deleteMember(id, {
+                    answers: memberDeleteAnswers(),
+                    solo: document.getElementById('member-delete-solo').checked,
+                    release: memberDeleteRelease(),
+                });
             } catch (error) {
                 console.error('Error deleting member:', error);
-                alertModal({ messageHtml: 'Failed to delete family member' });
+                failOrRefuse(error, 'member-delete-actions-message', 'Failed to delete family member');
+                if (error.refusal) refreshMemberDeleteQuestion();
+                return;
             }
+            closeMemberDeleteModal();
+            await fetchMembers();
+            await fetchCalendars();
         }
 
         // ── Calendars ──
@@ -1257,8 +1478,9 @@
             return response.json();
         }
 
-        async function deleteCalendar(id) {
-            const response = await fetch(`/api/calendars/${id}`, {
+        async function deleteCalendar(id, release) {
+            const query = release ? `?release=${encodeURIComponent(release)}` : '';
+            const response = await fetch(`/api/calendars/${id}${query}`, {
                 method: 'DELETE'
             });
             if (!response.ok) throw new Error('Failed to delete calendar');
@@ -1380,16 +1602,38 @@
         async function confirmDeleteCalendar(id) {
             const cal = calendars.find(c => c.id === id);
             // A Rally calendar holds its events, and they go with it.
-            const consequence = cal && cal.cal_type === 'native' ? ' Its events are deleted with it.' : '';
-            const confirmed = await confirmModal({
+            const native = cal && cal.cal_type === 'native';
+            const consequence = native ? ' Its events are deleted with it.' : '';
+            // Its events may take packing lists off days nobody else uses
+            // (#361): one Keep or Remove answer covers them all.
+            let choices = null;
+            if (native) {
+                try {
+                    const response = await fetch(`/api/calendars/${id}/delete-question`);
+                    if (!response.ok) throw new Error('Failed to read the delete question');
+                    const question = await response.json();
+                    if (question.count > 0) {
+                        choices = [
+                            { value: 'keep', labelHtml: escapeHtml(question.keep_label) },
+                            { value: 'remove', labelHtml: escapeHtml(question.remove_label) },
+                        ];
+                    }
+                } catch (error) {
+                    console.error('Error reading what deleting a calendar would do:', error);
+                    alertModal({ messageHtml: 'Failed to delete calendar' });
+                    return;
+                }
+            }
+            const answer = await confirmModal({
                 title: 'Delete calendar',
                 messageHtml: `Delete <strong>${escapeHtml(cal ? cal.label : 'this calendar')}</strong>?${consequence}`,
                 confirmLabel: 'Delete',
+                choices,
             });
-            if (!confirmed) return;
+            if (!answer) return;
 
             try {
-                await deleteCalendar(id);
+                await deleteCalendar(id, choices ? answer : null);
                 await fetchCalendars();
             } catch (error) {
                 console.error('Error deleting calendar:', error);
@@ -1582,7 +1826,7 @@
                 const selected = entry.id === selectedHistoryId;
                 const expanded = expandedHistoryIds.has(entry.id);
                 const currentBadge = entry.id === currentHistoryId
-                    ? '<span class="history-current-badge">Current</span>'
+                    ? '<span class="tag">Current</span>'
                     : '';
                 return `
                     <div class="history-item ${selected ? 'selected' : ''}" onclick="selectHistoryEntry(${entry.id})">
@@ -1862,6 +2106,32 @@
             if (swatch) selectMemberColor(swatch.dataset.color);
         });
         document.getElementById('btn-cancel-member').addEventListener('click', closeMemberModal);
+
+        // Delete family member modal
+        document.getElementById('member-delete-calendars').addEventListener('change', (e) => {
+            const select = e.target.closest('select');
+            if (!select || !memberDelete) return;
+            if (select.dataset.role === 'action') {
+                const target = select.parentElement.querySelector('[data-role="target"]');
+                const needsTarget = select.value === 'move' || select.value === 'give';
+                target.hidden = !needsTarget;
+                target.innerHTML = needsTarget ? targetOptions(select.value, memberDelete.id) : '';
+            }
+            clearFormMessages('member-delete-modal-overlay');
+            refreshMemberDeleteQuestion();
+        });
+        document.getElementById('member-delete-solo').addEventListener('change', () => {
+            clearFormMessages('member-delete-modal-overlay');
+            refreshMemberDeleteQuestion();
+        });
+        document.querySelectorAll('input[name="member-delete-release"]').forEach(radio => {
+            radio.addEventListener('change', updateMemberDeleteButton);
+        });
+        document.getElementById('btn-member-delete-confirm').addEventListener('click', submitMemberDelete);
+        document.getElementById('btn-member-delete-cancel').addEventListener('click', closeMemberDeleteModal);
+        document.getElementById('member-delete-modal-overlay').addEventListener('click', (e) => {
+            if (e.target.id === 'member-delete-modal-overlay') closeMemberDeleteModal();
+        });
 
         document.getElementById('member-modal-overlay').addEventListener('click', (e) => {
             if (e.target.id === 'member-modal-overlay') closeMemberModal();

@@ -125,6 +125,16 @@ def calendar_page(request: Request):
     )
 
 
+@app.get("/calendar/search", response_class=HTMLResponse)
+def calendar_search_page(request: Request):
+    """Calendar Search (#358): past and upcoming events matching a phrase.
+
+    The term arrives as ``?q=`` and is read by the page, which asks
+    ``GET /api/events/search`` for the results.
+    """
+    return templates.TemplateResponse(request, "calendar_search.html", {})
+
+
 @app.get("/shopping", response_class=HTMLResponse)
 def shopping_page(request: Request):
     """Serve the shopping list page."""

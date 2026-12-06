@@ -72,6 +72,7 @@ HAND_WRITTEN = frozenset(
         ("PUT", "/api/todos/{todo_id}"),
         ("DELETE", "/api/todos/{todo_id}"),
         ("GET", "/api/events"),
+        ("GET", "/api/events/search"),
         ("POST", "/api/events"),
         ("GET", "/api/dashboard/summary"),
     }
@@ -97,6 +98,7 @@ HAND_WRITTEN_TOOLS: dict[str, str] = {
     "complete_todo": "todos:write",
     "delete_todo": "todos:write",
     "list_events": "calendar:read",
+    "search_events": "calendar:read",
     "create_event": "calendar:write",
     "get_daily_summary": "dashboard:read",
     "check_availability": BUSY_SCOPE,
@@ -136,7 +138,10 @@ UNTRUSTED = (
     # A single event may be a connection's booking, whose title, notes and contact
     # are a caller's words (the busy-only tools). The hand-written list_events
     # wraps those field by field; the generated event tools wrap the whole result.
-    re.compile(r"/api/events/\{event_id\}(/occurrences|/confirm)?"),
+    re.compile(
+        r"/api/events/\{event_id\}"
+        r"(/occurrences|/occurrences/\{occurrence_date\}/reset|/confirm)?"
+    ),
 )
 
 # Calls that reach outside Rally (send a push, call an LLM or ESPN, sync feeds).

@@ -38,12 +38,13 @@ from rally.calendars.occurrence import Occurrence, owner_display_label
 from rally.models import Calendar, CalendarCache, FamilyMember, Setting
 from rally.utils.timezone import ensure_utc, now_utc
 
-# How far either side of today the cached window reaches. Requests may ask for
-# up to MAX_WINDOW_DAYS (366); anything outside what is cached is simply absent
-# rather than fetched live, because a read that can block on the network is the
-# bug this module exists to remove.
-CACHE_DAYS_BACK = 30
-CACHE_DAYS_FORWARD = 210
+# How far either side of today the cached window reaches. Calendar Search
+# (#358) reads the whole of it, so it reaches two years back and one ahead;
+# anything outside what is cached is simply absent rather than fetched live,
+# because a read that can block on the network is the bug this module exists
+# to remove.
+CACHE_DAYS_BACK = 730
+CACHE_DAYS_FORWARD = 365
 
 SYNC_INTERVAL_KEY = "calendar_sync_interval_minutes"
 DEFAULT_SYNC_INTERVAL_MINUTES = 5
@@ -173,7 +174,7 @@ def occurrence_from_dict(raw: dict) -> Occurrence:
         value = raw[f.name]
         if f.name in _DATETIME_FIELDS and isinstance(value, str):
             value = datetime.fromisoformat(value)
-        elif f.name == "attendees" and isinstance(value, list):
+        elif f.name in ("attendees", "attendee_ids") and isinstance(value, list):
             value = tuple(value)
         kwargs[f.name] = value
     return Occurrence(**kwargs)
@@ -194,6 +195,25 @@ def sync_interval_minutes(db: Session) -> int:
 def cache_window(local_tz: ZoneInfo) -> tuple[date, date]:
     today = now_utc().astimezone(local_tz).date()
     return today - timedelta(days=CACHE_DAYS_BACK), today + timedelta(days=CACHE_DAYS_FORWARD)
+
+
+def covers_window(row: CalendarCache | None, start_day: date, end_day: date) -> bool:
+    """Whether a cached row was expanded over at least this window.
+
+    The incremental paths (a 304, an unchanged CalDAV sync token, an identical
+    body hash) keep the stored occurrences, which only holds while they were
+    expanded over the window wanted now. Without this a quiet feed kept the
+    window it was first expanded over forever: its far edge never moved, and
+    widening the window (#358) never reached it.
+    """
+    if row is None or not row.window_start or not row.window_end:
+        return False
+    try:
+        stored_start = date.fromisoformat(row.window_start)
+        stored_end = date.fromisoformat(row.window_end)
+    except ValueError:
+        return False
+    return stored_start <= start_day and stored_end >= end_day
 
 
 # ── Reading ──────────────────────────────────────────────────────────────────
@@ -513,6 +533,11 @@ def sync_calendars(
         return {"synced": 0, "unchanged": 0, "failed": 0, "rate_limited": 0, "calendars": 0}
 
     rows = {c.calendar_id: c for c in db.query(CalendarCache).all()}
+    # A row expanded over a narrower window than today's cannot take any
+    # incremental path: it is fetched and expanded as though it were new.
+    current = {
+        cal_id: row for cal_id, row in rows.items() if covers_window(row, start_day, end_day)
+    }
 
     # The network is the slow part and it parallelises cleanly. Expansion
     # happens back on this thread, where the DB session lives.
@@ -526,10 +551,10 @@ def sync_calendars(
                 window_start=window_start,
                 window_end=window_end,
                 local_tz=local_tz,
-                etag=(rows.get(cal.id).etag if rows.get(cal.id) else None),
-                last_modified=(rows.get(cal.id).last_modified if rows.get(cal.id) else None),
-                sync_tokens=(rows.get(cal.id).sync_tokens if rows.get(cal.id) else None),
-                has_cache=bool(rows.get(cal.id) and rows.get(cal.id).occurrences),
+                etag=(current.get(cal.id).etag if current.get(cal.id) else None),
+                last_modified=(current.get(cal.id).last_modified if current.get(cal.id) else None),
+                sync_tokens=(current.get(cal.id).sync_tokens if current.get(cal.id) else None),
+                has_cache=bool(current.get(cal.id) and current.get(cal.id).occurrences),
             ): cal.id
             for cal, owner in targets
         }
@@ -584,7 +609,7 @@ def sync_calendars(
             continue
 
         digest = outcome.get("body_hash")
-        if digest and row.content_hash == digest and row.occurrences:
+        if digest and row.content_hash == digest and row.occurrences and cal.id in current:
             # Body identical to last time: skip the expansion entirely. The
             # owner-derived fields are still re-resolved — they are ours, not
             # the feed's, and nothing about the feed moves when one changes.

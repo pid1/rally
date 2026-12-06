@@ -1,0 +1,298 @@
+{% extends "base.html" %}
+{% set nav_active = "calendar" %}
+{% block title %}Calendar Search{% endblock %}
+{% block subtitle %}Calendar Search{% endblock %}
+{% block head %}
+<script src="/static/phone_links.js?v={{ css_version }}"></script>
+<script src="/static/agenda.js?v={{ css_version }}"></script>
+<script src="/static/archive_list.js?v={{ css_version }}"></script>
+{% endblock %}
+
+{% block content %}
+    <div class="page stack">
+        <header class="page-header">
+            <div class="page-header-row">
+                <h2>Calendar Search</h2>
+                <div class="page-header-actions">
+                    <button class="btn" id="btn-add-event">Add Event</button>
+                </div>
+            </div>
+            <div class="page-header-meta">
+                <a class="link-quiet" href="/calendar">Back to calendar</a>
+            </div>
+        </header>
+
+        <!-- The archives' toolbar (#358): Who and When, then Search with no
+             Clear Search, as on /calendar, then Clear Filters, which leaves the
+             search alone. -->
+        <div class="toolbar">
+            <div class="toolbar-group">
+                <span class="toolbar-label" id="member-label">Who</span>
+                <div class="filter-chips" id="filter-member-chips" role="group" aria-labelledby="member-label"></div>
+            </div>
+            <div class="toolbar-group">
+                <span class="toolbar-label" id="when-label">When</span>
+                <div class="filter-chips" id="filter-when-chips" role="group" aria-labelledby="when-label">
+                    <button type="button" class="filter-chip" data-value="past">Past</button>
+                    <button type="button" class="filter-chip" data-value="upcoming">Upcoming</button>
+                </div>
+            </div>
+            <div class="toolbar-search">
+                <label class="toolbar-label" for="search-input">Search</label>
+                <div class="toolbar-search-controls">
+                    <input type="text" id="search-input" class="search-input"
+                           placeholder="Search events" autocomplete="off">
+                    <button type="button" class="btn" id="search-btn" disabled>Search</button>
+                </div>
+            </div>
+            <div class="search-results-count" id="search-results-count" hidden></div>
+            <div class="toolbar-reset">
+                <button type="button" class="btn btn--quiet" id="filter-clear">Clear Filters</button>
+            </div>
+        </div>
+
+        <div id="calendar-notice" class="calendar-notice" style="display:none;"></div>
+
+        <div class="list-container" id="search-results"></div>
+
+        <div class="load-more-container" id="load-more-container" style="display:none;">
+            <button type="button" class="btn" id="btn-load-more">Load more</button>
+        </div>
+    </div>
+
+    {% include "_event_modals.html" %}
+
+    <script>
+        let selectedMembers = new Set();
+        let selectedWhen = null;  // 'past', 'upcoming', or null for both
+
+        function renderMemberChips() {
+            document.getElementById('filter-member-chips').innerHTML = familyMembers
+                .map(m => `<button type="button" class="filter-chip${selectedMembers.has(m.name) ? ' active' : ''}" data-value="${escapeHtml(m.name)}">${escapeHtml(m.name)}</button>`)
+                .join('');
+        }
+
+        function renderWhenChips() {
+            document.querySelectorAll('#filter-when-chips .filter-chip').forEach(chip => {
+                chip.classList.toggle('active', chip.dataset.value === selectedWhen);
+            });
+        }
+
+        function filtered() {
+            return selectedMembers.size > 0 || selectedWhen !== null;
+        }
+
+        /* Results span years, so a heading carries its year unless it is this
+           one, and today's says so, as the Agenda view's does. A result sits
+           once, under the day it starts, with its start time (#358). */
+        function resultsHtml(items) {
+            const today = todayIso();
+            const days = [];
+            items.forEach((occurrence, index) => {
+                const last = days[days.length - 1];
+                if (last && last.iso === occurrence.start_date) last.rows.push([occurrence, index]);
+                else days.push({ iso: occurrence.start_date, rows: [[occurrence, index]] });
+            });
+            return days.map(day => {
+                const heading = formatDate(day.iso, {
+                    weekday: true, month: 'long', year: 'unlessThisYear', today,
+                });
+                const rows = day.rows
+                    .map(([occurrence, index]) => agendaRowHtml(
+                        occurrence, index, occurrence.all_day ? 'All day' : occurrence.time_label))
+                    .join('');
+                return `<div class="agenda-day"><div class="agenda-heading">${escapeHtml(heading)}${day.iso === today ? ' · Today' : ''}</div>${rows}</div>`;
+            }).join('');
+        }
+
+        const archive = new ArchiveList({
+            endpoint: '/api/events/search',
+            container: 'search-results',
+            noun: ['result', 'results'],
+            countText: (total, term) => `${total} ${total === 1 ? 'result' : 'results'} for “${term}”`
+                + (filtered() ? ' (filtered)' : ''),
+            render: resultsHtml,
+            // Nothing at all until somebody searches: no count, no empty state.
+            emptyMessage: () => archive.searchTerm ? 'No events match your search.' : null,
+            loadingText: 'Searching…',
+            errorText: 'Could not search the calendar.',
+            params: (params) => {
+                selectedMembers.forEach(name => params.append('member', name));
+                if (selectedWhen) params.set('when', selectedWhen);
+            },
+            // A new search starts unfiltered, the archives' rule.
+            resetFilters: () => {
+                selectedMembers.clear();
+                selectedWhen = null;
+                renderMemberChips();
+                renderWhenChips();
+            },
+            onSearch: (term) => {
+                history.pushState({ q: term }, '', `/calendar/search?${new URLSearchParams({ q: term })}`);
+            },
+            onPage: (page) => renderNotice(page.failures || []),
+        });
+
+        /* The search the address names. Back and Forward step through
+           searches, each starting unfiltered. */
+        function searchFromAddress() {
+            const term = (new URLSearchParams(window.location.search).get('q') || '').trim();
+            archive.useSearch(term);
+            selectedMembers.clear();
+            selectedWhen = null;
+            renderMemberChips();
+            renderWhenChips();
+            if (term) {
+                archive.reload();
+            } else {
+                archive.clearResults();
+                renderNotice([]);
+            }
+        }
+
+        function reloadIfSearching() {
+            if (archive.searchTerm) archive.reload();
+        }
+
+        /* An add, or an edit that moved the event, is announced and clears a
+           chip that would hide it (#368), the calendar's rule (#348). Any
+           other edit, a delete or a confirmed booking only reloads the
+           results where they stand, keeping the pages already loaded. */
+        eventModalHooks.saved = (saved, payload, adding) => {
+            if (adding || payload.start) showSavedEvent(saved, payload, adding);
+            else archive.refresh();
+        };
+        eventModalHooks.changed = () => archive.refresh();
+
+        // The days the search reaches (`cache_window()`): two years back and
+        // one ahead, plus a one-time event's own days wherever they fall.
+        const SEARCH_DAYS_BACK = 730;
+        const SEARCH_DAYS_FORWARD = 365;
+
+        /* Every occurrence of the saved event the search could show, read
+           back from the server so overrides and an occurrence's own title,
+           notes and attendees are as the search will see them. Null when it
+           could not be read: then nothing is cleared and nothing is said
+           about the term. */
+        async function savedOccurrences(eventId, payload) {
+            const today = todayIso();
+            const first = payload.start.split('T')[0];
+            const last = (payload.end || payload.start).split('T')[0];
+            const start = [shiftIsoDate(today, -SEARCH_DAYS_BACK), first].sort()[0];
+            const end = [shiftIsoDate(today, SEARCH_DAYS_FORWARD + 1), shiftIsoDate(last, 1)].sort()[1];
+            try {
+                const response = await fetch(
+                    `/api/events/${eventId}/occurrences?${new URLSearchParams({ start, end })}`);
+                if (!response.ok) return null;
+                return await response.json();
+            } catch (error) {
+                return null;
+            }
+        }
+
+        // The search's own test (`matches()`): the phrase anywhere in the
+        // title, location or notes, ignoring case. A Rally event's notes are
+        // plain text, matched as typed.
+        function occurrenceMatches(occurrence, term) {
+            const needle = term.toLowerCase();
+            return [occurrence.title, occurrence.location, occurrence.description]
+                .some(text => (text || '').toLowerCase().includes(needle));
+        }
+
+        /* Turn off the chips that would hide every occurrence of the event,
+           and say whether any were. `Past` is an occurrence that ended before
+           today, `Upcoming` one that ends today or later (`search_events`);
+           Who matches on attendees. */
+        function clearHidingFilters(occurrences) {
+            if (!occurrences || occurrences.length === 0) return false;
+            const today = todayIso();
+            let cleared = false;
+            if (selectedWhen) {
+                const shown = occurrences.some(o => (o.end_date < today) === (selectedWhen === 'past'));
+                if (!shown) {
+                    selectedWhen = null;
+                    renderWhenChips();
+                    cleared = true;
+                }
+            }
+            if (selectedMembers.size) {
+                const shown = occurrences.some(o => (o.attendees || []).some(name => selectedMembers.has(name)));
+                if (!shown) {
+                    selectedMembers.clear();
+                    renderMemberChips();
+                    cleared = true;
+                }
+            }
+            return cleared;
+        }
+
+        /* After an add or a move: clear what would hide the event, refresh the
+           results once, and announce it, saying so when it does not match the
+           search (#368). The page does not scroll to it. */
+        async function showSavedEvent(saved, payload, adding) {
+            const [dateIso, time] = payload.start.split('T');
+            const occurrences = await savedOccurrences(saved.id, payload);
+            const cleared = clearHidingFilters(occurrences);
+            await archive.refresh();
+            const term = archive.searchTerm;
+            const unmatched = term && occurrences && occurrences.length > 0
+                && !occurrences.some(o => occurrenceMatches(o, term));
+            announce(savedEventMessage(payload, dateIso, time, adding)
+                + (unmatched ? ` It doesn't match “${term}”.` : '')
+                + (cleared ? ' Filters cleared.' : ''));
+        }
+        eventModalHooks.familyLoaded = renderMemberChips;
+
+        document.getElementById('filter-member-chips').addEventListener('click', (event) => {
+            const chip = event.target.closest('.filter-chip');
+            if (!chip) return;
+            const name = chip.dataset.value;
+            if (selectedMembers.has(name)) selectedMembers.delete(name); else selectedMembers.add(name);
+            chip.classList.toggle('active');
+            reloadIfSearching();
+        });
+
+        // At most one of Past and Upcoming; clicking the one that is on turns
+        // it off, which shows both.
+        document.getElementById('filter-when-chips').addEventListener('click', (event) => {
+            const chip = event.target.closest('.filter-chip');
+            if (!chip) return;
+            selectedWhen = selectedWhen === chip.dataset.value ? null : chip.dataset.value;
+            renderWhenChips();
+            reloadIfSearching();
+        });
+
+        document.getElementById('filter-clear').addEventListener('click', () => {
+            selectedMembers.clear();
+            selectedWhen = null;
+            renderMemberChips();
+            renderWhenChips();
+            reloadIfSearching();
+        });
+
+        const results = document.getElementById('search-results');
+        results.addEventListener('click', (event) => {
+            const row = event.target.closest('[data-occurrence]');
+            if (!row || event.target.closest('a')) return;
+            const occurrence = archive.items[Number(row.dataset.occurrence)];
+            if (occurrence) openDetail(occurrence);
+        });
+        results.addEventListener('keydown', (event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            const row = event.target.closest('[data-occurrence]');
+            if (!row) return;
+            event.preventDefault();
+            row.click();
+        });
+
+        // The page has no day on screen, so a new event opens on today.
+        document.getElementById('btn-add-event').addEventListener('click', () => openAddEventModal());
+
+        window.addEventListener('popstate', searchFromAddress);
+
+        (async function init() {
+            await Promise.all([fetchFamilyMembers(), fetchNativeCalendars(), fetchPackingTemplates()]);
+            searchFromAddress();
+        })();
+    </script>
+{% endblock %}

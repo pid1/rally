@@ -3,10 +3,10 @@
 import json
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from rally import member_prefs, notification_prefs
+from rally import member_prefs, member_removal, notification_prefs, packing_lists
 from rally.database import get_db
 from rally.models import AISettingsHistory, Calendar, FollowedTeam, LLMSettingsHistory, Setting
 from rally.schemas import (
@@ -35,7 +35,8 @@ from rally.schemas import (
     SettingsResponse,
     SettingsUpdate,
 )
-from rally.utils.timezone import now_utc
+from rally.utils.settings import local_timezone_name
+from rally.utils.timezone import now_utc, today_local
 
 router = APIRouter(tags=["settings"])
 
@@ -569,42 +570,53 @@ def update_calendar(
     return CalendarResponse.from_calendar(db_cal)
 
 
+@router.get("/api/calendars/{cal_id}/delete-question")
+def calendar_delete_question(cal_id: int, db: Session = Depends(get_db)):
+    """What deleting this calendar would ask (#361): how many packing lists
+    its events would take off days nobody else uses (``count``, ``0`` when it
+    asks nothing), and the Keep or Remove choices. Writes nothing."""
+    db_cal = _load_calendar(db, cal_id)
+    return member_removal.release_question(member_removal.calendar_releases(db, db_cal, _today(db)))
+
+
 @router.delete("/api/calendars/{cal_id}", status_code=204)
-def delete_calendar(cal_id: int, db: Session = Depends(get_db)):
+def delete_calendar(
+    cal_id: int,
+    release: str | None = Query(
+        None,
+        pattern="^(keep|remove)$",
+        description="Whether the packing lists its events take off days stay (keep) or go",
+    ),
+    db: Session = Depends(get_db),
+):
     """Delete a calendar feed, or a native calendar and everything in it.
 
-    SQLite does not enforce foreign keys here, so deleting a native calendar
-    cascades explicitly: leaving events behind would make them invisible
-    everywhere and undeletable from the UI.
+    A Rally calendar's events go through the event delete itself
+    (``member_removal.delete_event_rows``), so their reminders and packing
+    lists go too. Taking a list off a day nobody else uses is a ``409`` until
+    ``release`` says whether the day stays (#361).
     """
+    db_cal = _load_calendar(db, cal_id)
+    try:
+        member_removal.delete_calendar(db, db_cal, _today(db), release)
+    except packing_lists.ReleaseNeeded as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail=member_removal.release_question(exc.releases)
+        ) from exc
+    db.commit()
+    return None
+
+
+def _load_calendar(db: Session, cal_id: int) -> Calendar:
     db_cal = db.query(Calendar).filter(Calendar.id == cal_id).first()
     if not db_cal:
         raise HTTPException(status_code=404, detail="Calendar not found")
+    return db_cal
 
-    if (db_cal.cal_type or "ics") == "native":
-        from rally.models import Event, EventAttendee, EventNotification, EventOverride
 
-        event_ids = [row.id for row in db.query(Event).filter(Event.calendar_id == db_cal.id).all()]
-        if event_ids:
-            for model in (EventAttendee, EventOverride, EventNotification):
-                db.query(model).filter(model.event_id.in_(event_ids)).delete(
-                    synchronize_session=False
-                )
-            db.query(Event).filter(Event.id.in_(event_ids)).delete(synchronize_session=False)
-
-    # The cache row is keyed by a plain integer, not a foreign key, so nothing
-    # removes it for us. Leaving it behind froze `fetched_at` at the moment of
-    # deletion, and both the freshness banner and the staleness check counted
-    # that row forever after.
-    from rally.models import CalendarCache
-
-    db.query(CalendarCache).filter(CalendarCache.calendar_id == db_cal.id).delete(
-        synchronize_session=False
-    )
-
-    db.delete(db_cal)
-    db.commit()
-    return None
+def _today(db: Session):
+    return today_local(local_timezone_name(db))
 
 
 @router.post("/api/calendars/{cal_id}/test")

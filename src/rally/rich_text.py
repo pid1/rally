@@ -326,3 +326,46 @@ def render_html(text: str | None) -> str:
     converter = _Converter()
     converter.feed(text)
     return converter.result()
+
+
+class _TextOnly(HTMLParser):
+    """Collects the text a reader would see, dropping every tag."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._skipping = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in _DROPPED_WITH_CONTENTS:
+            self._skipping += 1
+        elif tag in ("br", "p", "div", "li") or tag in _BLOCK_BREAKS:
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag):
+        if tag in _DROPPED_WITH_CONTENTS and self._skipping:
+            self._skipping -= 1
+
+    def handle_data(self, data):
+        if not self._skipping:
+            self.parts.append(data)
+
+
+def plain_text(text: str | None, *, source: str) -> str:
+    """An event's description as the words a reader sees, for searching.
+
+    Takes the same path ``render_description`` does: text typed into Rally is
+    returned as typed (a tag a person typed is words they typed), and an
+    external calendar's HTML is reduced to its text, so a search for ``href``
+    or ``strong`` matches no event merely for having a link or bold in it.
+    """
+    if not text:
+        return ""
+    from rally.calendars.occurrence import SOURCE_NATIVE
+
+    if source == SOURCE_NATIVE or not _TAG_SHAPED.search(text):
+        return text
+    parser = _TextOnly()
+    parser.feed(text)
+    parser.close()
+    return "".join(parser.parts)

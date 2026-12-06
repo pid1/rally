@@ -578,3 +578,148 @@ def test_a_list_cannot_read_two_bags_as_one_name_and_owner(client, make_member):
             json={"owner_id": emma.id},
         )
     )
+
+
+# --- A bag off the list (#356) ------------------------------------------------------------
+
+
+@pytest.fixture
+def lunchboxes(client, make_member):
+    """Emma's and Jake's Lunchboxes, and a template whose ice packs went in
+    Emma's on Saturday's list before going in Jake's."""
+    mom, emma, jake = make_member("Mom"), make_member("Emma"), make_member("Jake")
+    emmas = _bag(client, "Lunchbox", owner_id=emma.id)
+    jakes = _bag(client, "Lunchbox", owner_id=jake.id)
+    template = _template(client)
+    ice = _item(client, template["id"], "Ice packs", bag_id=emmas["id"])
+    day = _day(client, template["id"])
+    return {
+        "mom": mom,
+        "emmas": emmas,
+        "jakes": jakes,
+        "template": template,
+        "ice": ice,
+        "day": day,
+    }
+
+
+def _move_ice(client, lunchboxes, bag_id, *, day=True):
+    if day:
+        url = f"/api/packing-list-days/{lunchboxes['day']['id']}/template-items/{lunchboxes['ice']['id']}"
+    else:
+        url = f"/api/packing-list-templates/{lunchboxes['template']['id']}/items/{lunchboxes['ice']['id']}"
+    _ok(client.put(url, json={"bag_id": bag_id}))
+
+
+def test_a_bag_off_a_day_does_not_block_its_namesake(client, db_session, lunchboxes):
+    day_id, mom = lunchboxes["day"]["id"], lunchboxes["mom"].id
+    emmas, jakes = lunchboxes["emmas"]["id"], lunchboxes["jakes"]["id"]
+    _ok(client.put(f"/api/packing-list-days/{day_id}/bags/{emmas}", json={"owner_id": mom}))
+    # The ice packs go in Jake's Lunchbox, so Emma's leaves the list.
+    _move_ice(client, lunchboxes, jakes)
+
+    day = _ok(client.put(f"/api/packing-list-days/{day_id}/bags/{jakes}", json={"owner_id": mom}))
+    assert _bags(day) == [("Lunchbox", mom, None)]
+
+
+def test_a_bag_off_a_day_blocks_nothing_even_with_its_reading_left(client, db_session, lunchboxes):
+    """A reading left by an older build: the check alone has to let it pass."""
+    day_id, mom = lunchboxes["day"]["id"], lunchboxes["mom"].id
+    emmas, jakes = lunchboxes["emmas"]["id"], lunchboxes["jakes"]["id"]
+    _move_ice(client, lunchboxes, jakes)
+    db_session.add(PackingListDayBag(day_id=day_id, bag_id=emmas, owner_id=mom))
+    db_session.commit()
+    _ok(client.put(f"/api/packing-list-days/{day_id}/bags/{jakes}", json={"owner_id": mom}))
+
+
+def test_a_bag_off_a_template_does_not_block_its_namesake(client, lunchboxes):
+    template_id, mom = lunchboxes["template"]["id"], lunchboxes["mom"].id
+    emmas, jakes = lunchboxes["emmas"]["id"], lunchboxes["jakes"]["id"]
+    _ok(
+        client.put(
+            f"/api/packing-list-templates/{template_id}/bags/{emmas}",
+            json={"owner_id": mom, "parent_bag_id": None},
+        )
+    )
+    _move_ice(client, lunchboxes, jakes, day=False)
+    template = _ok(
+        client.put(
+            f"/api/packing-list-templates/{template_id}/bags/{jakes}",
+            json={"owner_id": mom, "parent_bag_id": None},
+        )
+    )
+    assert _bags(template) == [("Lunchbox", mom, None)]
+
+
+def test_both_bags_on_the_list_still_clash(client, lunchboxes):
+    day_id, template_id, mom = (
+        lunchboxes["day"]["id"],
+        lunchboxes["template"]["id"],
+        lunchboxes["mom"].id,
+    )
+    emmas, jakes = lunchboxes["emmas"]["id"], lunchboxes["jakes"]["id"]
+    _item(client, template_id, "Sandwich", bag_id=jakes)
+    _ok(client.put(f"/api/packing-list-days/{day_id}/bags/{emmas}", json={"owner_id": mom}))
+    response = client.put(f"/api/packing-list-days/{day_id}/bags/{jakes}", json={"owner_id": mom})
+    assert response.status_code == 409
+    assert response.json()["detail"] == 'Mom already has a bag called "Lunchbox".'
+
+
+def test_removing_a_bag_from_a_day_drops_its_reading(client, db_session, lunchboxes):
+    day_id, mom = lunchboxes["day"]["id"], lunchboxes["mom"].id
+    emmas = lunchboxes["emmas"]["id"]
+    _ok(client.put(f"/api/packing-list-days/{day_id}/bags/{emmas}", json={"owner_id": mom}))
+    _ok(client.post(f"/api/packing-list-days/{day_id}/bags/{emmas}/remove"))
+    assert db_session.query(PackingListDayBag).filter_by(bag_id=emmas).count() == 0
+
+    # Back on the day, it reads as the household has it: Emma's.
+    _ok(client.post(f"/api/packing-list-days/{day_id}/resync", json={"scope": "items"}))
+    assert _bags(_get_day(client, day_id)) == [("Lunchbox", lunchboxes["emmas"]["owner_id"], None)]
+
+
+def test_a_bag_that_drops_off_a_day_loses_its_reading(client, db_session, lunchboxes):
+    day_id, mom = lunchboxes["day"]["id"], lunchboxes["mom"].id
+    emmas, jakes = lunchboxes["emmas"]["id"], lunchboxes["jakes"]["id"]
+    _ok(client.put(f"/api/packing-list-days/{day_id}/bags/{emmas}", json={"owner_id": mom}))
+    _move_ice(client, lunchboxes, jakes)
+    _get_day(client, day_id)
+    assert db_session.query(PackingListDayBag).filter_by(bag_id=emmas).count() == 0
+
+
+def test_a_past_day_keeps_its_readings(client, db_session, frozen_now, lunchboxes):
+    day_id, mom = lunchboxes["day"]["id"], lunchboxes["mom"].id
+    emmas, jakes = lunchboxes["emmas"]["id"], lunchboxes["jakes"]["id"]
+    _move_ice(client, lunchboxes, jakes)
+    # A reading of a bag off the list, from before this was pruned.
+    db_session.add(PackingListDayBag(day_id=day_id, bag_id=emmas, owner_id=mom))
+    db_session.commit()
+    frozen_now(datetime(2026, 10, 6, 15, 0, tzinfo=UTC))
+    _ok(client.get("/api/packing-list-days/previous"))
+    assert db_session.query(PackingListDayBag).filter_by(bag_id=emmas).count() == 1
+
+
+def test_removing_a_bag_from_a_template_drops_its_reading(client, db_session, lunchboxes):
+    template_id, mom = lunchboxes["template"]["id"], lunchboxes["mom"].id
+    emmas = lunchboxes["emmas"]["id"]
+    _ok(
+        client.put(
+            f"/api/packing-list-templates/{template_id}/bags/{emmas}",
+            json={"owner_id": mom, "parent_bag_id": None},
+        )
+    )
+    _ok(client.post(f"/api/packing-list-templates/{template_id}/bags/{emmas}/remove"))
+    assert db_session.query(PackingListTemplateBag).filter_by(bag_id=emmas).count() == 0
+
+
+def test_a_bag_that_drops_off_a_template_loses_its_reading(client, db_session, lunchboxes):
+    template_id, mom = lunchboxes["template"]["id"], lunchboxes["mom"].id
+    emmas, jakes = lunchboxes["emmas"]["id"], lunchboxes["jakes"]["id"]
+    _ok(
+        client.put(
+            f"/api/packing-list-templates/{template_id}/bags/{emmas}",
+            json={"owner_id": mom, "parent_bag_id": None},
+        )
+    )
+    _move_ice(client, lunchboxes, jakes, day=False)
+    _get_template(client, template_id)
+    assert db_session.query(PackingListTemplateBag).filter_by(bag_id=emmas).count() == 0

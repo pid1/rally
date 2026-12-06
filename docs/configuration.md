@@ -112,7 +112,7 @@ Five kinds of push, each with its own audience rule:
 | Preparedness refresh digest | Daily, at the configured time | Everybody with a key | On | Settings → **Preparedness** |
 | Shopping list additions | Items are added to the list | Whoever opted in | **Off** | Settings → **Shopping List** |
 
-The event kinds go to the event's **attendees** rather than to the whole household. Buzzing four phones about one child's appointment is how a family learns to ignore notifications.
+The event kinds go to the event's **attendees** rather than to the whole household. Buzzing four phones about one child's appointment is how a family learns to ignore notifications. Every event has at least one attendee. Editing one occurrence of a repeating event with `This occurrence` can give that day its own attendees, marked `(changed)`, and its reminders and notices go to them; the rest of the series keeps its own. Somebody a save takes off an event, or off one occurrence, gets the change notice too, so they know.
 
 An event can have up to five reminders, set under **Reminders** when you add or edit it: the presets (`When it starts` up to `1 day before`), or `Custom…` for any number of minutes, hours, days or weeks, up to 35 days ahead. An all-day event's reminder is a number of days before at a time of day, like `1 day before at 9:00 AM`. Editing one occurrence of a repeating event with `This occurrence` gives that day its own reminders without changing the rest. A reminder's push says when the event is from the moment it arrives: `Tomorrow 3:30 PM`, `All day Saturday`.
 

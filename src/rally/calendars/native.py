@@ -10,7 +10,7 @@ transition, and writing a second expander would mean owning that problem twice
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -21,12 +21,16 @@ from icalendar import Event as ICalEvent
 from icalendar.prop import vRecur
 from sqlalchemy.orm import Session
 
+from rally.calendars import attendees as event_attendees
 from rally.calendars.occurrence import (
     SOURCE_NATIVE,
     Occurrence,
     all_day_bounds,
 )
-from rally.models import Calendar, Event, EventAttendee, EventOverride, FamilyMember
+from rally.models import Calendar, Event, EventOverride, FamilyMember
+
+# One occurrence's own attendees (#360): by member id, and by name.
+OwnAttendees = tuple[tuple[int, ...], tuple[str, ...]]
 
 # A month view of an unbounded daily rule is 31 rows. A malformed INTERVAL, or
 # a rule imported from somewhere less careful, is not — and a page that hangs
@@ -146,11 +150,14 @@ def _apply_override(
     *,
     owner_for: Callable[[int], CalendarOwner | None] | None = None,
     explicit_attendees: tuple[str, ...] = (),
+    own_attendees: OwnAttendees | None = None,
 ) -> Occurrence | None:
     """Fold a single-occurrence override onto an expanded occurrence.
 
     Returns ``None`` when the occurrence was cancelled. Every field is
     "inherit unless set", so a title-only override does not disturb the times.
+    An override with ``own_attendees`` reads ``own_attendees`` (#360) in place
+    of the series' list, when the caller supplied it.
     """
     if override.cancelled:
         return None
@@ -162,6 +169,13 @@ def _apply_override(
         changes["description"] = override.description
     if override.location is not None:
         changes["location"] = override.location
+
+    if override.own_attendees and own_attendees is not None:
+        ids, names = own_attendees
+        explicit_attendees = names
+        changes["attendee_ids"] = ids
+        changes["attendees"] = names or ((occurrence.member,) if occurrence.member else ())
+        changes["attendees_own"] = True
 
     # A moved occurrence takes its new calendar's owner fields, or keeps the
     # series' if that calendar is gone: a dangling id degrades to "on the
@@ -206,6 +220,8 @@ def expand_event(
     member: str | None = None,
     member_color: str | None = None,
     attendees: tuple[str, ...] = (),
+    attendee_ids: tuple[int, ...] = (),
+    own_attendees: Mapping[str, OwnAttendees] | None = None,
     owner_for: Callable[[int], CalendarOwner | None] | None = None,
 ) -> list[Occurrence]:
     """Every occurrence of one event inside the window, overrides applied.
@@ -215,6 +231,11 @@ def expand_event(
     moved it to another calendar; without it such an override keeps the
     series' fields, which is the right answer for callers that only ever look
     at one calendar anyway.
+
+    ``attendees`` / ``attendee_ids`` are the series' list. ``own_attendees``
+    holds the lists of occurrences that keep their own, by original date; an
+    occurrence whose override says so and that is missing from it has nobody
+    of its own.
     """
     tz = ZoneInfo(event.tzid) if event.tzid else local_tz
 
@@ -280,6 +301,7 @@ def expand_event(
             calendar_label=calendar_label,
             member=member,
             attendees=attendees or ((member,) if member else ()),
+            attendee_ids=attendee_ids,
             member_color=member_color,
             event_id=event.id,
             occurrence_date=occurrence_date,
@@ -300,6 +322,9 @@ def expand_event(
                 local_tz,
                 owner_for=owner_for,
                 explicit_attendees=attendees,
+                own_attendees=(
+                    None if own_attendees is None else own_attendees.get(occurrence_date, ((), ()))
+                ),
             )
             if adjusted is None:
                 continue
@@ -319,13 +344,22 @@ def collect_native(
     window_end: datetime,
     local_tz: ZoneInfo,
     calendar_ids: list[int] | None = None,
+    event_ids: list[int] | None = None,
 ) -> list[Occurrence]:
-    """Expand every native event the given calendars hold."""
+    """Expand every native event the given calendars hold.
+
+    ``event_ids`` narrows it to those events, for a caller that has already
+    chosen them (Calendar Search's one-time events outside its window).
+    """
     query = db.query(Event)
     if calendar_ids is not None:
         if not calendar_ids:
             return []
         query = query.filter(Event.calendar_id.in_(calendar_ids))
+    if event_ids is not None:
+        if not event_ids:
+            return []
+        query = query.filter(Event.id.in_(event_ids))
     events = query.all()
     if not events:
         return []
@@ -336,12 +370,18 @@ def collect_native(
         overrides_by_event.setdefault(override.event_id, []).append(override)
 
     members = {member.id: member for member in db.query(FamilyMember).all()}
-    attendee_rows = db.query(EventAttendee).filter(EventAttendee.event_id.in_(event_ids)).all()
-    attendees_by_event: dict[int, list[str]] = {}
-    for row in attendee_rows:
-        member = members.get(row.family_member_id)
-        if member:
-            attendees_by_event.setdefault(row.event_id, []).append(member.name)
+    series_lists, own_lists, owning = event_attendees.for_occurrences(db, event_ids)
+
+    def named(ids: list[int]) -> OwnAttendees:
+        """A list as ids and names, leaving out a member who no longer exists."""
+        present = tuple(member_id for member_id in ids if member_id in members)
+        return present, tuple(members[member_id].name for member_id in present)
+
+    own_by_event: dict[int, dict[str, OwnAttendees]] = {}
+    for event_id, occurrence_date in owning:
+        own_by_event.setdefault(event_id, {})[occurrence_date] = named(
+            own_lists.get((event_id, occurrence_date), [])
+        )
 
     calendars = {
         calendar.id: calendar
@@ -368,6 +408,7 @@ def collect_native(
     occurrences: list[Occurrence] = []
     for event in events:
         series_owner = owner_of(event.calendar_id) or CalendarOwner(calendar_label="Rally")
+        series_ids, series_names = named(series_lists.get(event.id, []))
         occurrences.extend(
             expand_event(
                 event,
@@ -378,7 +419,9 @@ def collect_native(
                 calendar_label=series_owner.calendar_label,
                 member=series_owner.member,
                 member_color=series_owner.member_color,
-                attendees=tuple(attendees_by_event.get(event.id, [])),
+                attendees=series_names,
+                attendee_ids=series_ids,
+                own_attendees=own_by_event.get(event.id, {}),
                 owner_for=owner_of,
             )
         )

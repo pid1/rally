@@ -1248,6 +1248,11 @@
       "title": "Occurrence Date",
       "type": "string"
      },
+     "own_attendees": {
+      "default": false,
+      "title": "Own Attendees",
+      "type": "boolean"
+     },
      "own_reminders": {
       "default": false,
       "title": "Own Reminders",
@@ -1345,6 +1350,34 @@
      }
     },
     "title": "EventPackingListSpec",
+    "type": "object"
+   },
+   "EventResetRequest": {
+    "description": "The parts of one occurrence to put back the way its series has them.",
+    "properties": {
+     "fields": {
+      "items": {
+       "enum": [
+        "title",
+        "when",
+        "where",
+        "who",
+        "packing_lists",
+        "calendar",
+        "notes",
+        "reminders"
+       ],
+       "type": "string"
+      },
+      "minItems": 1,
+      "title": "Fields",
+      "type": "array"
+     }
+    },
+    "required": [
+     "fields"
+    ],
+    "title": "EventResetRequest",
     "type": "object"
    },
    "EventResponse": {
@@ -1524,6 +1557,41 @@
      "updated_at"
     ],
     "title": "EventResponse",
+    "type": "object"
+   },
+   "EventSearchPage": {
+    "description": "One page of Calendar Search results (#358), oldest first.\n\n``failures`` names the external calendars whose last sync failed, as\n``OccurrencePage`` does, so the page can say why a result may be missing.",
+    "properties": {
+     "failures": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Failures",
+      "type": "array"
+     },
+     "has_more": {
+      "title": "Has More",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/OccurrenceResponse"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "has_more",
+     "total"
+    ],
+    "title": "EventSearchPage",
     "type": "object"
    },
    "EventUpdate": {
@@ -2890,6 +2958,14 @@
       "title": "All Day",
       "type": "boolean"
      },
+     "attendee_ids": {
+      "default": [],
+      "items": {
+       "type": "integer"
+      },
+      "title": "Attendee Ids",
+      "type": "array"
+     },
      "attendees": {
       "default": [],
       "items": {
@@ -2897,6 +2973,11 @@
       },
       "title": "Attendees",
       "type": "array"
+     },
+     "attendees_own": {
+      "default": false,
+      "title": "Attendees Own",
+      "type": "boolean"
      },
      "booked_by_connection": {
       "default": false,
@@ -2918,6 +2999,14 @@
       "default": "",
       "title": "Calendar Label",
       "type": "string"
+     },
+     "changed": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Changed",
+      "type": "array"
      },
      "contact_name": {
       "default": "",
@@ -3006,6 +3095,12 @@
        }
       ],
       "title": "Member Color"
+     },
+     "moved_from_display": {
+      "description": "The day a moved occurrence of a repeating event belongs on,\n``Thursday, Dec 10, 2026``, or empty when it starts there (#362).\n\nThe detail view's ``Repeats`` row names the series' cadence, which a\nmoved occurrence no longer keeps, so the row says where it moved from.\nA time moved within its own day is not a move.",
+      "readOnly": true,
+      "title": "Moved From Display",
+      "type": "string"
      },
      "occurrence_date": {
       "anyOf": [
@@ -3132,6 +3227,7 @@
      "dates",
      "description_html",
      "when_display",
+     "moved_from_display",
      "start_date_display",
      "reminders_display"
     ],
@@ -7101,7 +7197,7 @@
     }
    },
    "put": {
-    "description": "Calendar: Update Event.\n\nEdit an event at one of three scopes.\n\n``all`` updates the series and **keeps existing overrides** \u2014 a soccer\npractice the family already moved to Thursday must not snap back to Tuesday\nbecause somebody corrected the title.\n\n``following`` splits the series: the original is truncated with ``UNTIL``\nand a new event carries the edited values forward, taking the overrides at\nor after the split with it. Splitting on a *date* rather than an occurrence\nindex matters \u2014 an index shifts the moment an earlier occurrence is\ncancelled.\n\nEvery scope announces itself to the attendees afterwards. Which occurrence\nthe notice names differs by scope, and that is the point: a change to one\nTuesday says that Tuesday, while a change to the series says the next one\npeople will actually turn up to.\n\nPacking lists follow the same scopes (``packing_lists.set_series_lists`` /\n``set_occurrence_lists``), and the event's packing list days are synced\nbefore anything is committed. A move that would adopt a list already there\nis a ``409`` unless ``adopt``; a move of an occurrence with packing lists\ninto the past is a ``422``. Taking a list off a day nobody else uses is a\n``409`` with ``releases`` until ``release`` says whether the day stays.\nEither way nothing is written.",
+    "description": "Calendar: Update Event.\n\nEdit an event at one of three scopes.\n\n``all`` updates the series and **keeps existing overrides** \u2014 a soccer\npractice the family already moved to Thursday must not snap back to Tuesday\nbecause somebody corrected the title.\n\n``following`` splits the series: the original is truncated with ``UNTIL``\nand a new event carries the edited values forward, taking the overrides at\nor after the split with it. Splitting on a *date* rather than an occurrence\nindex matters \u2014 an index shifts the moment an earlier occurrence is\ncancelled.\n\nEvery scope announces itself to the attendees afterwards. Which occurrence\nthe notice names differs by scope, and that is the point: a change to one\nTuesday says that Tuesday, while a change to the series says the next one\npeople will actually turn up to.\n\nPacking lists follow the same scopes (``packing_lists.set_series_lists`` /\n``set_occurrence_lists``), and the event's packing list days are synced\nbefore anything is committed. A move that would adopt a list already there\nis a ``409`` unless ``adopt``; a move of an occurrence with packing lists\ninto the past is a ``422``. Taking a list off a day nobody else uses is a\n``409`` with ``releases`` until ``release`` says whether the day stays.\nEither way nothing is written.\n\nA ``following`` or ``all`` edit from an occurrence with changes of its own\n(``occurrence_date`` naming one) is a ``422`` (#362).",
     "operationId": "update_event",
     "parameters": [
      {
@@ -7423,7 +7519,7 @@
   },
   "/api/events/{event_id}/occurrences": {
    "get": {
-    "description": "Calendar: List Event Occurrences.\n\nOccurrences of one series, so the UI can show what a change affects.",
+    "description": "Calendar: List Event Occurrences.\n\nOccurrences of one series, so the UI can show what a change affects.\n\nExpanded as the calendar and Calendar Search expand it (``collect_native``),\nso each carries its calendar, owner and attendees: Calendar Search reads\nthem to tell whether a filter hides an event it just saved (#368).",
     "operationId": "list_event_occurrences",
     "parameters": [
      {
@@ -7510,6 +7606,109 @@
     }
    }
   },
+  "/api/events/{event_id}/occurrences/{occurrence_date}/reset": {
+   "post": {
+    "description": "Calendar: Reset Occurrence.\n\nPut parts of one occurrence of a repeating event back the way its\nseries has them (#362).\n\n``fields`` names the parts, by the detail view's rows: ``title``,\n``when``, ``where``, ``who``, ``packing_lists``, ``calendar``, ``notes``\nand ``reminders``. Each is cleared on the occurrence: its override columns\ngo back to NULL (\"inherit\"), its own attendee or reminder list goes with\nits flag, and its own packing list additions and removals are deleted. An\noverride left holding nothing is deleted. A part the occurrence does not\nchange is left alone, so a reset is idempotent.\n\nPutting ``when`` back is a move and putting ``packing_lists`` back can add\nor take off lists, so both go through the packing list sync exactly as a\n``This occurrence`` edit does: ``adopt`` and ``release`` answer the same\n``409`` questions, and a move of an occurrence with packing lists into the\npast is a ``422``. A reset that changed anything announces itself to the\noccurrence's attendees, and to anyone it took off.",
+    "operationId": "event_reset_occurrence",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "event_id",
+      "required": true,
+      "schema": {
+       "title": "Event Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "occurrence_date",
+      "required": true,
+      "schema": {
+       "title": "Occurrence Date",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Go ahead when a move adopts a packing list day",
+      "in": "query",
+      "name": "adopt",
+      "required": false,
+      "schema": {
+       "default": false,
+       "description": "Go ahead when a move adopts a packing list day",
+       "title": "Adopt",
+       "type": "boolean"
+      }
+     },
+     {
+      "description": "Whether a list this takes off a day stays there (keep) or goes (remove)",
+      "in": "query",
+      "name": "release",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^(keep|remove)$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Whether a list this takes off a day stays there (keep) or goes (remove)",
+       "title": "Release"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EventResetRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EventResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Reset Occurrence",
+    "tags": [
+     "events"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+     },
+     "scope": "calendar:write",
+     "untrusted": true
+    }
+   }
+  },
   "/api/family": {
    "get": {
     "description": "Family members: List Family Members.\n\nList all family members.",
@@ -7584,6 +7783,91 @@
      }
     },
     "summary": "Get Family Member",
+    "tags": [
+     "family"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "scope": "family:read",
+     "untrusted": false
+    }
+   }
+  },
+  "/api/family/{member_id}/delete-question": {
+   "get": {
+    "description": "Family members: Delete Question.\n\nWhat deleting this member would settle, given the answers so far (#361):\nthe calendars they own (each with its events from today on), how many\nevents only they are on, and the packing list question (``count`` ``0``\nwhen there is nothing to ask). Takes the answers ``DELETE`` does, and an\nunanswered calendar counts as staying. Writes nothing.",
+    "operationId": "family_delete_question",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "member_id",
+      "required": true,
+      "schema": {
+       "title": "Member Id",
+       "type": "integer"
+      }
+     },
+     {
+      "description": "One answer per calendar the member owns: <calendar id>:delete, <calendar id>:move:<calendar id> or <calendar id>:give:<member id>",
+      "in": "query",
+      "name": "calendar",
+      "required": false,
+      "schema": {
+       "default": [],
+       "description": "One answer per calendar the member owns: <calendar id>:delete, <calendar id>:move:<calendar id> or <calendar id>:give:<member id>",
+       "items": {
+        "type": "string"
+       },
+       "title": "Calendar",
+       "type": "array"
+      }
+     },
+     {
+      "description": "Delete the events only they are on",
+      "in": "query",
+      "name": "solo",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^delete$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Delete the events only they are on",
+       "title": "Solo"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Question",
     "tags": [
      "family"
     ],
@@ -13339,6 +13623,7 @@
   "get_daily_summary": "dashboard:read",
   "list_events": "calendar:read",
   "list_todos": "todos:read",
+  "search_events": "calendar:read",
   "update_todo": "todos:write"
  }
 }

@@ -762,7 +762,7 @@ class EventBase(BaseModel):
     tzid: str | None = None  # Defaults to the family's configured zone
     rrule: str | None = None  # RFC 5545 RRULE body; None means a single event
     reminders: list[ReminderSpec] = []  # Up to 5; see ReminderSpec
-    attendee_ids: list[int] = []
+    attendee_ids: list[int] = []  # Nobody named puts the calendar's owner on it (#360)
     calendar_id: int | None = None  # Defaults to the family's first native calendar
     # The packing lists every occurrence brings, on its first day (#281).
     # ``packing_list_template_ids`` is the #270 shorthand: each template a
@@ -789,6 +789,8 @@ class EventUpdate(BaseModel):
     # The list at the scope saved: the series' for `all` and `following`, the
     # occurrence's own for `this`. None leaves it alone, as attendees do.
     reminders: list[ReminderSpec] | None = None
+    # The list at the scope saved, as reminders (#360). An empty list is a
+    # ``422``: every event needs at least one attendee.
     attendee_ids: list[int] | None = None
     calendar_id: int | None = None
     # The lists at the scope saved: the series' for `all` and `following`, the
@@ -809,6 +811,7 @@ class EventOverrideResponse(BaseModel):
     end_date: str | None = None
     calendar_id: int | None = None  # None inherits the series' calendar
     own_reminders: bool = False  # Keeps a reminder list of its own (#336)
+    own_attendees: bool = False  # Keeps an attendee list of its own (#360)
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -873,6 +876,11 @@ class OccurrenceResponse(BaseModel):
     member: str | None = None
     member_color: str | None = None
     attendees: list[str] = []
+    # The same people by member id, which the edit form checks, and whether
+    # they are this occurrence's own list rather than the series' (#360).
+    # Empty for an external occurrence.
+    attendee_ids: list[int] = []
+    attendees_own: bool = False
     event_id: int | None = None
     occurrence_date: str | None = None
     recurring: bool = False
@@ -887,6 +895,11 @@ class OccurrenceResponse(BaseModel):
     reminders_own: bool = False
     # This occurrence's packing lists, A-Z. Always empty for an external one.
     packing_lists: list[OccurrencePackingList] = []
+    # What this occurrence holds differently from its series (#362), by the
+    # detail view's rows in its order (``RESET_PARTS``): the rows it marks
+    # ``(changed)`` and what ``Reset`` can put back. Empty for an occurrence
+    # that reads as its series, and for an external one.
+    changed: list[str] = []
     # Booked through the busy-only tools: title, description and
     # contact are the caller's words. Pending until the family confirms it.
     booked_by_connection: bool = False
@@ -943,6 +956,22 @@ class OccurrenceResponse(BaseModel):
 
     @computed_field  # type: ignore[prop-decorator]
     @property
+    def moved_from_display(self) -> str:
+        """The day a moved occurrence of a repeating event belongs on,
+        ``Thursday, Dec 10, 2026``, or empty when it starts there (#362).
+
+        The detail view's ``Repeats`` row names the series' cadence, which a
+        moved occurrence no longer keeps, so the row says where it moved from.
+        A time moved within its own day is not a move.
+        """
+        if not self.recurring or not self.occurrence_date:
+            return ""
+        if self.start_date == self.occurrence_date:
+            return ""
+        return display.display_date(self.occurrence_date)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
     def start_date_display(self) -> str:
         """The first local date, ``Saturday, Oct 31, 2026``.
 
@@ -966,6 +995,16 @@ class OccurrencePage(BaseModel):
     failures: list[str] = []
 
 
+class EventSearchPage(ArchivePage[OccurrenceResponse]):
+    """One page of Calendar Search results (#358), oldest first.
+
+    ``failures`` names the external calendars whose last sync failed, as
+    ``OccurrencePage`` does, so the page can say why a result may be missing.
+    """
+
+    failures: list[str] = []
+
+
 class RecurrenceDescribeRequest(BaseModel):
     """An unsaved rule the form wants read back to it."""
 
@@ -976,6 +1015,30 @@ class RecurrenceDescribeResponse(BaseModel):
     """The rule in words. Empty when there is no rule to describe."""
 
     description: str
+
+
+# The parts of one occurrence that can differ from its series (#362), by the
+# detail view's row names and in its order: Title, When, Where, Who, Packing
+# lists, Calendar, Notes and Reminders.
+RESET_PARTS = (
+    "title",
+    "when",
+    "where",
+    "who",
+    "packing_lists",
+    "calendar",
+    "notes",
+    "reminders",
+)
+ResetPart = Literal[
+    "title", "when", "where", "who", "packing_lists", "calendar", "notes", "reminders"
+]
+
+
+class EventResetRequest(BaseModel):
+    """The parts of one occurrence to put back the way its series has them."""
+
+    fields: list[ResetPart] = Field(min_length=1)
 
 
 class EventNotifyRequest(BaseModel):
