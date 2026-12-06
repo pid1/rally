@@ -1604,6 +1604,20 @@ html.modal-open {
     white-space: nowrap;
 }
 
+/* `--centered`: the name between two hairlines, like a course on a printed
+   menu — the Meal Planner's meal types inside a day box (#374). The rules sit
+   on the name's middle rather than its baseline and are drawn subtle, so they
+   frame it without reading as the underline a group's single rule is. Often
+   an h4, so the font is the name's to set, never a heading's. */
+.list-group-header--centered {
+    align-items: center;
+    font: inherit;
+}
+
+.list-group-header--centered > .list-group-rule {
+    border-bottom-color: var(--rule-subtle);
+}
+
 /* Rows that head a group without being part of its order: a person's bags
    above their items on a packing list. Written by `listGroupHtml({ leadHtml })`
    outside the .list-container so the drag never sees them. Spaced as the
@@ -1809,6 +1823,27 @@ html.modal-open {
     left: var(--space-4);
     right: var(--space-4);
     border-top: 1px solid var(--rule-subtle);
+}
+
+/* A course heading inside a day box (`.list-group-header--centered`), lined up
+   with the entries' own padding. It sits closer to the meals it heads than to
+   the course above, so each course reads as one block: the entry under a
+   heading gives up part of its top padding, and a heading after an entry
+   takes extra space above it. */
+.day-box > .list-group-header--centered {
+    margin: var(--space-3) var(--space-4) 0;
+}
+
+.day-box > .list-group-header--centered:first-child {
+    margin-top: var(--space-2);
+}
+
+.day-box > .day-box-entry + .list-group-header--centered {
+    margin-top: var(--space-4);
+}
+
+.day-box > .list-group-header--centered + .day-box-entry {
+    padding-top: var(--space-2);
 }
 
 /* The day, stated once, as the box's footer. Padding rather than margin so

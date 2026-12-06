@@ -98,16 +98,22 @@
                 .filter(p => p.date >= today)
                 .sort((a, b) => {
                     if (a.date !== b.date) return a.date.localeCompare(b.date);
-                    return (MEAL_TYPE_ORDER[a.meal_type] ?? 99) - (MEAL_TYPE_ORDER[b.meal_type] ?? 99);
+                    return (MEAL_TYPE_ORDER[mealTypeOf(a)] ?? 99) - (MEAL_TYPE_ORDER[mealTypeOf(b)] ?? 99);
                 });
 
             renderPlans();
         }
 
+        // A meal saved without a type is a dinner, everywhere the page reads one:
+        // the sort, the filter and the course it is headed under all agree.
+        function mealTypeOf(plan) {
+            return plan.meal_type || 'Dinner';
+        }
+
         // Apply the active meal-type filter (empty selection = show all).
         function getVisiblePlans() {
             if (selectedMealTypes.size === 0) return plans;
-            return plans.filter(p => selectedMealTypes.has(p.meal_type || 'Dinner'));
+            return plans.filter(p => selectedMealTypes.has(mealTypeOf(p)));
         }
 
         // Render
@@ -137,14 +143,44 @@
 
             container.innerHTML = days.map(day => `
                 <section class="day-box">
-                    ${day.meals.map(renderMeal).join('')}
+                    ${renderCourses(day.meals)}
                     <div class="date-label">${escapeHtml(mealDateLabel(day.date))}</div>
                 </section>
             `).join('');
         }
 
-        // One meal inside a day box. The date is the box's to state, so it is
-        // deliberately absent here; everything else is the row as it was.
+        // A day's meals as courses, the way a prix fixe menu reads (#374): each
+        // meal type is stated once, as a centered heading over its meals, and
+        // every course is headed, even one with a single meal. Meals arrive
+        // sorted by meal type, so one pass groups them, as days are grouped
+        // above. A course filtered down to nothing is never started.
+        function renderCourses(meals) {
+            let course = null;
+            return meals.map(plan => {
+                const type = mealTypeOf(plan);
+                const heading = type === course ? '' : courseHeadingHtml(type);
+                course = type;
+                return heading + renderMeal(plan);
+            }).join('');
+        }
+
+        // The group heading from Packing Lists and Shopping, centered between
+        // two hairlines. A real heading, under the page's h2, so a screen
+        // reader can move from course to course; the hairlines are hidden from
+        // it, so it hears only the course.
+        function courseHeadingHtml(type) {
+            return `
+                <h4 class="list-group-header list-group-header--centered">
+                    <span class="list-group-rule" aria-hidden="true"></span>
+                    <span class="list-group-name">${escapeHtml(type)}</span>
+                    <span class="list-group-rule" aria-hidden="true"></span>
+                </h4>
+            `;
+        }
+
+        // One meal inside a day box. The date is the box's to state and the
+        // meal type its course heading's, so the row is the meal's name and
+        // what goes with it.
         function renderMeal(plan) {
             const notesHtml = plan.notes
                 ? `<div class="editable-item-description">${escapeHtml(plan.notes)}</div>` : '';
@@ -161,12 +197,10 @@
             const metaHtml = parts.length > 0
                 ? `<div class="editable-item-description">${parts.join(' · ')}</div>` : '';
 
-            const mealType = plan.meal_type || 'Dinner';
-
             return `
                 <div class="day-box-entry" data-id="${plan.id}">
                     <div class="editable-item-content">
-                        <div class="editable-item-title"><strong>${escapeHtml(mealType)}:</strong> ${escapeHtml(plan.plan)}</div>
+                        <div class="editable-item-title">${escapeHtml(plan.plan)}</div>
                         ${notesHtml}
                         ${metaHtml}
                     </div>
