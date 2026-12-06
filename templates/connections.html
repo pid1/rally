@@ -167,9 +167,9 @@
         function renderConnection(c) {
             const badges = [
                 // Status is a word and a mark, never a color alone.
-                `<span class="audit-badge${c.status === 'enabled' ? '' : ' audit-badge--strong'}">${STATUS_WORDS[c.status]}</span>`,
-                c.legacy ? '<span class="audit-badge">Legacy /mcp</span>' : '',
-                c.expired ? '<span class="audit-badge audit-badge--strong">Token expired</span>' : '',
+                `<span class="tag${c.status === 'enabled' ? '' : ' tag--strong'}">${STATUS_WORDS[c.status]}</span>`,
+                c.legacy ? '<span class="tag">Legacy /mcp</span>' : '',
+                c.expired ? '<span class="tag tag--strong">Token expired</span>' : '',
             ].join(' ');
             const auth = c.auth_method === 'token'
                 ? `Token ${escapeHtml(c.token_hint || '')}&hellip; created by ${escapeHtml(c.authorized_by || '?')}${c.expires_at ? `, expires ${seenAt(c.expires_at)}` : ', no expiry'}`

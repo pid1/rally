@@ -50,6 +50,8 @@ PAGES = {
     "preparedness": "/preparedness",
     "go-list": "/go-list",
     "settings": "/settings",
+    "connections": "/connections",
+    "audit": "/audit",
     "styleguide": "/styleguide",
 }
 
@@ -74,6 +76,7 @@ TOOLBAR_PAGES = [
     "meal-planner",
     "meal-planner-previous",
     "preparedness",
+    "audit",
 ]
 
 

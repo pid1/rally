@@ -1289,6 +1289,18 @@ When touching the UI:
   stacked, `.manage-row-actions` under them; `.manage-row-text` is a folded
   row's name and muted line), used by Manage Bags and Change bags. Two selects that answer one question (what happens to a calendar, then where it goes, #361) sit in a `.manage-row--pair`: side by side, stacked below 768px. A component
   a second page wants is renamed before it is reused.
+- **A row that cannot be acted on is `.list-row`** (#372): the `.editable-item`
+  box with no hover, taking the `.editable-item-*` parts for its content. An
+  audit event is one. `.editable-item` is for rows you can act on.
+- **A word worth a second look is `.tag`** (#372; once `.history-current-badge`
+  and `.audit-badge`): a bordered box, `Current`, a connection's status, an
+  audit event's `failure`. `.tag--strong` is it inverted (a denial).
+- **A toolbar's text or date field is `input.toolbar-control`** (#372), drawn
+  the same box as the `.select` beside it. A toolbar that filters on a button
+  rather than on each change (only the Audit Log) puts it in `.toolbar-submit`,
+  its own row above `.toolbar-reset`, which keeps `Clear Filters` alone.
+  Checkboxes answering one toolbar question are `label.checkbox-label`s in a
+  `.checkbox-group toolbar-control` under their own `.toolbar-label`.
 - **Part of a row kept folded away is `.disclosure`** — a native `<details>`
   whose summary swaps `.disclosure-more` / `.disclosure-less`. A packing list's
   day entry and its template row each hold their items in one.
