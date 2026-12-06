@@ -1062,6 +1062,7 @@ rally/
   - Optional attendees: select which family members are eating (defaults to everyone)
   - Optional cook assignment: who's preparing the meal
   - Next 7 days display with smart date formatting
+  - Each day box reads like a prix fixe menu (#374): a meal type is stated once, as a centered course heading (`courseHeadingHtml()`, `.list-group-header--centered`) over its meals, which show only their names. Every course is headed, even one with a single meal, and a meal with no type is a Dinner (`mealTypeOf()`) for the sort, the filter and the heading alike. Previous Meals keeps its `Lunch:` prefix: its cards are one meal each and sorted by rating, so a day's meals are rarely together
   - LLM generator annotates plans with attendee/cook names for smarter reminders, and with `[Notes: …]` right after the meal name when notes are set (line breaks collapsed to spaces)
   - Luxury UI matching Rally aesthetic
 - ✅ Preparedness (`/preparedness`, `/go-list`) - Emergency stock with refresh schedules, a daily Pushover digest, and a printable go list
@@ -1269,7 +1270,9 @@ When touching the UI:
   use it; Shopping and Purchased do not. Folded groups stack close: a folded
   header drops its bottom margin, and a folded group right after another sits
   `--space-2` below it; an open group, and the group after one, keep the full
-  heading spacing.
+  heading spacing. `.list-group-header--centered` (#374) is the same header
+  with the name centered between two subtle hairlines and the font reset, for
+  a heading element; the Meal Planner's courses inside a `.day-box` use it.
   `listGroupHtml({ leadHtml })` adds rows that head a group without being part
   of its order (a person's bags) as `.list-group-lead`, between the header and
   the `.list-container`. They must not go in the list itself:
@@ -1308,7 +1311,11 @@ When touching the UI:
   inside it as `.day-box-entry`s, and the date is stated once, as the box's
   `.date-label` footer (once `.meal-day` / `.meal-day-meal`). The Meal
   Planner's meals and the Packing Lists page's packing lists. `.day-box--divided`
-  adds a hairline between entries; only Packing Lists uses it so far.
+  adds a hairline between entries; only Packing Lists uses it so far. The Meal
+  Planner heads each meal type once, as a course (#374): an
+  `h4.list-group-header.list-group-header--centered` (the group heading's name
+  between two `--rule-subtle` hairlines, which are `aria-hidden`) over that
+  type's entries, every course headed, even one with a single meal.
 - **A template is `.template-item`**, the dashed outline a recurring task's
   row has always had (once `.recurring-template`), on Recurring Tasks and
   Packing List Templates.
