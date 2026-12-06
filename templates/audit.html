@@ -14,7 +14,10 @@
             <div class="page-header-row">
                 <h2>Audit Log</h2>
             </div>
-            <div class="page-header-meta" id="audit-scope"></div>
+            <div class="page-header-meta">
+                <button type="button" class="btn btn--quiet" id="export-csv">Export CSV</button>
+                <button type="button" class="btn btn--quiet" id="export-json">Export JSON</button>
+            </div>
         </header>
 
         <form class="toolbar" id="audit-filters">
@@ -66,14 +69,17 @@
                 <input type="text" id="f-request-id" name="request_id" class="toolbar-control" size="12">
             </div>
             <div class="toolbar-group">
-                <label class="toolbar-label"><input type="checkbox" id="f-reads" name="include_reads" checked> Include reads</label>
-                <label class="toolbar-label"><input type="checkbox" id="f-flagged" name="flagged"> Unknown identity only</label>
+                <span class="toolbar-label" id="options-label">Options</span>
+                <div class="checkbox-group toolbar-control" role="group" aria-labelledby="options-label">
+                    <label class="checkbox-label"><input type="checkbox" id="f-reads" name="include_reads" checked> Include reads</label>
+                    <label class="checkbox-label"><input type="checkbox" id="f-flagged" name="flagged"> Unknown identity only</label>
+                </div>
+            </div>
+            <div class="toolbar-submit">
+                <button type="submit" class="btn btn--primary">Apply</button>
             </div>
             <div class="toolbar-reset">
-                <button type="submit" class="btn btn--primary">Apply</button>
                 <button type="button" class="btn btn--quiet" id="filter-clear">Clear Filters</button>
-                <button type="button" class="btn" id="export-csv">Export CSV</button>
-                <button type="button" class="btn" id="export-json">Export JSON</button>
             </div>
         </form>
 
@@ -153,30 +159,33 @@
         }
 
         function renderEvent(e) {
-            const actor = e.actor_name ? `${escapeHtml(e.actor_name)} <span class="assignee-label">(${escapeHtml(e.actor_id)})</span>` : escapeHtml(e.actor_id);
-            const flagged = e.flagged ? ' <span class="audit-badge" title="Rally could not tell who this was">unknown identity</span>' : '';
+            const actor = e.actor_name ? `${escapeHtml(e.actor_name)} (${escapeHtml(e.actor_id)})` : escapeHtml(e.actor_id);
+            const flagged = e.flagged ? ' <span class="tag" title="Rally could not tell who this was">unknown identity</span>' : '';
             const outcome = e.outcome === 'success' ? ''
-                : e.outcome === 'denied' ? ' <span class="audit-badge audit-badge--strong">denied</span>'
-                : ' <span class="audit-badge">failure</span>';
+                : e.outcome === 'denied' ? ' <span class="tag tag--strong">denied</span>'
+                : ' <span class="tag">failure</span>';
             const entity = e.entity_type
-                ? `<a class="link-quiet" href="${linkFor({entity_type: e.entity_type, ...(e.entity_id ? {entity_id: e.entity_id, include_reads: 'false'} : {})})}">${escapeHtml(e.entity_type)}${e.entity_id ? ' #' + escapeHtml(e.entity_id) : ''}</a>`
+                ? `<a class="inline-link" href="${linkFor({entity_type: e.entity_type, ...(e.entity_id ? {entity_id: e.entity_id, include_reads: 'false'} : {})})}">${escapeHtml(e.entity_type)}${e.entity_id ? ' #' + escapeHtml(e.entity_id) : ''}</a>`
                 : '';
             const tool = e.mcp_tool ? ` · tool <code>${escapeHtml(e.mcp_tool)}</code>` : '';
+            const request = `request <a class="inline-link" href="${linkFor({request_id: e.request_id})}">${escapeHtml(e.request_id.slice(0, 8))}…</a>`;
             return `
-                <div class="editable-item">
+                <div class="list-row">
                     <div class="editable-item-content">
                         <div class="editable-item-title"><code>${escapeHtml(e.action)}</code>${outcome}${flagged}</div>
                         <div class="editable-item-description">
-                            ${when(e.occurred_at)} · ${actor} · ${escapeHtml(e.source)}${entity ? ' · ' + entity : ''}${tool}
+                            ${when(e.occurred_at)} · ${actor} · ${escapeHtml(e.source)}${entity ? ' · ' + entity : ''}${tool} · ${request}
                         </div>
                         ${e.error ? `<div class="editable-item-description">${escapeHtml(e.error)}</div>` : ''}
-                        <details>
-                            <summary>Details · request <a class="link-quiet" href="${linkFor({request_id: e.request_id})}">${escapeHtml(e.request_id.slice(0, 8))}…</a></summary>
-                            ${jsonBlock('Before', e.before)}
-                            ${jsonBlock('After', e.after)}
-                            ${jsonBlock('MCP arguments', e.mcp_arguments)}
-                            ${jsonBlock('Client', e.client_info)}
-                            <div class="assignee-label">Event ${escapeHtml(e.id)} · request ${escapeHtml(e.request_id)}</div>
+                        <details class="disclosure">
+                            <summary><span class="disclosure-more">View more</span><span class="disclosure-less">View less</span></summary>
+                            <div class="disclosure-body">
+                                ${jsonBlock('Before', e.before)}
+                                ${jsonBlock('After', e.after)}
+                                ${jsonBlock('MCP arguments', e.mcp_arguments)}
+                                ${jsonBlock('Client', e.client_info)}
+                                <div class="editable-item-description">Event ${escapeHtml(e.id)} · request ${escapeHtml(e.request_id)}</div>
+                            </div>
                         </details>
                     </div>
                 </div>`;

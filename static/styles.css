@@ -642,7 +642,13 @@ footer {
 
 /* The reset slot. Rendered last by the toolbar itself rather than placed
    inside whichever filter group a template happened to pick, which is why the
-   control used to land in five different positions across five pages. */
+   control used to land in five different positions across five pages.
+
+   A toolbar that filters on a button rather than on each change (the Audit
+   Log, whose every change is a server query) puts that button in
+   `.toolbar-submit`, its own row above the reset slot, so `.toolbar-reset`
+   still holds Clear Filters alone. */
+.toolbar-submit,
 .toolbar-reset {
     display: flex;
     flex-wrap: wrap;
@@ -677,6 +683,7 @@ footer {
     }
 
     .search-results-count,
+    .toolbar-submit,
     .toolbar-reset {
         grid-column: 1 / -1;
     }
@@ -688,6 +695,31 @@ footer {
 
 .toolbar-control {
     justify-self: start;
+}
+
+/* A text or date field in a toolbar is the same box as the `.select` beside
+   it. Field styles otherwise exist only inside `.form-group`, so a toolbar
+   field fell back to the browser's font, size and border. */
+input.toolbar-control {
+    min-height: var(--target-min);
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--rule);
+    border-radius: 0;
+    background: var(--surface);
+    font-family: var(--font-body);
+    font-size: var(--text-base);
+    color: var(--ink);
+}
+
+input.toolbar-control:focus {
+    border-color: var(--ink-muted);
+}
+
+/* Checkboxes answering one toolbar question sit in the control column. The
+   group's top margin separates it from a form label; a toolbar row is
+   centered on its label instead. */
+.toolbar .checkbox-group {
+    margin-top: 0;
 }
 
 .filter-chips {
@@ -1269,8 +1301,12 @@ html.modal-open {
     background: var(--surface-sunken);
 }
 
-/* ---- List rows ---- */
-.editable-item {
+/* ---- List rows ----
+   `.list-row` is the same box for a row that cannot be acted on (an audit
+   event): no hover, since nothing happens under the pointer. It takes the
+   `.editable-item-*` parts for its content. */
+.editable-item,
+.list-row {
     display: flex;
     gap: var(--space-4);
     padding: var(--space-4);
@@ -1292,14 +1328,16 @@ html.modal-open {
 
    Keyed off the content block having a second child rather than off a note
    specifically, so it reads correctly for every kind of second line. */
-.editable-item:not(:has(.editable-item-content > * + *)) {
+.editable-item:not(:has(.editable-item-content > * + *)),
+.list-row:not(:has(.editable-item-content > * + *)) {
     align-items: center;
 }
 
 /* The title's bottom margin exists to separate it from that second line. With
    no second line it is trailing space inside the centered block, which pushes
    the text back off-center by half of it. */
-.editable-item:not(:has(.editable-item-content > * + *)) .editable-item-title {
+.editable-item:not(:has(.editable-item-content > * + *)) .editable-item-title,
+.list-row:not(:has(.editable-item-content > * + *)) .editable-item-title {
     margin-bottom: 0;
 }
 
@@ -1675,6 +1713,25 @@ html.modal-open {
 /* A word beside an item's name saying how it differs from the list it came
    from — "(added)", "(changed)" on a day's packing list. Small, muted capitals,
    so it reads as a note about the item rather than part of its name. */
+/* A word on a row worth a second look, in a bordered box: Version History's
+   `Current`, a connection's status, an audit event's `failure`. `--strong` is
+   the same tag inverted (a denial, a disabled connection), the strongest mark
+   the monochrome palette has. Formerly `.history-current-badge` and
+   `.audit-badge`, which were the same rule under two names. */
+.tag {
+    border: 1px solid var(--ink);
+    padding: 0 var(--space-2);
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: var(--tracking-wider);
+    color: var(--ink);
+}
+
+.tag--strong {
+    background: var(--ink);
+    color: var(--inverse);
+}
+
 .item-mark {
     font-size: var(--text-xs);
     font-weight: 400;
@@ -3183,15 +3240,6 @@ body.is-dragging {
     color: var(--ink);
 }
 
-.history-current-badge {
-    border: 1px solid var(--ink);
-    padding: 0 var(--space-2);
-    font-size: var(--text-xs);
-    text-transform: uppercase;
-    letter-spacing: var(--tracking-wider);
-    color: var(--ink);
-}
-
 .history-value-toggle {
     border: none;
     background: transparent;
@@ -3641,23 +3689,7 @@ code {
     }
 }
 
-/* Audit Log (templates/audit.html). An outcome or identity worth a second look
-   is a bordered tag like the history "current" marker; a denial is the same
-   tag inverted, the strongest mark the monochrome palette has. */
-.audit-badge {
-    border: 1px solid var(--ink);
-    padding: 0 var(--space-2);
-    font-size: var(--text-xs);
-    text-transform: uppercase;
-    letter-spacing: var(--tracking-wider);
-    color: var(--ink);
-}
-
-.audit-badge--strong {
-    background: var(--ink);
-    color: var(--inverse);
-}
-
+/* Audit Log (templates/audit.html): an event's JSON, inside its View more. */
 .audit-json {
     margin: var(--space-1) 0 var(--space-2);
     padding: var(--space-2);

@@ -1826,7 +1826,7 @@
                 const selected = entry.id === selectedHistoryId;
                 const expanded = expandedHistoryIds.has(entry.id);
                 const currentBadge = entry.id === currentHistoryId
-                    ? '<span class="history-current-badge">Current</span>'
+                    ? '<span class="tag">Current</span>'
                     : '';
                 return `
                     <div class="history-item ${selected ? 'selected' : ''}" onclick="selectHistoryEntry(${entry.id})">
