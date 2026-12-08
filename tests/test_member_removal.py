@@ -1,23 +1,30 @@
 """Deleting a family member settles what they leave on the calendar (#361),
-and deleting a Rally calendar goes through the event delete itself."""
+takes them off connections, sign-ins and access alerts (#380), and deleting a
+Rally calendar goes through the event delete itself."""
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 
 import pytest
 
+from rally import notifications
 from rally.models import (
+    AuditEvent,
     Calendar,
     CalendarCache,
+    Connection,
     Event,
     EventAttendee,
     EventOverride,
     EventPackingList,
     EventReminder,
     FamilyMember,
+    McpConnection,
     PackingListDay,
     PackingListDayEvent,
+    Setting,
 )
 
 # Thursday, 8 October 2026, mid-morning in Chicago.
@@ -482,3 +489,246 @@ def test_a_calendar_with_no_lists_asks_nothing(client, dad):
     url = f"/api/calendars/{dad['calendar_id']}"
     assert client.get(f"{url}/delete-question").json()["count"] == 0
     assert client.delete(url).status_code == 204
+
+
+# --- Connections, sign-ins and access alerts (#380) ------------------------------
+
+
+def _connection(db_session, conn_id, name, auth_method, status, authorized_by, **extra):
+    conn = Connection(
+        id=conn_id,
+        name=name,
+        auth_method=auth_method,
+        preset="full",
+        ip_allowlist=["160.79.104.0/21"],
+        status=status,
+        authorized_by=authorized_by,
+        **extra,
+    )
+    db_session.add(conn)
+    db_session.commit()
+    return conn
+
+
+@pytest.fixture
+def jakes_connections(db_session, mom, jake):
+    """Jake set up four connections and signed in to one; Mom has her own,
+    and there is the legacy connection, which belongs to nobody."""
+    _connection(db_session, "legacy", "Claude (legacy)", "oauth", "enabled", None, legacy=True)
+    _connection(db_session, "c-helper", "Jake's study helper", "oauth", "enabled", jake["id"])
+    _connection(db_session, "c-timer", "Homework timer", "token", "enabled", jake["id"])
+    _connection(db_session, "c-tablet", "Jake's old tablet", "oauth", "disabled", jake["id"])
+    _connection(db_session, "c-chore", "Chore bot", "token", "disabled", jake["id"])
+    _connection(db_session, "c-gone", "Old agent", "token", "revoked", jake["id"])
+    _connection(db_session, "c-mom", "Mom's Claude", "oauth", "enabled", mom["id"])
+    db_session.add_all(
+        [
+            McpConnection(
+                id="g-jake",
+                family_member_id=jake["id"],
+                email="jake@example.com",
+                connection_id="c-helper",
+            ),
+            McpConnection(
+                id="g-mom",
+                family_member_id=mom["id"],
+                email="mom@example.com",
+                connection_id="c-mom",
+            ),
+        ]
+    )
+    db_session.commit()
+
+
+@pytest.fixture
+def pushes(db_session, monkeypatch):
+    sent = []
+    monkeypatch.setattr(
+        notifications,
+        "send_pushover",
+        lambda token, key, message, *, title="Rally", device=None: sent.append(
+            {"title": title, "message": message}
+        ),
+    )
+    db_session.add(Setting(key="pushover_app_token", value="app-token"))
+    db_session.commit()
+    return sent
+
+
+def _alert_on(db_session, *members):
+    for member in members:
+        db_session.get(FamilyMember, member["id"]).pushover_user_key = f"u{member['id']}"
+    row = db_session.get(Setting, "audit_alert_member_ids")
+    value = json.dumps([member["id"] for member in members])
+    if row:
+        row.value = value
+    else:
+        db_session.add(Setting(key="audit_alert_member_ids", value=value))
+    db_session.commit()
+
+
+def _alert_ids(db_session):
+    db_session.expire_all()
+    row = db_session.get(Setting, "audit_alert_member_ids")
+    return json.loads(row.value) if row else None
+
+
+def _connection_state(db_session):
+    db_session.expire_all()
+    return {
+        conn.id: (conn.status, conn.authorized_by)
+        for conn in db_session.query(Connection).order_by(Connection.id).all()
+    }
+
+
+def _sign_ins(db_session):
+    db_session.expire_all()
+    return {
+        grant.id: (grant.family_member_id, grant.email)
+        for grant in db_session.query(McpConnection).order_by(McpConnection.id).all()
+    }
+
+
+def _updated_events(db_session):
+    db_session.expire_all()
+    return (
+        db_session.query(AuditEvent)
+        .filter(AuditEvent.action == "connection.updated")
+        .order_by(AuditEvent.id)
+        .all()
+    )
+
+
+def test_the_question_lists_the_connections_they_authorized(client, jakes_connections, jake):
+    question = _question(client, jake)
+
+    # Every one but the revoked one, oldest first; the page groups them.
+    assert question["connections"] == [
+        {
+            "id": "c-helper",
+            "name": "Jake's study helper",
+            "auth_method": "oauth",
+            "status": "enabled",
+        },
+        {"id": "c-timer", "name": "Homework timer", "auth_method": "token", "status": "enabled"},
+        {
+            "id": "c-tablet",
+            "name": "Jake's old tablet",
+            "auth_method": "oauth",
+            "status": "disabled",
+        },
+        {"id": "c-chore", "name": "Chore bot", "auth_method": "token", "status": "disabled"},
+    ]
+    assert question["last_alert_recipient"] is False
+
+
+def test_a_member_with_no_connections_is_asked_about_none(client, dad):
+    question = _question(client, dad)
+    assert question["connections"] == []
+    assert question["last_alert_recipient"] is False
+
+
+def test_the_question_says_when_they_are_the_last_alert_recipient(client, db_session, mom, jake):
+    _alert_on(db_session, jake)
+    assert _question(client, jake)["last_alert_recipient"] is True
+    assert _question(client, mom)["last_alert_recipient"] is False
+
+    _alert_on(db_session, jake, mom)
+    assert _question(client, jake)["last_alert_recipient"] is False
+
+    # An id that belongs to nobody alive doesn't count as somebody else.
+    db_session.get(Setting, "audit_alert_member_ids").value = json.dumps([jake["id"], 9999])
+    db_session.commit()
+    assert _question(client, jake)["last_alert_recipient"] is True
+
+
+def test_deleting_disables_and_clears_their_connections(
+    client, db_session, jakes_connections, mom, jake, pushes
+):
+    _alert_on(db_session, mom)
+
+    response = _delete(client, jake, f"{jake['calendar_id']}:delete")
+    assert response.status_code == 204, response.text
+
+    assert _connection_state(db_session) == {
+        "c-chore": ("disabled", None),
+        "c-gone": ("revoked", None),
+        "c-helper": ("disabled", None),
+        "c-mom": ("enabled", mom["id"]),
+        "c-tablet": ("disabled", None),
+        "c-timer": ("disabled", None),
+        "legacy": ("enabled", None),
+    }
+    # The sign-ins stay as history, under the email they were made with.
+    assert _sign_ins(db_session) == {
+        "g-jake": (None, "jake@example.com"),
+        "g-mom": (mom["id"], "mom@example.com"),
+    }
+
+    # One event and one alert for each connection the delete disabled.
+    updated = _updated_events(db_session)
+    assert [(e.entity_id, e.before, e.after) for e in updated] == [
+        ("c-helper", {"status": "enabled"}, {"status": "disabled"}),
+        ("c-timer", {"status": "enabled"}, {"status": "disabled"}),
+    ]
+    assert [(p["title"], p["message"].split("\n")[0]) for p in pushes] == [
+        (
+            "Rally: MCP connection changed",
+            'Connection "Jake\'s study helper": Now disabled. Jake, who set it up, was deleted.',
+        ),
+        (
+            "Rally: MCP connection changed",
+            "Connection 'Homework timer': Now disabled. Jake, who set it up, was deleted.",
+        ),
+    ]
+
+
+def test_deleting_takes_them_off_the_alert_list(client, db_session, mom, jake, pushes):
+    _alert_on(db_session, mom, jake)
+    assert _delete(client, jake, f"{jake['calendar_id']}:delete").status_code == 204
+    assert _alert_ids(db_session) == [mom["id"]]
+
+
+def test_deleting_the_last_alert_recipient_leaves_nobody(client, db_session, jake, pushes):
+    _alert_on(db_session, jake)
+    assert _delete(client, jake, f"{jake['calendar_id']}:delete").status_code == 204
+    assert _alert_ids(db_session) == []
+
+
+def test_a_member_who_authorized_nothing_changes_no_connection(
+    client, db_session, jakes_connections, mom, dad, pushes
+):
+    _alert_on(db_session, mom)
+    before = _connection_state(db_session)
+
+    assert _delete(client, dad, f"{dad['calendar_id']}:delete").status_code == 204
+
+    assert _connection_state(db_session) == before
+    assert _updated_events(db_session) == []
+    assert pushes == []
+
+
+@pytest.mark.parametrize("refusal", ["unanswered", "packing lists"])
+def test_no_connection_changes_when_the_delete_is_refused(
+    client, db_session, jakes_connections, mom, jake, pushes, refusal
+):
+    _alert_on(db_session, mom, jake)
+    if refusal == "unanswered":
+        response = _delete(client, jake)
+        expected = 422
+    else:
+        beach = _template(client, "Beach day")
+        _event(client, jake["calendar_id"], [jake["id"]], packing_list_template_ids=[beach["id"]])
+        response = _delete(client, jake, f"{jake['calendar_id']}:delete")
+        expected = 409
+    before_pushes = list(pushes)
+    assert response.status_code == expected, response.text
+
+    state = _connection_state(db_session)
+    assert state["c-helper"] == ("enabled", jake["id"])
+    assert state["c-timer"] == ("enabled", jake["id"])
+    assert state["c-tablet"] == ("disabled", jake["id"])
+    assert _sign_ins(db_session)["g-jake"] == (jake["id"], "jake@example.com")
+    assert _alert_ids(db_session) == [mom["id"], jake["id"]]
+    assert _updated_events(db_session) == []
+    assert pushes == before_pushes

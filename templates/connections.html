@@ -171,8 +171,12 @@
                 c.legacy ? '<span class="tag">Legacy /mcp</span>' : '',
                 c.expired ? '<span class="tag tag--strong">Token expired</span>' : '',
             ].join(' ');
+            // A token connection loses its creator only when they are deleted
+            // (#380): it was disabled then, and can't be enabled again.
+            const orphanToken = c.auth_method === 'token' && c.authorized_by_id === null;
+            const creator = orphanToken ? 'a deleted member' : escapeHtml(c.authorized_by || '?');
             const auth = c.auth_method === 'token'
-                ? `Token ${escapeHtml(c.token_hint || '')}&hellip; created by ${escapeHtml(c.authorized_by || '?')}${c.expires_at ? `, expires ${seenAt(c.expires_at)}` : ', no expiry'}`
+                ? `Token ${escapeHtml(c.token_hint || '')}&hellip; created by ${creator}${c.expires_at ? `, expires ${seenAt(c.expires_at)}` : ', no expiry'}`
                 : (c.legacy ? 'OAuth, any household member' : (c.authorized_by ? `OAuth, ${escapeHtml(c.authorized_by)}` : 'OAuth, waiting for the first sign-in'));
             const allow = c.ip_allowlist.length ? c.ip_allowlist.map(escapeHtml).join(', ') : 'nowhere (add an address)';
             const signIns = c.sign_ins.length
@@ -181,7 +185,7 @@
             const actions = c.status === 'revoked' ? '' : `
                 <div class="editable-item-actions">
                     <button class="btn btn--sm" data-edit="${escapeHtml(c.id)}">Edit</button>
-                    <button class="btn btn--sm" data-toggle="${escapeHtml(c.id)}">${c.status === 'enabled' ? 'Disable' : 'Enable'}</button>
+                    ${orphanToken && c.status === 'disabled' ? '' : `<button class="btn btn--sm" data-toggle="${escapeHtml(c.id)}">${c.status === 'enabled' ? 'Disable' : 'Enable'}</button>`}
                     <button class="btn btn--sm" data-revoke="${escapeHtml(c.id)}">Revoke</button>
                 </div>`;
             return `

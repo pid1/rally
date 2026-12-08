@@ -21,8 +21,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from rally import connections
-from rally.audit import alerts, mcp_policy, recorder
 from rally.audit import context as audit_context
+from rally.audit import mcp_policy, recorder
 from rally.audit.middleware import mcp_enabled
 from rally.database import get_db
 from rally.models import Connection, FamilyMember, McpConnection, Setting
@@ -94,10 +94,6 @@ def _view(db: Session, conn: Connection, catalog, members: dict[int, str]) -> di
             for g in sign_ins
         ],
     }
-
-
-def _alert(db: Session, title: str, message: str) -> None:
-    alerts.send(db, title=title, message=message, request_id=audit_context.current().request_id)
 
 
 def _resolve_permissions(preset: str, tools: list[str] | None, catalog) -> tuple[str, list | None]:
@@ -243,7 +239,7 @@ def create_connection(payload: ConnectionCreate, request: Request, db: Session =
             },
         )
     db.commit()
-    _alert(
+    connections.alert(
         db,
         "Rally: MCP connection created" + (" with a token" if token else ""),
         f"Connection {conn.name!r} ({conn.auth_method}, {connections.PRESETS[conn.preset]}) "
@@ -321,6 +317,17 @@ def update_connection(
             raise HTTPException(
                 status_code=422, detail="status must be 'enabled' or 'disabled'; revoke instead"
             )
+        if (
+            payload.status == "enabled"
+            and conn.auth_method == "token"
+            and conn.authorized_by is None
+        ):
+            # Its creator was deleted (#380), and nothing sets the creator
+            # after the token is made.
+            raise HTTPException(
+                status_code=422,
+                detail="This token's creator was deleted. Revoke it and create a new token.",
+            )
         conn.status = payload.status
     after = {
         "name": conn.name,
@@ -355,7 +362,7 @@ def update_connection(
             lines.append(f"Allowed from: {', '.join(after['ip_allowlist']) or 'nowhere'}.")
         if "name" in changed:
             lines.append(f"Renamed from {before['name']!r}.")
-        _alert(db, "Rally: MCP connection changed", f"Connection {conn.name!r}: " + " ".join(lines))
+        connections.alert_changed(db, conn, lines)
     members = {m.id: m.name for m in db.query(FamilyMember).all()}
     return _view(db, conn, catalog, members)
 
@@ -383,7 +390,7 @@ def revoke_connection(connection_id: str, request: Request, db: Session = Depend
         after={"status": "revoked", "bearer_cleared": had_token},
     )
     db.commit()
-    _alert(
+    connections.alert(
         db,
         "Rally: MCP connection revoked",
         f"Connection {conn.name!r} was revoked"

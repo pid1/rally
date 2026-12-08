@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from rally import member_colors, member_removal, notification_prefs, packing_lists
+from rally import connections, member_colors, member_removal, notification_prefs, packing_lists
 from rally.audit import context as audit_context
 from rally.database import get_db
 from rally.models import Calendar, FamilyMember
@@ -178,8 +178,11 @@ def delete_question(
     """What deleting this member would settle, given the answers so far (#361):
     the calendars they own (each with its events from today on), how many
     events only they are on, and the packing list question (``count`` ``0``
-    when there is nothing to ask). Takes the answers ``DELETE`` does, and an
-    unanswered calendar counts as staying. Writes nothing."""
+    when there is nothing to ask). Also the connections they authorized, which
+    the delete disables or leaves without a creator, and whether they are the
+    last access-alert recipient (#380); an MCP caller gets ``connections`` empty
+    and ``last_alert_recipient`` false. Takes the answers ``DELETE`` does, and
+    an unanswered calendar counts as staying. Writes nothing."""
     db_member = _load_member(db, member_id)
     tz_name = local_timezone_name(db)
     planned = member_removal.plan(
@@ -190,11 +193,19 @@ def delete_question(
         tz=ZoneInfo(tz_name),
         today=today_local(tz_name),
     )
-    return {
+    body = {
         "calendars": planned.calendars,
         "solo_count": len(planned.solo_event_ids),
         "packing_lists": member_removal.release_question(planned.releases),
+        "connections": planned.connections,
+        "last_alert_recipient": planned.last_alert_recipient,
     }
+    if audit_context.current().source == audit_context.SOURCE_MCP:
+        # Connections are MCP's own credentials (``/api/connections`` is
+        # denied to it), and who hears about access is not Claude's business.
+        body["connections"] = []
+        body["last_alert_recipient"] = False
+    return body
 
 
 @router.delete("/{member_id}", status_code=204)
@@ -214,12 +225,17 @@ def delete_family_member(
     day nobody else uses is a ``409`` until ``release`` answers. No notices.
 
     Their notification and device preferences go with them, and what they
-    owned on a packing list becomes Everyone's.
+    owned on a packing list becomes Everyone's. Every enabled connection
+    they authorized is disabled, every connection they authorized loses
+    them, their sign-ins keep only their email, and they leave the
+    access-alert list (#380); each connection disabled is alerted once the
+    delete is committed.
     """
     db_member = _load_member(db, member_id)
     tz_name = local_timezone_name(db)
+    name = db_member.name
     try:
-        member_removal.delete_member(
+        removed = member_removal.delete_member(
             db,
             db_member,
             _answers(calendar),
@@ -237,6 +253,7 @@ def delete_family_member(
             status_code=409, detail=member_removal.release_question(exc.releases)
         ) from exc
     db.commit()
+    connections.alert_member_deleted(db, removed.disabled_connections, name)
     return None
 
 
