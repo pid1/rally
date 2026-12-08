@@ -1425,7 +1425,7 @@
             document.getElementById('member-delete-connections').hidden = sections.length === 0;
             document.getElementById('member-delete-connections-list').innerHTML = sections
                 .map(([line, items]) => `<p>${escapeHtml(line)}</p>`
-                    + items.map(c => `<p>${escapeHtml(c.name)} &middot; ${kind(c)}</p>`).join(''))
+                    + items.map(c => `<p><strong>${escapeHtml(c.name)}</strong> &middot; ${kind(c)}</p>`).join(''))
                 .join('');
 
             document.getElementById('member-delete-alerts').hidden = !question.last_alert_recipient;
