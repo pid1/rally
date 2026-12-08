@@ -442,9 +442,10 @@ def authorized_by_member(db: Session, member_id: int) -> list[Connection]:
 def clear_member(db: Session, member_id: int) -> list[Connection]:
     """Take a member being deleted off every connection and sign-in. Does not commit.
 
-    ``family_members`` ids are not AUTOINCREMENT, so a member added later
-    could take the id and, with it, the connections: Rally would accept their
-    OAuth sign-in on one, and name them for a token's calls. So each enabled
+    A connection left pointing at them would name nobody: a token would keep
+    working on behalf of no one, and an OAuth connection would refuse every
+    sign-in while reading as unbound. (Before #379 a member added later could
+    also take the id, and the connections with it.) So each enabled
     connection the member authorized is disabled (a ``connection.updated``
     event each), every connection they authorized loses ``authorized_by``,
     and their sign-ins lose ``family_member_id`` (each keeps its email). A

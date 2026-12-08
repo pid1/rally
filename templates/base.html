@@ -24,17 +24,17 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Crimson+Text:ital,wght@0,400;0,600;1,400&family=Playfair+Display:wght@400;600;700&display=swap" rel="stylesheet">
-    <link href="/static/styles.css?v={{ css_version }}" rel="stylesheet">
-    <script src="/static/sidebar.js?v={{ css_version }}" defer></script>
-    <script src="/static/inline_separators.js?v={{ css_version }}" defer></script>
+    <link href="{{ static_url('styles.css') }}" rel="stylesheet">
+    <script src="{{ static_url('sidebar.js') }}" defer></script>
+    <script src="{{ static_url('inline_separators.js') }}" defer></script>
     {#- Not deferred: a page's own script may open a modal, ask a question,
         write a date or escape text as it loads, and a deferred script would
         run after it. All four are small. -#}
-    <script src="/static/modal.js?v={{ css_version }}"></script>
-    <script src="/static/dialogs.js?v={{ css_version }}"></script>
-    <script src="/static/dates.js?v={{ css_version }}"></script>
-    <script src="/static/escape.js?v={{ css_version }}"></script>
-    <script src="/static/action_menu.js?v={{ css_version }}"></script>
+    <script src="{{ static_url('modal.js') }}"></script>
+    <script src="{{ static_url('dialogs.js') }}"></script>
+    <script src="{{ static_url('dates.js') }}"></script>
+    <script src="{{ static_url('escape.js') }}"></script>
+    <script src="{{ static_url('action_menu.js') }}"></script>
     {% block head %}{% endblock %}
 </head>
 <body>

@@ -202,4 +202,6 @@ tests/              Pytest suite; tests/visual is the design-system suite
 docs/               This documentation
 ```
 
+Templates load static files with `{{ static_url('dialogs.js') }}`, never a hand-written `/static/` URL: it versions each URL by a hash of that file's own content, so browsers fetch a script again exactly when it changes (#366).
+
 `AGENTS.md` carries the fuller map, the route reference and the conventions the code follows.

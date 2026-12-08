@@ -1,7 +1,7 @@
 """Migration 048 takes deleted family members off connections, sign-ins and alerts (#380).
 
 An install that deleted a member before the delete cleared these has the id
-left behind, where a member added later could take it. The migration disables
+left behind, naming nobody (or, before #379, whoever took the id next). The migration disables
 and clears each connection whose creator is gone, clears the sign-ins, and
 drops the id from the alert list. It runs on every start, so a second run must
 change nothing.

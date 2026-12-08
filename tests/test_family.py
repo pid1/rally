@@ -110,6 +110,16 @@ def test_delete(client, db_session):
     assert db_session.get(FamilyMember, member["id"]) is None
 
 
+def test_a_deleted_members_id_is_never_reused(client):
+    """Deleting the newest member and adding another gives a new id (#379)."""
+    client.post("/api/family", json={"name": "Mom"})
+    jake = client.post("/api/family", json={"name": "Jake"}).json()
+    assert _delete(client, jake["id"]).status_code == 204
+
+    grandma = client.post("/api/family", json={"name": "Grandma"}).json()
+    assert grandma["id"] > jake["id"]
+
+
 def test_delete_404(client):
     assert client.delete("/api/family/9999").status_code == 404
 

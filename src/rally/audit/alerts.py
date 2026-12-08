@@ -49,9 +49,9 @@ def is_last_recipient(db: Session, member_id: int) -> bool:
 def remove_recipient(db: Session, member_id: int) -> None:
     """Take a deleted member off the alert list (#380). Does not commit.
 
-    ``send()`` looks the ids up fresh each time, and ``family_members`` ids are
-    not AUTOINCREMENT, so a member added later could otherwise take the id and
-    start receiving alerts nobody chose them for.
+    ``send()`` looks the ids up fresh each time, so an id left here names
+    nobody, and ``is_last_recipient`` and the Settings checkboxes would have to
+    keep working around it.
     """
     ids = recipient_ids(db)
     if member_id not in ids:

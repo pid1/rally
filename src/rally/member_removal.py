@@ -9,12 +9,12 @@ A member owns calendars and is on events. Deleting them settles both:
 - **The events only they are on** can be deleted (``solo``). An event counts
   when it has an occurrence from today on with the member on it, and only
   they are on its upcoming occurrences; acting on it deletes the whole series.
-- **Every attendee row of theirs goes**, past dates included. Rally ignores a
-  row for a member who no longer exists, but ``family_members`` ids are not
-  AUTOINCREMENT, so a member added later could take the id, and the rows
-  with it. A list it leaves with nobody gets its calendar's owner.
+- **Every attendee row of theirs goes**, past dates included, so every event
+  keeps at least one attendee who exists: a list it leaves with nobody gets
+  its calendar's owner. (A member's id is never reused, #379, so a row left
+  behind would name nobody rather than somebody new.)
 
-The member also comes off what grants access (#380), for the same reason:
+The member also comes off what grants access (#380), so nothing is left naming nobody:
 every connection they authorized loses them (an enabled one is disabled
 first), their OAuth sign-ins keep only their email, and they leave the
 access-alert list. ``plan`` lists those connections, and whether they are the
