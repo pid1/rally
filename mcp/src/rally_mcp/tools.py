@@ -99,6 +99,16 @@ def _member_id(members: dict[int, str], name: str | None) -> int | None:
     raise ToolError(f"No family member named {name!r}. Known: {', '.join(members.values())}")
 
 
+EVERYONE = "Everyone"
+
+
+def _assignee(members: dict[int, str], name: str) -> int | None:
+    """A to-do's assignee: a member's id, or None for ``Everyone`` (any case)."""
+    if name.strip().lower() == EVERYONE.lower():
+        return None
+    return _member_id(members, name)
+
+
 def _todo(todo: dict, members: dict[int, str]) -> dict:
     return {
         "id": todo["id"],
@@ -177,7 +187,11 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
 
     @mcp.tool(
         annotations=WRITE | {"title": "Create to-do"},
-        description="Create a to-do, optionally with a due date and an assignee.",
+        description=(
+            "Create a to-do, optionally with a due date and an assignee. With no assignee "
+            "it goes to the family member this connection acts for, or to Everyone if it "
+            'acts for Everyone; pass assigned_to="Everyone" for a household task.'
+        ),
     )
     @scoped("todos:write")
     async def create_todo(
@@ -185,23 +199,34 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
         description: Annotated[str | None, Field(max_length=4000)] = None,
         due_date: Annotated[date | None, Field(description="YYYY-MM-DD")] = None,
         assigned_to: Annotated[
-            str | None, Field(description="Family member's name; omit for everyone")
+            str | None,
+            Field(
+                description=(
+                    "Family member's name, or Everyone for nobody in particular. Omit for "
+                    "the member this connection acts for (Everyone if it acts for Everyone)"
+                )
+            ),
         ] = None,
     ) -> dict:
         _tag("create_todo", locals())
         members = await _members(rally)
-        body = {
+        body: dict[str, Any] = {
             "title": title,
             "description": description,
             "due_date": due_date.isoformat() if due_date else None,
-            "assigned_to": _member_id(members, assigned_to),
         }
+        # Left out, Rally applies the connection's default (#378); null is Everyone.
+        if assigned_to is not None:
+            body["assigned_to"] = _assignee(members, assigned_to)
         created = await _call(rally, "POST", "/api/todos", json=body)
         return _todo(created, members)
 
     @mcp.tool(
         annotations=IDEMPOTENT_WRITE | {"title": "Update to-do"},
-        description="Change a to-do's title, description, due date or assignee. Omitted fields are left alone.",
+        description=(
+            "Change a to-do's title, description, due date or assignee. Omitted fields are "
+            'left alone; assigned_to="Everyone" makes it a household task.'
+        ),
     )
     @scoped("todos:write")
     async def update_todo(
@@ -209,7 +234,13 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
         title: Annotated[str | None, Field(min_length=1, max_length=200)] = None,
         description: Annotated[str | None, Field(max_length=4000)] = None,
         due_date: Annotated[date | None, Field(description="YYYY-MM-DD")] = None,
-        assigned_to: Annotated[str | None, Field(description="Family member's name")] = None,
+        assigned_to: Annotated[
+            str | None,
+            Field(
+                description="Family member's name, or Everyone for nobody in particular; "
+                "omit to leave it as it is"
+            ),
+        ] = None,
     ) -> dict:
         _tag("update_todo", locals())
         members = await _members(rally)
@@ -221,7 +252,7 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
         if due_date is not None:
             body["due_date"] = due_date.isoformat()
         if assigned_to is not None:
-            body["assigned_to"] = _member_id(members, assigned_to)
+            body["assigned_to"] = _assignee(members, assigned_to)
         if not body:
             raise ToolError("Nothing to change: pass at least one field.")
         updated = await _call(rally, "PUT", f"/api/todos/{todo_id}", json=body)
@@ -333,9 +364,10 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
     @mcp.tool(
         annotations=WRITE | {"title": "Create calendar event"},
         description=(
-            "Create an event on the family's Rally calendar. Times are local: "
-            "start/end are YYYY-MM-DDTHH:MM, or YYYY-MM-DD with all_day=true "
-            "(all-day end is the inclusive last day)."
+            "Create an event on a Rally calendar: the one this connection is set to use, "
+            "else the calendar of the family member it acts for, else the family's first. "
+            "Times are local: start/end are YYYY-MM-DDTHH:MM, or YYYY-MM-DD with "
+            "all_day=true (all-day end is the inclusive last day)."
         ),
     )
     @scoped("calendar:write")
@@ -346,7 +378,16 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
         all_day: bool = False,
         description: Annotated[str | None, Field(max_length=4000)] = None,
         location: Annotated[str | None, Field(max_length=500)] = None,
-        attendees: Annotated[list[str] | None, Field(description="Family members' names")] = None,
+        attendees: Annotated[
+            list[str] | None,
+            Field(
+                description=(
+                    "Family members' names, each one named (Everyone is not accepted). Omit "
+                    "for the owner of the calendar it goes on: the member this connection "
+                    "acts for, if it acts for one"
+                )
+            ),
+        ] = None,
     ) -> dict:
         _tag("create_event", locals())
         members = await _members(rally)

@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from rally import member_removal, packing_lists
+from rally import connections, member_removal, packing_lists
 from rally.calendars import (
     Occurrence,
     RecurrenceError,
@@ -767,7 +767,9 @@ def create_event(
     tz_name = payload.tzid or local_timezone_name(db)
     calendar = _require_native_calendar(db, payload.calendar_id)
     if calendar is None:
-        calendar = _default_native_calendar(db)
+        # Through an MCP connection that acts for someone, or names a
+        # calendar, it goes there (#378); otherwise where it always has.
+        calendar = connections.acting_calendar(db) or _default_native_calendar(db)
 
     fields: dict = {}
     _apply_times(

@@ -172,3 +172,133 @@ def test_the_modal_lists_their_connections_and_the_last_alert_recipient(browser,
         page.locator("#btn-member-delete-cancel").click()
     finally:
         context.close()
+
+
+def _connections_body(rows):
+    """Just what the member-delete modal reads from GET /api/connections."""
+    return {"connections": rows}
+
+
+def _route_access(page, member_id, question_connections, connection_rows):
+    body = {
+        "calendars": [],
+        "solo_count": 0,
+        "packing_lists": {"count": 0, "message": "", "keep_label": "", "remove_label": ""},
+        "connections": question_connections,
+        "last_alert_recipient": False,
+    }
+    page.route(
+        f"**/api/family/{member_id}/delete-question*",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(body)
+        ),
+    )
+    page.route(
+        "**/api/connections",
+        lambda route: route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(_connections_body(connection_rows)),
+        ),
+    )
+
+
+def test_the_modal_names_connections_that_act_for_them(browser, live_server):
+    """#378: the connections that act for the member, from GET /api/connections,
+    on a line above the buttons. One Mom set up that also acts for her is named
+    once, in the #380 list, and says so."""
+    context = browser.new_context(viewport=DESKTOP)
+    page = context.new_page()
+    try:
+        page.goto(f"{live_server}/settings")
+        page.wait_for_selector("#family-list .editable-item")
+        mom = page.evaluate("() => familyMembers.find(m => m.name === 'Mom')")
+        dad = page.evaluate("() => familyMembers.find(m => m.name === 'Dad')")
+        _route_access(
+            page,
+            mom["id"],
+            [{"id": "c-both", "name": "Mom's Claude", "auth_method": "oauth", "status": "enabled"}],
+            [
+                {
+                    "id": "c-both",
+                    "name": "Mom's Claude",
+                    "status": "enabled",
+                    "acts_for_id": mom["id"],
+                },
+                {
+                    "id": "c-voice",
+                    "name": "Dentist voice agent",
+                    "status": "enabled",
+                    "acts_for_id": mom["id"],
+                },
+                {
+                    "id": "c-help",
+                    "name": "Mom's <helper>",
+                    "status": "enabled",
+                    "acts_for_id": mom["id"],
+                },
+                {
+                    "id": "c-old",
+                    "name": "Old tutor",
+                    "status": "disabled",
+                    "acts_for_id": mom["id"],
+                },
+                {"id": "c-gone", "name": "Retired", "status": "revoked", "acts_for_id": mom["id"]},
+                {
+                    "id": "c-dad",
+                    "name": "Dad's agent",
+                    "status": "enabled",
+                    "acts_for_id": dad["id"],
+                },
+            ],
+        )
+
+        page.evaluate("id => confirmDeleteMember(id)", mom["id"])
+        page.wait_for_selector("#member-delete-acts-for:not([hidden])")
+
+        assert page.locator("#member-delete-connections-list p").all_inner_texts() == [
+            "These will be disabled, since Mom set them up:",
+            "Mom's Claude · OAuth · also acts for Mom",
+        ]
+        assert page.locator("#member-delete-acts-for p").all_inner_texts() == [
+            'Disables 2 connections that act for Mom: "Dentist voice agent" and "Mom\'s <helper>".',
+            '"Old tutor" acts for Mom, and will act for Everyone.',
+        ]
+        assert page.locator("#btn-member-delete-confirm").is_enabled()
+        page.locator("#btn-member-delete-cancel").click()
+    finally:
+        context.close()
+
+
+def test_one_connection_acting_for_them_opens_the_modal(browser, live_server):
+    """Nothing else to settle, but a connection acts for them: the modal, not
+    the shared dialog, so it can say so."""
+    context = browser.new_context(viewport=DESKTOP)
+    page = context.new_page()
+    try:
+        page.goto(f"{live_server}/settings")
+        page.wait_for_selector("#family-list .editable-item")
+        mom = page.evaluate("() => familyMembers.find(m => m.name === 'Mom')")
+        _route_access(
+            page,
+            mom["id"],
+            [],
+            [
+                {
+                    "id": "c-voice",
+                    "name": "Dentist voice agent",
+                    "status": "enabled",
+                    "acts_for_id": mom["id"],
+                }
+            ],
+        )
+
+        page.evaluate("id => confirmDeleteMember(id)", mom["id"])
+        page.wait_for_selector("#member-delete-acts-for:not([hidden])")
+        assert page.locator("#member-delete-connections").is_hidden()
+        assert page.locator("#member-delete-acts-for p").all_inner_texts() == [
+            'Disables "Dentist voice agent", which acts for Mom.'
+        ]
+        page.locator("#btn-member-delete-cancel").click()
+    finally:
+        context.close()

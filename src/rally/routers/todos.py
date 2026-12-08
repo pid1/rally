@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import false, nullslast, or_
 from sqlalchemy.orm import Session
 
+from rally import connections
 from rally.database import get_db
 from rally.models import FamilyMember, Todo
 from rally.recurrence import process_recurring_todos
@@ -135,12 +136,22 @@ def list_completed_todos(
 
 @router.post("", response_model=TodoResponse, status_code=201)
 def create_todo(todo: TodoCreate, db: Session = Depends(get_db)):
-    """Create a new todo."""
+    """Create a new todo.
+
+    ``assigned_to`` null is Everyone. Leaving it out is Everyone too, except
+    through an MCP connection that acts for a member (#378), where the task
+    goes to them.
+    """
+    assigned_to = todo.assigned_to
+    if "assigned_to" not in todo.model_fields_set:
+        member = connections.acting_member(db)
+        if member is not None:
+            assigned_to = member.id
     db_todo = Todo(
         title=todo.title,
         description=todo.description,
         due_date=todo.due_date,
-        assigned_to=todo.assigned_to,
+        assigned_to=assigned_to,
         remind_days_before=todo.remind_days_before,
         completed=False,
     )

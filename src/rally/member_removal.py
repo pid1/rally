@@ -18,15 +18,18 @@ The member also comes off what grants access (#380), so nothing is left naming n
 every connection they authorized loses them (an enabled one is disabled
 first), their OAuth sign-ins keep only their email, and they leave the
 access-alert list. ``plan`` lists those connections, and whether they are the
-last alert recipient, so the page can say so before anything changes.
+last alert recipient, so the page can say so before anything changes. Every
+connection that acts for them (#378) is disabled and set to act for
+Everyone; the page names those itself, from ``GET /api/connections``, so
+their names stay out of the delete question MCP can read.
 
 Deleting events takes their packing lists off days. A day nobody else uses is
 the #313 question, asked once for the whole delete (``ReleaseNeeded``) until
 ``release`` answers it.
 
 Nothing here sends a notice: one per event, many times over, says nothing.
-Each connection the delete disables is an access alert, though, sent by the
-caller after its commit (``Removed.disabled_connections``).
+Each connection the delete disables or takes off them is an access alert,
+though, sent by the caller after its commit (``Removed.changed_connections``).
 
 ``delete_event_rows`` and ``delete_calendar`` are also the one way a whole
 event or a Rally calendar is deleted elsewhere (``DELETE /api/events/{id}``,
@@ -54,7 +57,6 @@ from rally.calendars.occurrence import resolve_local
 from rally.models import (
     Calendar,
     CalendarCache,
-    Connection,
     Event,
     EventAttendee,
     EventNotification,
@@ -270,7 +272,7 @@ class Plan:
 class Removed:
     """What a delete did that its caller acts on after the commit."""
 
-    disabled_connections: list[Connection] = field(default_factory=list)
+    changed_connections: list[connections.MemberChange] = field(default_factory=list)
 
 
 def owned_calendars(db: Session, member_id: int) -> list[Calendar]:
@@ -380,7 +382,7 @@ def delete_member(
 
     Raises ``Refused`` for a missing or impossible answer and
     ``packing_lists.ReleaseNeeded`` while the packing list question is
-    unanswered, both before anything is written. The connections it disabled
+    unanswered, both before anything is written. The connections it changed
     come back in ``Removed``, for their alerts once the caller has committed.
     """
     check_answers(db, member, answers)
@@ -414,7 +416,7 @@ def delete_member(
     notification_prefs.delete_preferences(db, member.id)
     member_prefs.delete_member_preferences(db, member.id)
     packing_lists.clear_member(db, member.id)
-    removed = Removed(disabled_connections=connections.clear_member(db, member.id))
+    removed = Removed(changed_connections=connections.clear_member(db, member))
     alerts.remove_recipient(db, member.id)
     db.delete(member)
     db.flush()

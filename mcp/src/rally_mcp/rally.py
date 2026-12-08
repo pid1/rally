@@ -34,6 +34,10 @@ class ConnectionInfo:
     tools: frozenset[str]
     scopes: frozenset[str]
     legacy: bool = False
+    # Who the connection acts for (#378): a member's name, or "Everyone". Rally
+    # applies the defaults that follow from it; rally-mcp only carries it.
+    acts_for: str = "Everyone"
+    calendar: str | None = None
 
     @classmethod
     def from_rally(cls, data: dict) -> ConnectionInfo:
@@ -44,6 +48,8 @@ class ConnectionInfo:
             tools=frozenset(data.get("tools") or ()),
             scopes=frozenset(data.get("scopes") or ()),
             legacy=bool(data.get("legacy")),
+            acts_for=data.get("acts_for") or "Everyone",
+            calendar=data.get("calendar"),
         )
 
 

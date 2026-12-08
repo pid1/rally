@@ -785,6 +785,17 @@
    },
    "ConnectionCreate": {
     "properties": {
+     "acts_for": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Acts For"
+     },
      "auth_method": {
       "title": "Auth Method",
       "type": "string"
@@ -799,6 +810,17 @@
        }
       ],
       "title": "Authorized By"
+     },
+     "calendar_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Calendar Id"
      },
      "enabled": {
       "default": false,
@@ -860,6 +882,28 @@
    },
    "ConnectionUpdate": {
     "properties": {
+     "acts_for": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Acts For"
+     },
+     "calendar_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Calendar Id"
+     },
      "ip_allowlist": {
       "anyOf": [
        {

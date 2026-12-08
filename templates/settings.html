@@ -508,9 +508,11 @@
          member owns, then the events only they are on, then the connections
          they set up and whether they are the last access-alert recipient
          (#380, read-only: nothing to answer), then — only when the answers
-         would take one off a day nobody else uses — the packing lists. A page
-         modal rather than the shared dialog, which can't hold selects. Delete
-         stays disabled until everything shown is answered. -->
+         would take one off a day nobody else uses — the packing lists, then
+         the connections that act for them (#378, read-only, names from
+         GET /api/connections). A page modal rather than the shared dialog,
+         which can't hold selects. Delete stays disabled until everything
+         shown is answered. -->
     <div class="modal-overlay" id="member-delete-modal-overlay">
         <div class="modal-content">
             <h3>Delete family member</h3>
@@ -539,6 +541,7 @@
                         <label><input type="radio" name="member-delete-release" value="remove"> <span id="member-delete-remove-label"></span></label>
                     </div>
                 </div>
+                <div class="form-group" id="member-delete-acts-for" hidden></div>
                 <div class="form-message" id="member-delete-actions-message" role="alert" hidden></div>
                 <div class="modal-actions">
                     <button type="button" class="btn btn--primary" id="btn-member-delete-confirm" disabled>Delete</button>
@@ -1265,8 +1268,12 @@
             const member = familyMembers.find(m => m.id === id);
             const name = member ? member.name : 'this family member';
             let question;
+            let actingFor;
             try {
-                question = await fetchDeleteQuestion(id, {});
+                [question, actingFor] = await Promise.all([
+                    fetchDeleteQuestion(id, {}),
+                    fetchConnectionsActingFor(id),
+                ]);
             } catch (error) {
                 console.error('Error reading what deleting a member would do:', error);
                 alertModal({ messageHtml: 'Failed to delete family member' });
@@ -1274,7 +1281,8 @@
             }
             // Nothing to settle or warn about: the shared dialog asks as it always has.
             if (question.calendars.length === 0 && question.solo_count === 0
-                && question.connections.length === 0 && !question.last_alert_recipient) {
+                && question.connections.length === 0 && !question.last_alert_recipient
+                && actingFor.length === 0) {
                 const confirmed = await confirmModal({
                     title: 'Delete family member',
                     messageHtml: `Delete <strong>${escapeHtml(name)}</strong>?`,
@@ -1291,7 +1299,20 @@
                 }
                 return;
             }
-            openMemberDeleteModal(id, name, question);
+            openMemberDeleteModal(id, name, question, actingFor);
+        }
+
+        // The connections that act for a member (#378), which deleting them
+        // disables and sets to act for Everyone. Read from the Connections
+        // API, which MCP can't reach, rather than the delete question, which
+        // it can: connection names stay away from Claude.
+        async function fetchConnectionsActingFor(id) {
+            const response = await fetch('/api/connections');
+            if (!response.ok) throw new Error('Failed to read the connections');
+            const body = await response.json();
+            return body.connections
+                .filter(c => c.acts_for_id === id && c.status !== 'revoked')
+                .map(c => ({ id: c.id, name: c.name, status: c.status }));
         }
 
         // ── Delete family member modal (#361) ──
@@ -1343,8 +1364,8 @@
                 .map(m => `<option value="${m.id}">${escapeHtml(m.name)}</option>`).join('');
         }
 
-        function openMemberDeleteModal(id, name, question) {
-            memberDelete = { id, name, sequence: 0, pending: false, question };
+        function openMemberDeleteModal(id, name, question, actingFor = []) {
+            memberDelete = { id, name, sequence: 0, pending: false, question, actingFor };
             const intro = document.getElementById('member-delete-intro');
             intro.innerHTML = `Delete <strong>${escapeHtml(name)}</strong>?`
                 + (question.calendars.length ? ` Choose what happens to ${escapeHtml(name)}'s calendars.` : '');
@@ -1422,15 +1443,42 @@
                 ["Already disabled, and can't be turned back on:", disabled.filter(c => c.auth_method === 'token')],
             ].filter(([, items]) => items.length);
             const kind = c => (c.auth_method === 'token' ? 'Token' : 'OAuth');
+            // A connection they set up that also acts for them is named once,
+            // here, and says so (#378); the acts-for line below leaves it out.
+            const actingIds = new Set(memberDelete.actingFor.map(c => c.id));
+            const alsoActs = c => (actingIds.has(c.id) ? ` &middot; also acts for ${escapeHtml(name)}` : '');
             document.getElementById('member-delete-connections').hidden = sections.length === 0;
             document.getElementById('member-delete-connections-list').innerHTML = sections
                 .map(([line, items]) => `<p>${escapeHtml(line)}</p>`
-                    + items.map(c => `<p><strong>${escapeHtml(c.name)}</strong> &middot; ${kind(c)}</p>`).join(''))
+                    + items.map(c => `<p><strong>${escapeHtml(c.name)}</strong> &middot; ${kind(c)}${alsoActs(c)}</p>`).join(''))
                 .join('');
+            renderMemberDeleteActsFor(question);
 
             document.getElementById('member-delete-alerts').hidden = !question.last_alert_recipient;
             document.getElementById('member-delete-alerts-message').textContent =
                 `${name} is the only one who gets access alerts. After this, nobody will until someone is chosen under Settings → Claude (MCP).`;
+        }
+
+        // The connections that act for them and aren't listed above (#378):
+        // each is disabled and set to act for Everyone. Read-only.
+        function renderMemberDeleteActsFor(question) {
+            const name = memberDelete.name;
+            const listed = new Set(question.connections.map(c => c.id));
+            const acting = memberDelete.actingFor.filter(c => !listed.has(c.id));
+            const enabled = acting.filter(c => c.status === 'enabled').map(c => c.name);
+            const disabled = acting.filter(c => c.status !== 'enabled').map(c => c.name);
+            const lines = [];
+            if (enabled.length === 1) {
+                lines.push(`Disables ${joinNames(enabled)}, which acts for ${name}.`);
+            } else if (enabled.length > 1) {
+                lines.push(`Disables ${enabled.length} connections that act for ${name}: ${joinNames(enabled)}.`);
+            }
+            if (disabled.length) {
+                lines.push(`${joinNames(disabled)} ${disabled.length === 1 ? 'acts' : 'act'} for ${name}, and will act for Everyone.`);
+            }
+            const group = document.getElementById('member-delete-acts-for');
+            group.hidden = lines.length === 0;
+            group.innerHTML = lines.map(line => `<p>${escapeHtml(line)}</p>`).join('');
         }
 
         function updateMemberDeleteButton() {
