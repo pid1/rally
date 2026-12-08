@@ -146,6 +146,9 @@ def run_migrations():
         from migrate_046_add_occurrence_attendees import (
             migrate as migrate_046_add_occurrence_attendees,
         )
+        from migrate_047_family_members_autoincrement import (
+            migrate as migrate_047_family_members_autoincrement,
+        )
         from migrate_add_caldav_support import migrate as migrate_008_add_caldav_support
         from migrate_add_completed_at import migrate as migrate_013_add_completed_at
         from migrate_add_custom_recurrence import migrate as migrate_009_add_custom_recurrence
@@ -213,6 +216,7 @@ def run_migrations():
         ("044_add_connection_bookings", migrate_044_add_connection_bookings),
         ("045_add_event_reminders", migrate_045_add_event_reminders),
         ("046_add_occurrence_attendees", migrate_046_add_occurrence_attendees),
+        ("047_family_members_autoincrement", migrate_047_family_members_autoincrement),
     ]
 
     print("=" * 60)
