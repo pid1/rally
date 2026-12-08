@@ -96,7 +96,7 @@ sync calendars) are marked as reaching the outside world.
 | Devices | A device id is the browser's own identity token |
 | The audit log | It is for people to read (out of scope for v1) |
 | MCP's own switch and plumbing | Claude cannot turn itself on, or see its own gate |
-| Connections | Claude cannot create, widen or re-enable its own connection, or see its tokens |
+| Connections | Claude cannot create, widen or re-enable its own connection, or see its tokens. The question Rally asks before deleting a family member leaves out the connections they set up and whether they are the last to get access alerts when Claude asks it |
 
 Rally enforces the same list. An MCP request for any of these is refused,
 logged and alerted, even if rally-mcp were compromised.

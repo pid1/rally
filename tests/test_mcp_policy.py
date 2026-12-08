@@ -165,3 +165,28 @@ def test_rally_mcp_fixture_is_current():
         "mcp/tests/fixtures/rally-mcp-openapi.json is stale: run "
         "`uv run python scripts/export_mcp_openapi.py`"
     )
+
+
+def test_mcp_is_not_told_about_connections_when_asked_about_a_delete(client, db_session, mcp_on):
+    """#380: the delete question names the connections a member set up and
+    whether they are the last alert recipient. The Rally UI needs both; Claude
+    gets neither, as it gets no Pushover keys."""
+    db_session.get(Connection, "c-test").authorized_by = mcp_on.id
+    db_session.add(Setting(key="audit_alert_member_ids", value=json.dumps([mcp_on.id])))
+    db_session.commit()
+    path = f"/api/family/{mcp_on.id}/delete-question"
+
+    ui = client.get(path)
+    assert ui.status_code == 200, ui.text
+    assert ui.json()["connections"] == [
+        {"id": "c-test", "name": "Claude", "auth_method": "oauth", "status": "enabled"}
+    ]
+    assert ui.json()["last_alert_recipient"] is True
+
+    mcp = client.get(path, headers=as_mcp("family_delete_question"))
+    assert mcp.status_code == 200, mcp.text
+    assert mcp.json()["connections"] == []
+    assert mcp.json()["last_alert_recipient"] is False
+    assert "c-test" not in mcp.text
+    # The rest of the question is the same.
+    assert mcp.json()["calendars"] == ui.json()["calendars"]

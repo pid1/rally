@@ -180,7 +180,8 @@ def delete_question(
     events only they are on, and the packing list question (``count`` ``0``
     when there is nothing to ask). Also the connections they authorized, which
     the delete disables or leaves without a creator, and whether they are the
-    last access-alert recipient (#380). Takes the answers ``DELETE`` does, and
+    last access-alert recipient (#380); an MCP caller gets ``connections`` empty
+    and ``last_alert_recipient`` false. Takes the answers ``DELETE`` does, and
     an unanswered calendar counts as staying. Writes nothing."""
     db_member = _load_member(db, member_id)
     tz_name = local_timezone_name(db)
@@ -192,13 +193,19 @@ def delete_question(
         tz=ZoneInfo(tz_name),
         today=today_local(tz_name),
     )
-    return {
+    body = {
         "calendars": planned.calendars,
         "solo_count": len(planned.solo_event_ids),
         "packing_lists": member_removal.release_question(planned.releases),
         "connections": planned.connections,
         "last_alert_recipient": planned.last_alert_recipient,
     }
+    if audit_context.current().source == audit_context.SOURCE_MCP:
+        # Connections are MCP's own credentials (``/api/connections`` is
+        # denied to it), and who hears about access is not Claude's business.
+        body["connections"] = []
+        body["last_alert_recipient"] = False
+    return body
 
 
 @router.delete("/{member_id}", status_code=204)
