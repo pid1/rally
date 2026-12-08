@@ -14,11 +14,19 @@ A member owns calendars and is on events. Deleting them settles both:
   AUTOINCREMENT, so a member added later could take the id, and the rows
   with it. A list it leaves with nobody gets its calendar's owner.
 
+The member also comes off what grants access (#380), for the same reason:
+every connection they authorized loses them (an enabled one is disabled
+first), their OAuth sign-ins keep only their email, and they leave the
+access-alert list. ``plan`` lists those connections, and whether they are the
+last alert recipient, so the page can say so before anything changes.
+
 Deleting events takes their packing lists off days. A day nobody else uses is
 the #313 question, asked once for the whole delete (``ReleaseNeeded``) until
 ``release`` answers it.
 
 Nothing here sends a notice: one per event, many times over, says nothing.
+Each connection the delete disables is an access alert, though, sent by the
+caller after its commit (``Removed.disabled_connections``).
 
 ``delete_event_rows`` and ``delete_calendar`` are also the one way a whole
 event or a Rally calendar is deleted elsewhere (``DELETE /api/events/{id}``,
@@ -36,7 +44,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from rally import member_prefs, notification_prefs, packing_lists
+from rally import connections, member_prefs, notification_prefs, packing_lists
+from rally.audit import alerts
 from rally.calendars import attendees as event_attendees
 from rally.calendars import reminders as event_reminders
 from rally.calendars.cache import cache_window
@@ -45,6 +54,7 @@ from rally.calendars.occurrence import resolve_local
 from rally.models import (
     Calendar,
     CalendarCache,
+    Connection,
     Event,
     EventAttendee,
     EventNotification,
@@ -250,6 +260,17 @@ class Plan:
     solo_event_ids: list[int] = field(default_factory=list)
     doomed_event_ids: list[int] = field(default_factory=list)
     releases: list[dict] = field(default_factory=list)
+    # Every non-revoked connection they authorized (``id``, ``name``,
+    # ``auth_method``, ``status``), and whether nobody else gets access alerts.
+    connections: list[dict] = field(default_factory=list)
+    last_alert_recipient: bool = False
+
+
+@dataclass
+class Removed:
+    """What a delete did that its caller acts on after the commit."""
+
+    disabled_connections: list[Connection] = field(default_factory=list)
 
 
 def owned_calendars(db: Session, member_id: int) -> list[Calendar]:
@@ -309,6 +330,11 @@ def plan(
         doomed += result.solo_event_ids
     result.doomed_event_ids = list(dict.fromkeys(doomed))
     result.releases = packing_lists.releases_for_events(db, result.doomed_event_ids, today)
+    result.connections = [
+        {"id": conn.id, "name": conn.name, "auth_method": conn.auth_method, "status": conn.status}
+        for conn in connections.authorized_by_member(db, member.id)
+    ]
+    result.last_alert_recipient = alerts.is_last_recipient(db, member.id)
     return result
 
 
@@ -349,12 +375,13 @@ def delete_member(
     release: str | None,
     tz: ZoneInfo,
     today: date,
-) -> None:
+) -> Removed:
     """Carry the answers out and delete the member. Does not commit.
 
     Raises ``Refused`` for a missing or impossible answer and
     ``packing_lists.ReleaseNeeded`` while the packing list question is
-    unanswered, both before anything is written.
+    unanswered, both before anything is written. The connections it disabled
+    come back in ``Removed``, for their alerts once the caller has committed.
     """
     check_answers(db, member, answers)
     planned = plan(db, member, answers, solo=solo, tz=tz, today=today)
@@ -387,8 +414,11 @@ def delete_member(
     notification_prefs.delete_preferences(db, member.id)
     member_prefs.delete_member_preferences(db, member.id)
     packing_lists.clear_member(db, member.id)
+    removed = Removed(disabled_connections=connections.clear_member(db, member.id))
+    alerts.remove_recipient(db, member.id)
     db.delete(member)
     db.flush()
+    return removed
 
 
 def _take_off_events(db: Session, member_id: int) -> None:

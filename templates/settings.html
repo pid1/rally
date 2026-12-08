@@ -505,10 +505,12 @@
     </div>
 
     <!-- Delete Family Member Modal (#361): what happens to the calendars the
-         member owns, then the events only they are on, then — only when the
-         answers would take one off a day nobody else uses — the packing
-         lists. A page modal rather than the shared dialog, which can't hold
-         selects. Delete stays disabled until everything shown is answered. -->
+         member owns, then the events only they are on, then the connections
+         they set up and whether they are the last access-alert recipient
+         (#380, read-only: nothing to answer), then — only when the answers
+         would take one off a day nobody else uses — the packing lists. A page
+         modal rather than the shared dialog, which can't hold selects. Delete
+         stays disabled until everything shown is answered. -->
     <div class="modal-overlay" id="member-delete-modal-overlay">
         <div class="modal-content">
             <h3>Delete family member</h3>
@@ -521,6 +523,14 @@
                         <input type="checkbox" id="member-delete-solo">
                         <span id="member-delete-solo-label"></span>
                     </label>
+                </div>
+                <div class="form-group" id="member-delete-connections" role="group" aria-labelledby="member-delete-connections-label" hidden>
+                    <label id="member-delete-connections-label">Connections</label>
+                    <div id="member-delete-connections-list"></div>
+                </div>
+                <div class="form-group" id="member-delete-alerts" role="group" aria-labelledby="member-delete-alerts-label" hidden>
+                    <label id="member-delete-alerts-label">Access alerts</label>
+                    <p id="member-delete-alerts-message"></p>
                 </div>
                 <div class="form-group" id="member-delete-packing-group" hidden>
                     <label id="member-delete-packing-label">Packing lists</label>
@@ -1262,8 +1272,9 @@
                 alertModal({ messageHtml: 'Failed to delete family member' });
                 return;
             }
-            // Nothing to settle: the shared dialog asks as it always has.
-            if (question.calendars.length === 0 && question.solo_count === 0) {
+            // Nothing to settle or warn about: the shared dialog asks as it always has.
+            if (question.calendars.length === 0 && question.solo_count === 0
+                && question.connections.length === 0 && !question.last_alert_recipient) {
                 const confirmed = await confirmModal({
                     title: 'Delete family member',
                     messageHtml: `Delete <strong>${escapeHtml(name)}</strong>?`,
@@ -1393,7 +1404,33 @@
             }
             document.getElementById('member-delete-keep-label').textContent = packing.keep_label;
             document.getElementById('member-delete-remove-label').textContent = packing.remove_label;
+            renderMemberDeleteAccess(question);
             updateMemberDeleteButton();
+        }
+
+        // What the delete does to access (#380). Read-only, so it never holds
+        // Delete back: the connections they set up, the ones it disables
+        // first, then already-disabled OAuth and token ones; and a warning
+        // when nobody else gets access alerts.
+        function renderMemberDeleteAccess(question) {
+            const name = memberDelete.name;
+            const connections = question.connections;
+            const disabled = connections.filter(c => c.status !== 'enabled');
+            const sections = [
+                [`These will be disabled, since ${name} set them up:`, connections.filter(c => c.status === 'enabled')],
+                ["Already disabled; whoever signs in first after it's enabled will own it:", disabled.filter(c => c.auth_method !== 'token')],
+                ["Already disabled, and can't be turned back on:", disabled.filter(c => c.auth_method === 'token')],
+            ].filter(([, items]) => items.length);
+            const kind = c => (c.auth_method === 'token' ? 'Token' : 'OAuth');
+            document.getElementById('member-delete-connections').hidden = sections.length === 0;
+            document.getElementById('member-delete-connections-list').innerHTML = sections
+                .map(([line, items]) => `<p>${escapeHtml(line)}</p>`
+                    + items.map(c => `<p>${escapeHtml(c.name)} &middot; ${kind(c)}</p>`).join(''))
+                .join('');
+
+            document.getElementById('member-delete-alerts').hidden = !question.last_alert_recipient;
+            document.getElementById('member-delete-alerts-message').textContent =
+                `${name} is the only one who gets access alerts. After this, nobody will until someone is chosen under Settings → Claude (MCP).`;
         }
 
         function updateMemberDeleteButton() {

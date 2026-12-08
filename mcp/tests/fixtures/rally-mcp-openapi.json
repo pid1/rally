@@ -7800,7 +7800,7 @@
   },
   "/api/family/{member_id}/delete-question": {
    "get": {
-    "description": "Family members: Delete Question.\n\nWhat deleting this member would settle, given the answers so far (#361):\nthe calendars they own (each with its events from today on), how many\nevents only they are on, and the packing list question (``count`` ``0``\nwhen there is nothing to ask). Takes the answers ``DELETE`` does, and an\nunanswered calendar counts as staying. Writes nothing.",
+    "description": "Family members: Delete Question.\n\nWhat deleting this member would settle, given the answers so far (#361):\nthe calendars they own (each with its events from today on), how many\nevents only they are on, and the packing list question (``count`` ``0``\nwhen there is nothing to ask). Also the connections they authorized, which\nthe delete disables or leaves without a creator, and whether they are the\nlast access-alert recipient (#380). Takes the answers ``DELETE`` does, and\nan unanswered calendar counts as staying. Writes nothing.",
     "operationId": "family_delete_question",
     "parameters": [
      {

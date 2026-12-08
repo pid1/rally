@@ -37,6 +37,29 @@ def recipient_ids(db: Session) -> list[int]:
     return [int(i) for i in ids if str(i).isdigit()]
 
 
+def is_last_recipient(db: Session, member_id: int) -> bool:
+    """Whether the member is on the alert list and nobody else alive is (#380)."""
+    ids = recipient_ids(db)
+    if member_id not in ids:
+        return False
+    others = [i for i in ids if i != member_id]
+    return not (others and db.query(FamilyMember.id).filter(FamilyMember.id.in_(others)).first())
+
+
+def remove_recipient(db: Session, member_id: int) -> None:
+    """Take a deleted member off the alert list (#380). Does not commit.
+
+    ``send()`` looks the ids up fresh each time, and ``family_members`` ids are
+    not AUTOINCREMENT, so a member added later could otherwise take the id and
+    start receiving alerts nobody chose them for.
+    """
+    ids = recipient_ids(db)
+    if member_id not in ids:
+        return
+    db.get(Setting, RECIPIENTS_KEY).value = json.dumps(sorted(set(ids) - {member_id}))
+    db.flush()
+
+
 def audit_link(db: Session, request_id: str) -> str:
     row = db.get(Setting, BASE_URL_KEY)
     base = (row.value or "").rstrip("/") if row else ""

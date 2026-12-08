@@ -31,6 +31,8 @@ def _question(calendar_id, *, deleted=False, solo=False):
             if deleted or solo
             else {"count": 0, "message": "", "keep_label": "", "remove_label": ""}
         ),
+        "connections": [],
+        "last_alert_recipient": False,
     }
 
 
@@ -84,6 +86,8 @@ def test_the_modal_asks_for_every_answer_and_sends_them(browser, live_server):
             "Delete 1 event only Mom is on"
         )
         assert page.locator("#member-delete-packing-group").is_hidden()
+        assert page.locator("#member-delete-connections").is_hidden()
+        assert page.locator("#member-delete-alerts").is_hidden()
 
         # Moving needs somewhere to go before it is an answer.
         action.select_option("move")
@@ -113,5 +117,58 @@ def test_the_modal_asks_for_every_answer_and_sends_them(browser, live_server):
             "() => getComputedStyle(document.getElementById('member-delete-modal-overlay')).display === 'none'"
         )
         assert sent == [{"calendar": [f"{calendar_id}:delete"], "release": ["remove"]}]
+    finally:
+        context.close()
+
+
+def test_the_modal_lists_their_connections_and_the_last_alert_recipient(browser, live_server):
+    """#380: read-only blocks that say what the delete does to access, and
+    never hold Delete back. A member with no calendar opens the modal for them
+    alone."""
+    context = browser.new_context(viewport=DESKTOP)
+    page = context.new_page()
+    try:
+        page.goto(f"{live_server}/settings")
+        page.wait_for_selector("#family-list .editable-item")
+        mom = page.evaluate("() => familyMembers.find(m => m.name === 'Mom')")
+        body = {
+            "calendars": [],
+            "solo_count": 0,
+            "packing_lists": {"count": 0, "message": "", "keep_label": "", "remove_label": ""},
+            "connections": [
+                {"id": "a", "name": "Study <helper>", "auth_method": "oauth", "status": "enabled"},
+                {"id": "b", "name": "Homework timer", "auth_method": "token", "status": "enabled"},
+                {"id": "c", "name": "Old tablet", "auth_method": "oauth", "status": "disabled"},
+                {"id": "d", "name": "Chore bot", "auth_method": "token", "status": "disabled"},
+            ],
+            "last_alert_recipient": True,
+        }
+        page.route(
+            f"**/api/family/{mom['id']}/delete-question*",
+            lambda route: route.fulfill(
+                status=200, content_type="application/json", body=json.dumps(body)
+            ),
+        )
+
+        page.evaluate("id => confirmDeleteMember(id)", mom["id"])
+        page.wait_for_selector("#member-delete-connections:not([hidden])")
+
+        assert page.locator("#member-delete-connections-list p").all_inner_texts() == [
+            "These will be disabled, since Mom set them up:",
+            "Study <helper> · OAuth",
+            "Homework timer · Token",
+            "Already disabled; whoever signs in first after it's enabled will own it:",
+            "Old tablet · OAuth",
+            "Already disabled, and can't be turned back on:",
+            "Chore bot · Token",
+        ]
+        assert page.locator("#member-delete-alerts").is_visible()
+        assert page.locator("#member-delete-alerts-message").inner_text() == (
+            "Mom is the only one who gets access alerts. After this, nobody will until "
+            "someone is chosen under Settings → Claude (MCP)."
+        )
+        # Nothing to answer, so Delete is ready.
+        assert page.locator("#btn-member-delete-confirm").is_enabled()
+        page.locator("#btn-member-delete-cancel").click()
     finally:
         context.close()

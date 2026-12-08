@@ -13,9 +13,9 @@ The checks, in order, each a denial that is logged and alerted:
 1. the connection exists and is ``enabled`` (not ``disabled`` or ``revoked``);
 2. the caller's public IP is in its allowlist (empty means nowhere);
 3. its credential: a valid, unexpired bearer token for a ``token``
-   connection, or, for an ``oauth`` one, a Cloudflare Access identity that is
-   a household member and, once the connection is bound, the same member who
-   first signed in to it;
+   connection whose creator still exists (#380), or, for an ``oauth`` one, a
+   Cloudflare Access identity that is a household member and, once the
+   connection is bound, the same member who first signed in to it;
 4. on each API call, that the tool is one the connection may use and the
    route is one that tool may reach (``mcp_policy.call_denial``).
 
@@ -269,6 +269,15 @@ def authorize(
                 title="Rally: connection token rejected",
             )
         member = db.get(FamilyMember, conn.authorized_by) if conn.authorized_by else None
+        if member is None:
+            # Deleting the creator disables the connection and clears
+            # ``authorized_by``, and it can't be re-enabled (#380); this is the
+            # second guard, in case one ever is.
+            return Denial(
+                403,
+                "mcp.connection_disabled",
+                f"Connection {conn.name!r} can't be used: its creator was deleted",
+            )
         if conn.first_used_at is None:
             conn.first_used_at = now
             db.flush()
@@ -400,6 +409,85 @@ def record_denial(db: Session, denial: Denial) -> None:
         ),
         request_id=ctx.request_id,
     )
+
+
+# --- Alerts ------------------------------------------------------------------
+
+CHANGED_TITLE = "Rally: MCP connection changed"
+
+
+def alert(db: Session, title: str, message: str) -> None:
+    """An access alert under the current request. Send it after the commit."""
+    alerts.send(db, title=title, message=message, request_id=audit_context.current().request_id)
+
+
+def alert_changed(db: Session, conn: Connection, lines: list[str]) -> None:
+    """``Rally: MCP connection changed``, one sentence per change."""
+    alert(db, CHANGED_TITLE, f"Connection {conn.name!r}: " + " ".join(lines))
+
+
+# --- Deleting a member (#380) ----------------------------------------------------
+
+
+def authorized_by_member(db: Session, member_id: int) -> list[Connection]:
+    """Every connection the member authorized that isn't revoked."""
+    return (
+        db.query(Connection)
+        .filter(Connection.authorized_by == member_id, Connection.status != "revoked")
+        .order_by(Connection.created_at, Connection.id)
+        .all()
+    )
+
+
+def clear_member(db: Session, member_id: int) -> list[Connection]:
+    """Take a member being deleted off every connection and sign-in. Does not commit.
+
+    ``family_members`` ids are not AUTOINCREMENT, so a member added later
+    could take the id and, with it, the connections: Rally would accept their
+    OAuth sign-in on one, and name them for a token's calls. So each enabled
+    connection the member authorized is disabled (a ``connection.updated``
+    event each), every connection they authorized loses ``authorized_by``,
+    and their sign-ins lose ``family_member_id`` (each keeps its email). A
+    disabled OAuth connection can be re-enabled and binds to whoever signs in
+    first; a token one can't be (``PUT /api/connections/{id}`` refuses).
+
+    Returns the connections it disabled, for ``alert_member_deleted`` once
+    the delete is committed.
+    """
+    disabled: list[Connection] = []
+    for conn in (
+        db.query(Connection)
+        .filter(Connection.authorized_by == member_id)
+        .order_by(Connection.created_at, Connection.id)
+        .all()
+    ):
+        if conn.status == "enabled":
+            conn.status = "disabled"
+            disabled.append(conn)
+        conn.authorized_by = None
+    db.query(McpConnection).filter(McpConnection.family_member_id == member_id).update(
+        {McpConnection.family_member_id: None}, synchronize_session=False
+    )
+    db.flush()
+    for conn in disabled:
+        recorder.record(
+            db,
+            commit=False,
+            action="connection.updated",
+            entity_type="connections",
+            entity_id=conn.id,
+            before={"status": "enabled"},
+            after={"status": "disabled"},
+        )
+    return disabled
+
+
+def alert_member_deleted(db: Session, disabled: list[Connection], member_name: str) -> None:
+    """One ``Rally: MCP connection changed`` per connection ``clear_member`` disabled."""
+    for conn in disabled:
+        alert_changed(
+            db, conn, [f"Now {conn.status}.", f"{member_name}, who set it up, was deleted."]
+        )
 
 
 def describe(conn: Connection, catalog: dict[str, mcp_policy.ToolInfo]) -> dict:

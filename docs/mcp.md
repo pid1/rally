@@ -122,7 +122,7 @@ without one. Each has:
 | **Permissions** | A preset, then adjusted tool by tool (which makes it **Custom**) |
 | **Allowed from** | IP addresses or CIDR ranges. **Empty means nowhere.** Buttons add a provider's published ranges |
 | **Status** | **Enabled**, **Disabled** (refuses everything, can be re-enabled) or **Revoked** (for good; a token is forgotten) |
-| **Authorized by** | The member who completed OAuth on it, or who created its token |
+| **Authorized by** | The member who completed OAuth on it, or who created its token. Deleting that member disables the connection and clears this: an OAuth one can be enabled again and goes to whoever signs in first; a token one can't (revoke it and create a new token) |
 
 A new connection starts **disabled**, and the global MCP switch in Settings
 stays off by default as before: nothing works until both are on.
@@ -518,7 +518,7 @@ signed in to it.
 |---|---|
 | claude.ai: "Your account was authorized, but no MCP server was found at the provided URL" | The connector URL is not a connection's full endpoint. Remove the connector and add it again with the URL from the Connections page. |
 | `403` and `mcp.connection_unknown` in the audit log | The URL names no connection Rally has (or it is the legacy `/mcp` on an install without one). Create the connection first. |
-| `403` and `mcp.connection_disabled` / `mcp.connection_revoked` | Enable it on the Connections page (a revoked one has to be created again). |
+| `403` and `mcp.connection_disabled` / `mcp.connection_revoked` | Enable it on the Connections page (a revoked one has to be created again). A token connection whose creator was deleted can't be enabled: revoke it and create a new token. |
 | `403` and `mcp.ip_rejected` | The caller's address is not on the connection's allowlist (empty means nowhere). Add it, or the provider's preset. If the rejected address is a Docker one (`172.…`), rally-mcp is not recognising cloudflared: check `RALLY_MCP_TRUSTED_PROXIES` and the cloudflared container's name. |
 | `403` and `mcp.connection_mismatch` | Someone else already signed in to that OAuth connection. Each person creates their own. |
 | `401` and `connection.token_rejected` | Wrong, revoked or expired token on a token connection. Create a new connection for a new token. |

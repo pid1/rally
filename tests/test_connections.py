@@ -435,6 +435,58 @@ def test_resolve_needs_the_service_secret(client, household):
     assert response.status_code == 403
 
 
+def test_a_token_whose_creator_was_deleted_cannot_be_enabled(client, db_session, household, pushes):
+    """#380: deleting the creator clears ``authorized_by``, and nothing sets it
+    again, so the household revokes it and makes a new token instead."""
+    conn = add_token_connection(db_session, household["jon"], status="disabled")
+    conn.authorized_by = None
+    db_session.commit()
+
+    response = client.put(f"/api/connections/{conn.id}", json={"status": "enabled"})
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "This token's creator was deleted. Revoke it and create a new token."
+    )
+    db_session.expire_all()
+    assert db_session.get(Connection, conn.id).status == "disabled"
+    assert events(db_session, action="connection.updated") == []
+
+    # It can still be renamed, kept disabled, and revoked.
+    assert client.put(f"/api/connections/{conn.id}", json={"name": "Old timer"}).status_code == 200
+    assert client.put(f"/api/connections/{conn.id}", json={"status": "disabled"}).status_code == 200
+    assert client.post(f"/api/connections/{conn.id}/revoke").status_code == 200
+
+
+def test_an_oauth_connection_with_no_owner_can_be_enabled(client, db_session, household):
+    """Its next sign-in binds it, as on a connection nobody has used yet."""
+    conn = add_connection(db_session, status="disabled", authorized_by=None)
+    response = client.put(f"/api/connections/{conn.id}", json={"status": "enabled"})
+    assert response.status_code == 200
+    assert response.json()["status"] == "enabled"
+
+
+def test_a_token_whose_creator_was_deleted_is_refused(client, db_session, household, pushes):
+    """The second guard: enabled some other way, it still doesn't work."""
+    add_token_connection(db_session, household["jon"], authorized_by=None)
+    denied = resolve(
+        client,
+        connection_id="c-phone",
+        email=None,
+        token="rly_phone-token",
+        client_ip="203.0.113.5",
+    )
+    assert denied["allowed"] is False
+    assert denied["action"] == "mcp.connection_disabled"
+    assert denied["reason"] == "Connection 'Phone agent' can't be used: its creator was deleted"
+    # The token itself is checked first: a wrong one is still a rejected token.
+    wrong = resolve(
+        client, connection_id="c-phone", email=None, token="rly_guess", client_ip="203.0.113.5"
+    )
+    assert wrong["action"] == "connection.token_rejected"
+    db_session.expire_all()
+    assert db_session.get(Connection, "c-phone").first_used_at is None
+
+
 def test_token_first_use_rejection_and_expiry(client, db_session, household, pushes):
     add_token_connection(db_session, household["jon"])
     ok = resolve(
