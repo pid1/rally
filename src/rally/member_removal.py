@@ -9,10 +9,10 @@ A member owns calendars and is on events. Deleting them settles both:
 - **The events only they are on** can be deleted (``solo``). An event counts
   when it has an occurrence from today on with the member on it, and only
   they are on its upcoming occurrences; acting on it deletes the whole series.
-- **Every attendee row of theirs goes**, past dates included. Rally ignores a
-  row for a member who no longer exists, but ``family_members`` ids are not
-  AUTOINCREMENT, so a member added later could take the id, and the rows
-  with it. A list it leaves with nobody gets its calendar's owner.
+- **Every attendee row of theirs goes**, past dates included, so every event
+  keeps at least one attendee who exists: a list it leaves with nobody gets
+  its calendar's owner. (A member's id is never reused, #379, so a row left
+  behind would name nobody rather than somebody new.)
 
 Deleting events takes their packing lists off days. A day nobody else uses is
 the #313 question, asked once for the whole delete (``ReleaseNeeded``) until
