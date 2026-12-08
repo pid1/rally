@@ -3,7 +3,7 @@
 {% block title %}Previous Packing Lists{% endblock %}
 {% block subtitle %}Previous Packing Lists{% endblock %}
 {% block head %}
-<script src="/static/phone_links.js?v={{ css_version }}"></script>
+<script src="{{ static_url('phone_links.js') }}"></script>
 {% endblock %}
 
 {% block content %}
@@ -48,9 +48,9 @@
         </div>
     </div>
 
-    <script src="/static/archive_list.js?v={{ css_version }}"></script>
-    <script src="/static/list_group.js?v={{ css_version }}"></script>
-    <script src="/static/packing_lists.js?v={{ css_version }}"></script>
+    <script src="{{ static_url('archive_list.js') }}"></script>
+    <script src="{{ static_url('list_group.js') }}"></script>
+    <script src="{{ static_url('packing_lists.js') }}"></script>
     <script>
         const LOCAL_TIMEZONE = {{ local_timezone | tojson }};
         const today = todayLocal(LOCAL_TIMEZONE);

@@ -3,8 +3,8 @@
 {% block title %}Packing Lists{% endblock %}
 {% block subtitle %}Packing Lists{% endblock %}
 {% block head %}
-<script src="/static/phone_links.js?v={{ css_version }}"></script>
-<script src="/static/recurrence_form.js?v={{ css_version }}"></script>
+<script src="{{ static_url('phone_links.js') }}"></script>
+<script src="{{ static_url('recurrence_form.js') }}"></script>
 {% endblock %}
 
 {% block content %}
@@ -389,10 +389,10 @@
         </div>
     </div>
 
-    <script src="/static/list_group.js?v={{ css_version }}"></script>
-    <script src="/static/drag_reorder.js?v={{ css_version }}"></script>
-    <script src="/static/autocomplete.js?v={{ css_version }}"></script>
-    <script src="/static/packing_lists.js?v={{ css_version }}"></script>
+    <script src="{{ static_url('list_group.js') }}"></script>
+    <script src="{{ static_url('drag_reorder.js') }}"></script>
+    <script src="{{ static_url('autocomplete.js') }}"></script>
+    <script src="{{ static_url('packing_lists.js') }}"></script>
     <script>
         const { EVERYONE, NO_BAG, itemCount,
             packDaysLabel, viewSections, templateSectionCountLabel, bagRowHtml, changeBagsHtml,
