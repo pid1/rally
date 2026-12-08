@@ -732,3 +732,110 @@ def test_no_connection_changes_when_the_delete_is_refused(
     assert _alert_ids(db_session) == [mom["id"], jake["id"]]
     assert _updated_events(db_session) == []
     assert pushes == before_pushes
+
+
+# --- Connections that act for them (#378) ---------------------------------------
+
+
+@pytest.fixture
+def acting_connections(db_session, mom, dad, jake):
+    """Connections Mom set up for Jake, one Jake set up for himself, and one
+    acting for Dad. ``c-both`` is authorized by and acts for Jake."""
+    _connection(
+        db_session,
+        "c-study",
+        "Jake's study helper",
+        "token",
+        "enabled",
+        mom["id"],
+        acts_for=jake["id"],
+        calendar_id=jake["calendar_id"],
+    )
+    _connection(
+        db_session, "c-old", "Old tutor", "oauth", "disabled", mom["id"], acts_for=jake["id"]
+    )
+    _connection(
+        db_session, "c-both", "Jake's Claude", "oauth", "enabled", jake["id"], acts_for=jake["id"]
+    )
+    _connection(
+        db_session, "c-gone", "Retired agent", "token", "revoked", mom["id"], acts_for=jake["id"]
+    )
+    _connection(
+        db_session,
+        "c-dad",
+        "Dentist voice agent",
+        "token",
+        "enabled",
+        mom["id"],
+        acts_for=dad["id"],
+    )
+
+
+def _acting_state(db_session):
+    db_session.expire_all()
+    return {
+        conn.id: (conn.status, conn.authorized_by, conn.acts_for, conn.calendar_id)
+        for conn in db_session.query(Connection).order_by(Connection.id).all()
+    }
+
+
+def test_deleting_a_member_disables_the_connections_that_act_for_them(
+    client, db_session, acting_connections, mom, dad, jake, pushes
+):
+    _alert_on(db_session, mom)
+
+    response = _delete(client, jake, f"{jake['calendar_id']}:delete")
+    assert response.status_code == 204, response.text
+
+    assert _acting_state(db_session) == {
+        "c-both": ("disabled", None, None, None),
+        "c-dad": ("enabled", mom["id"], dad["id"], None),
+        "c-gone": ("revoked", mom["id"], None, None),
+        "c-old": ("disabled", mom["id"], None, None),
+        "c-study": ("disabled", mom["id"], None, None),
+    }
+    # One event per connection, every change in it: the one Jake both set up
+    # and was acted for is disabled once, not twice.
+    updated = _updated_events(db_session)
+    assert [(e.entity_id, e.before, e.after) for e in updated] == [
+        (
+            "c-study",
+            {"status": "enabled", "acts_for": "Jake", "calendar_id": jake["calendar_id"]},
+            {"status": "disabled", "acts_for": "Everyone", "calendar_id": None},
+        ),
+        ("c-old", {"acts_for": "Jake"}, {"acts_for": "Everyone"}),
+        (
+            "c-both",
+            {"status": "enabled", "acts_for": "Jake"},
+            {"status": "disabled", "acts_for": "Everyone"},
+        ),
+        ("c-gone", {"acts_for": "Jake"}, {"acts_for": "Everyone"}),
+    ]
+    # One alert per connection still in use, naming Jake; none for the revoked one.
+    assert [p["message"].split("\n")[0] for p in pushes] == [
+        'Connection "Jake\'s study helper": Now disabled. Acts for: Jake -> Everyone. '
+        "Jake, who it acted for, was deleted.",
+        "Connection 'Old tutor': Acts for: Jake -> Everyone. Jake, who it acted for, was deleted.",
+        'Connection "Jake\'s Claude": Now disabled. Acts for: Jake -> Everyone. '
+        "Jake, who set it up and who it acted for, was deleted.",
+    ]
+    assert {p["title"] for p in pushes} == {"Rally: MCP connection changed"}
+
+
+def test_a_refused_delete_leaves_the_connections_that_act_for_them(
+    client, db_session, acting_connections, mom, jake, pushes
+):
+    _alert_on(db_session, mom)
+    before = _acting_state(db_session)
+    assert _delete(client, jake).status_code == 422
+    assert _acting_state(db_session) == before
+    assert _updated_events(db_session) == []
+    assert pushes == []
+
+
+def test_the_delete_question_does_not_name_connections_that_act_for_them(
+    client, acting_connections, jake
+):
+    """The page reads those from GET /api/connections, which MCP can't reach;
+    the delete question lists only what Jake set up himself (#380)."""
+    assert [c["id"] for c in _question(client, jake)["connections"]] == ["c-both"]

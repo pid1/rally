@@ -25,7 +25,8 @@ from rally.audit import context as audit_context
 from rally.audit import mcp_policy, recorder
 from rally.audit.middleware import mcp_enabled
 from rally.database import get_db
-from rally.models import Connection, FamilyMember, McpConnection, Setting
+from rally.models import Calendar, Connection, FamilyMember, McpConnection, Setting
+from rally.routers.events import _require_native_calendar
 from rally.templating import templates
 from rally.utils.timezone import now_utc
 
@@ -72,6 +73,7 @@ def _view(db: Session, conn: Connection, catalog, members: dict[int, str]) -> di
         "legacy": conn.legacy,
         "authorized_by": members.get(conn.authorized_by) if conn.authorized_by else None,
         "authorized_by_id": conn.authorized_by,
+        **connections.acts_for_view(db, conn),
         "endpoint_path": path,
         "endpoint_url": f"{base}{path}" if base else None,
         "token_hint": conn.token_hint,
@@ -113,6 +115,39 @@ def _resolve_permissions(preset: str, tools: list[str] | None, catalog) -> tuple
     return "custom", sorted(chosen)
 
 
+ACTS_FOR_REQUIRED = "Choose who this connection acts for."
+
+
+def _acts_for(db: Session, acts_for: int | None) -> FamilyMember | None:
+    """The member a connection is to act for; None is ``Everyone``. 422 if unknown."""
+    if acts_for is None:
+        return None
+    member = db.get(FamilyMember, acts_for)
+    if member is None:
+        raise HTTPException(
+            status_code=422, detail="Choose the household member this connection acts for"
+        )
+    return member
+
+
+def _calendar(db: Session, member: FamilyMember | None, calendar_id: int | None) -> int | None:
+    """A connection's ``calendar_id``: a Rally calendar, and the member's own when
+    it acts for one (any Rally calendar for ``Everyone``). None is the default."""
+    calendar = _require_native_calendar(db, calendar_id)
+    if calendar is None:
+        return None
+    if member is not None and calendar.family_member_id != member.id:
+        raise HTTPException(
+            status_code=422, detail=f"Choose one of {member.name}'s Rally calendars"
+        )
+    return calendar.id
+
+
+def _calendar_label(db: Session, calendar_id: int | None) -> str:
+    calendar = db.get(Calendar, calendar_id) if calendar_id is not None else None
+    return repr(calendar.label) if calendar else "the default"
+
+
 def _allowlist(entries: list[str]) -> list[str]:
     try:
         return connections.parse_allowlist(entries)
@@ -151,6 +186,14 @@ def list_connections(request: Request, db: Session = Depends(get_db)):
             for t in sorted(catalog.values(), key=lambda t: (t.label, t.scope, t.name))
         ],
         "members": [{"id": mid, "name": name} for mid, name in sorted(members.items())],
+        # For the modal's Calendar field (#378): every Rally calendar and its owner.
+        "calendars": [
+            {"id": c.id, "label": c.label, "family_member_id": c.family_member_id}
+            for c in db.query(Calendar)
+            .filter(Calendar.cal_type == "native")
+            .order_by(Calendar.id.asc())
+            .all()
+        ],
         "connections": [_view(db, c, catalog, members) for c in rows],
     }
 
@@ -166,6 +209,11 @@ class ConnectionCreate(BaseModel):
     # the form asks), and how long it lasts; None is until revoked.
     authorized_by: int | None = None
     expires_in_days: int | None = Field(default=None, ge=1, le=3650)
+    # Who it works for (#378): a member's id, or null for Everyone. Required:
+    # leaving the key out is a 422. ``calendar_id`` is a Rally calendar of
+    # theirs (any one for Everyone), or null for the default.
+    acts_for: int | None = None
+    calendar_id: int | None = None
 
 
 @router.post("/api/connections", status_code=201)
@@ -178,6 +226,10 @@ def create_connection(payload: ConnectionCreate, request: Request, db: Session =
     preset, tools = _resolve_permissions(payload.preset, payload.tools, catalog)
     allowlist = _allowlist(payload.ip_allowlist)
     members = {m.id: m.name for m in db.query(FamilyMember).all()}
+    if "acts_for" not in payload.model_fields_set:
+        raise HTTPException(status_code=422, detail=ACTS_FOR_REQUIRED)
+    acts_for = _acts_for(db, payload.acts_for)
+    calendar_id = _calendar(db, acts_for, payload.calendar_id)
 
     conn = Connection(
         id=connections.new_connection_id(),
@@ -188,6 +240,8 @@ def create_connection(payload: ConnectionCreate, request: Request, db: Session =
         ip_allowlist=allowlist,
         status="enabled" if payload.enabled else "disabled",
         legacy=False,
+        acts_for=acts_for.id if acts_for else None,
+        calendar_id=calendar_id,
     )
     token = None
     if payload.auth_method == "token":
@@ -216,6 +270,8 @@ def create_connection(payload: ConnectionCreate, request: Request, db: Session =
         "tools": sorted(connections.permitted_tools(conn, catalog)),
         "ip_allowlist": allowlist,
         "status": conn.status,
+        "acts_for": connections.acts_for_name(db, conn),
+        "calendar_id": conn.calendar_id,
     }
     recorder.record(
         db,
@@ -243,7 +299,8 @@ def create_connection(payload: ConnectionCreate, request: Request, db: Session =
         db,
         "Rally: MCP connection created" + (" with a token" if token else ""),
         f"Connection {conn.name!r} ({conn.auth_method}, {connections.PRESETS[conn.preset]}) "
-        f"was created, {conn.status}.\nAllowed from: {', '.join(allowlist) or 'nowhere'}"
+        f"was created, {conn.status}.\nActs for {summary['acts_for']}.\n"
+        f"Allowed from: {', '.join(allowlist) or 'nowhere'}"
         + (f"\nToken created by {members[conn.authorized_by]}." if token else ""),
     )
     body = _view(db, conn, catalog, members)
@@ -258,6 +315,11 @@ class ConnectionUpdate(BaseModel):
     tools: list[str] | None = None
     ip_allowlist: list[str] | None = None
     status: str | None = None  # enabled | disabled; revoking has its own route
+    # Sent means change it (#378): ``acts_for`` null is Everyone, ``calendar_id``
+    # null the default. Changing ``acts_for`` clears ``calendar_id`` unless the
+    # same request sends one.
+    acts_for: int | None = None
+    calendar_id: int | None = None
 
 
 class PublicUrl(BaseModel):
@@ -291,19 +353,38 @@ def _get(db: Session, connection_id: str) -> Connection:
 def update_connection(
     connection_id: str, payload: ConnectionUpdate, request: Request, db: Session = Depends(get_db)
 ):
-    """Rename, change permissions or the allowlist, enable or disable."""
+    """Rename, change permissions, the allowlist or who it acts for, enable or disable."""
     _refuse_mcp()
     conn = _get(db, connection_id)
     if conn.status == "revoked":
         raise HTTPException(status_code=409, detail="A revoked connection cannot be changed")
     catalog = mcp_policy.tool_catalog(request.app)
-    before = {
-        "name": conn.name,
-        "preset": conn.preset,
-        "tools": sorted(connections.permitted_tools(conn, catalog)),
-        "ip_allowlist": list(conn.ip_allowlist or []),
-        "status": conn.status,
-    }
+
+    def snapshot() -> dict:
+        return {
+            "name": conn.name,
+            "preset": conn.preset,
+            "tools": sorted(connections.permitted_tools(conn, catalog)),
+            "ip_allowlist": list(conn.ip_allowlist or []),
+            "status": conn.status,
+            "acts_for": connections.acts_for_name(db, conn),
+            "calendar_id": conn.calendar_id,
+        }
+
+    before = snapshot()
+    sent = payload.model_fields_set
+    if "acts_for" in sent or "calendar_id" in sent:
+        member = (
+            _acts_for(db, payload.acts_for)
+            if "acts_for" in sent
+            else connections.member_of(db, conn)
+        )
+        new_acts_for = member.id if member else None
+        if "calendar_id" in sent:
+            conn.calendar_id = _calendar(db, member, payload.calendar_id)
+        elif new_acts_for != conn.acts_for:
+            conn.calendar_id = None
+        conn.acts_for = new_acts_for
     if payload.name is not None:
         conn.name = payload.name.strip()
     if payload.preset is not None or payload.tools is not None:
@@ -329,13 +410,7 @@ def update_connection(
                 detail="This token's creator was deleted. Revoke it and create a new token.",
             )
         conn.status = payload.status
-    after = {
-        "name": conn.name,
-        "preset": conn.preset,
-        "tools": sorted(connections.permitted_tools(conn, catalog)),
-        "ip_allowlist": list(conn.ip_allowlist or []),
-        "status": conn.status,
-    }
+    after = snapshot()
     changed = {k for k in after if after[k] != before[k]}
     db.flush()
     if changed:
@@ -362,6 +437,13 @@ def update_connection(
             lines.append(f"Allowed from: {', '.join(after['ip_allowlist']) or 'nowhere'}.")
         if "name" in changed:
             lines.append(f"Renamed from {before['name']!r}.")
+        if "acts_for" in changed:
+            lines.append(f"Acts for: {before['acts_for']} -> {after['acts_for']}.")
+        if "calendar_id" in changed:
+            lines.append(
+                f"Calendar: {_calendar_label(db, before['calendar_id'])} -> "
+                f"{_calendar_label(db, after['calendar_id'])}."
+            )
         connections.alert_changed(db, conn, lines)
     members = {m.id: m.name for m in db.query(FamilyMember).all()}
     return _view(db, conn, catalog, members)

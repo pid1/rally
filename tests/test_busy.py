@@ -985,3 +985,99 @@ def test_busy_only_token_connection_end_to_end(client, family, db_session, mock_
         headers={**full, "X-Rally-Mcp-Tool": "check_availability"},
     )
     assert response.status_code == 200, response.text
+
+
+# --- Who the connection acts for (#378) ----------------------------------------------
+
+
+def acts_for(db, member, connection="conn-phone", calendar=None):
+    conn = db.get(Connection, connection)
+    conn.acts_for = member.id if member else None
+    conn.calendar_id = calendar.id if calendar else None
+    db.commit()
+
+
+@pytest.fixture
+def busy_day(family, make_event):
+    """Jon busy 9-10, Emma busy 14-15 on Thursday."""
+    make_event("Jon's", start="2026-10-29T09:00", end="2026-10-29T10:00", calendar=family.jon_cal)
+    make_event("Emma's", start="2026-10-29T14:00", end="2026-10-29T15:00", calendar=family.emma_cal)
+    return family
+
+
+JONS_HOUR = ("2026-10-29T09:00:00-05:00", "2026-10-29T10:00:00-05:00")
+EMMAS_HOUR = ("2026-10-29T14:00:00-05:00", "2026-10-29T15:00:00-05:00")
+
+
+def test_naming_nobody_asks_about_the_member_it_acts_for(client, busy_day, db_session):
+    acts_for(db_session, busy_day.jon)
+    assert blocks(availability(client, *DAY)) == [JONS_HOUR]
+    acts_for(db_session, busy_day.emma)
+    assert blocks(availability(client, *DAY)) == [EMMAS_HOUR]
+
+
+def test_an_everyone_connection_asks_about_the_whole_family(client, busy_day, db_session):
+    acts_for(db_session, None)
+    assert blocks(availability(client, *DAY)) == [JONS_HOUR, EMMAS_HOUR]
+
+
+def test_named_members_and_everyone_override_the_default(client, busy_day, db_session):
+    acts_for(db_session, busy_day.jon)
+    assert blocks(availability(client, *DAY, members=["Emma"])) == [EMMAS_HOUR]
+    assert blocks(availability(client, *DAY, members=["Everyone"])) == [JONS_HOUR, EMMAS_HOUR]
+    assert blocks(availability(client, *DAY, members=["everyone"])) == [JONS_HOUR, EMMAS_HOUR]
+
+
+def test_everyone_with_other_names_is_refused_without_naming_anyone(client, busy_day, db_session):
+    acts_for(db_session, busy_day.jon)
+    response = availability(client, *DAY, members=["Everyone", "Emma"])
+    assert response.status_code == 422
+    assert response.json()["detail"] == busy_router.EVERYONE_WITH_OTHERS
+    assert "Jon" not in response.text and "Emma" not in response.text
+    assert slots(client, members=["Emma", "Everyone"]).status_code == 422
+    assert book(client, members=["Everyone", "Jon"]).status_code == 422
+
+
+def test_free_slots_default_to_the_member_it_acts_for(client, busy_day, db_session):
+    acts_for(db_session, busy_day.emma)
+    offered = slot_list(slots(client, max_results=10))
+    assert ("09:00", "10:00") in offered and ("14:00", "15:00") not in offered
+    everyone = slot_list(slots(client, members=["Everyone"], max_results=10))
+    assert ("09:00", "10:00") not in everyone and ("14:00", "15:00") not in everyone
+
+
+def test_a_booking_naming_nobody_is_for_the_member_on_their_calendar(client, busy_day, db_session):
+    """Acting for Emma, Jon's 9:00 doesn't block a booking, and it lands on
+    Emma's calendar with Emma on it, not on Jon's (the lowest id, the old
+    default)."""
+    acts_for(db_session, busy_day.emma)
+    assert busy_day.jon_cal.id < busy_day.emma_cal.id
+    response = book(client, start=JONS_HOUR[0], end=JONS_HOUR[1])
+    assert response.status_code == 201, response.text
+    [event] = booked(db_session)
+    assert event.calendar_id == busy_day.emma_cal.id
+    attendees = db_session.query(EventAttendee).filter_by(event_id=event.id).all()
+    assert [a.family_member_id for a in attendees] == [busy_day.emma.id]
+    # Her own busy time still refuses one.
+    assert book(client, start=EMMAS_HOUR[0], end=EMMAS_HOUR[1]).status_code == 409
+
+
+def test_a_booking_goes_on_the_connections_calendar(client, busy_day, db_session):
+    second = Calendar(
+        label="Jon's Work", url="", family_member_id=busy_day.jon.id, cal_type="native"
+    )
+    db_session.add(second)
+    db_session.commit()
+    acts_for(db_session, busy_day.jon, calendar=second)
+    assert (
+        book(client, start="2026-10-29T16:00:00-05:00", end="2026-10-29T17:00:00-05:00").status_code
+        == 201
+    )
+    [event] = booked(db_session)
+    assert event.calendar_id == second.id
+
+
+def test_a_booking_for_everyone_checks_the_whole_family(client, busy_day, db_session):
+    acts_for(db_session, busy_day.jon)
+    assert book(client, members=["Everyone"]).status_code == 409
+    assert book(client, members=["Jon"]).status_code == 201

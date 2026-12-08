@@ -129,6 +129,7 @@ def test_create_an_oauth_connection(client, db_session, household, pushes):
             "auth_method": "oauth",
             "preset": "full",
             "ip_allowlist": ["160.79.104.0/21", " 153.61.208.0/20 "],
+            "acts_for": None,
         },
     )
     assert response.status_code == 201, response.text
@@ -156,6 +157,7 @@ def test_a_token_is_shown_once_and_stored_hashed(client, db_session, household, 
             "authorized_by": household["jon"].id,
             "expires_in_days": 30,
             "enabled": True,
+            "acts_for": household["jon"].id,
         },
     )
     assert response.status_code == 201, response.text
@@ -177,8 +179,15 @@ def test_a_token_is_shown_once_and_stored_hashed(client, db_session, household, 
 
 
 def test_a_token_needs_its_creator_and_the_service_secret(client, household, monkeypatch):
-    base = {"name": "Agent", "auth_method": "token", "ip_allowlist": ["203.0.113.0/24"]}
-    assert client.post("/api/connections", json=base).status_code == 422
+    base = {
+        "name": "Agent",
+        "auth_method": "token",
+        "ip_allowlist": ["203.0.113.0/24"],
+        "acts_for": None,
+    }
+    response = client.post("/api/connections", json=base)
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Choose the household member creating this token"
     monkeypatch.delenv("RALLY_MCP_SERVICE_TOKEN")
     response = client.post("/api/connections", json={**base, "authorized_by": household["jon"].id})
     assert response.status_code == 409

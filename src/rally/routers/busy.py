@@ -45,7 +45,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from rally.audit import context as audit_context
+from rally import connections as connection_rules
 from rally.audit import recorder
 from rally.calendars import attendees as event_attendees
 from rally.calendars import busy as busy_calc
@@ -84,6 +84,10 @@ TIME_FORMAT_ERROR = (
     "Times must be ISO 8601 with a UTC offset, for example 2026-11-05T14:00:00-06:00"
 )
 UNKNOWN_MEMBER = "Unknown family member"
+# ``Everyone`` is the whole household (#378); with names beside it, it is
+# refused like an unknown name, and as fixed a string.
+EVERYONE = connection_rules.EVERYONE
+EVERYONE_WITH_OTHERS = "Everyone can't be combined with family members"
 UNAVAILABLE = "Availability is temporarily unavailable. Try again later."
 NOT_AVAILABLE = "That time is not available"
 
@@ -98,10 +102,7 @@ def _connection_id() -> str | None:
     audit middleware has already checked it is enabled, allowed from this IP and
     holding this tool, so bookings are tagged with it.
     """
-    ctx = audit_context.current()
-    if ctx.source != audit_context.SOURCE_MCP or ctx.actor_type != audit_context.ACTOR_MCP:
-        return None
-    return ctx.connection_id
+    return connection_rules.request_connection_id()
 
 
 def _require_connection() -> str:
@@ -201,9 +202,21 @@ def _time_of_day(value: str | None, default: time) -> time:
 
 
 def _members(db: Session, names: list[str] | None) -> tuple[set[str] | None, list[int]]:
-    """Lowercased names to filter on, and their member ids. ``None`` means everyone."""
+    """Lowercased names to filter on, and their member ids. ``None`` means everyone.
+
+    Naming nobody asks about the member the connection acts for, or the whole
+    household for one that acts for ``Everyone`` (#378). ``["Everyone"]`` (any
+    case) is the whole household whoever the connection acts for.
+    """
     wanted = [n.strip() for n in names or [] if n and n.strip()]
     if not wanted:
+        member = connection_rules.acting_member(db)
+        if member is None:
+            return None, []
+        return {member.name.strip().lower()}, [member.id]
+    if any(n.lower() == EVERYONE.lower() for n in wanted):
+        if len(wanted) > 1:
+            raise HTTPException(status_code=422, detail=EVERYONE_WITH_OTHERS)
         return None, []
     if len(wanted) > MAX_MEMBERS or any(len(n) > CONTACT_NAME_MAX for n in wanted):
         raise HTTPException(status_code=422, detail=UNKNOWN_MEMBER)
@@ -308,7 +321,13 @@ def _record(db: Session, action: str, *, commit: bool = True, **after) -> None:
 def check_availability(
     start: str = Query(..., max_length=40, description="ISO 8601 with offset"),
     end: str = Query(..., max_length=40, description="ISO 8601 with offset, exclusive"),
-    members: list[str] = Query(default=[], description="Family member names; omit for everyone"),
+    members: list[str] = Query(
+        default=[],
+        description=(
+            "Family member names, or Everyone; omit for the member the connection acts for "
+            "(the whole family if it acts for Everyone)"
+        ),
+    ),
     connection: str = Depends(read_limited),
     db: Session = Depends(get_db),
 ):
@@ -339,7 +358,13 @@ def find_free_slots(
     window_start: str = Query(..., max_length=40, description="ISO 8601 with offset"),
     window_end: str = Query(..., max_length=40, description="ISO 8601 with offset"),
     duration_minutes: int = Query(..., ge=MIN_DURATION_MINUTES, le=MAX_DURATION_MINUTES),
-    members: list[str] = Query(default=[]),
+    members: list[str] = Query(
+        default=[],
+        description=(
+            "Family member names, or Everyone; omit for the member the connection acts for "
+            "(the whole family if it acts for Everyone)"
+        ),
+    ),
     earliest_time: str | None = Query(None, max_length=5, description="HH:MM local, default 08:00"),
     latest_time: str | None = Query(None, max_length=5, description="HH:MM local, default 18:00"),
     weekdays_only: bool = Query(False),
@@ -456,7 +481,8 @@ def book_appointment(
         if any(b.start < booking.end and b.end > booking.start for b in busy):
             raise HTTPException(status_code=409, detail=NOT_AVAILABLE)
 
-        calendar = _default_native_calendar(db)
+        # The connection's calendar (#378), else where it always went.
+        calendar = connection_rules.acting_calendar(db) or _default_native_calendar(db)
         confirmation_id, digest = _new_confirmation(db)
         local_start = booking.start.astimezone(tz)
         local_end = booking.end.astimezone(tz)

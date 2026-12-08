@@ -209,7 +209,7 @@ def resolve_connection(payload: ResolveRequest, request: Request, db: Session = 
     catalog = mcp_policy.tool_catalog(request.app)
     return {
         "allowed": True,
-        "connection": connections.describe(conn, catalog),
+        "connection": connections.describe(db, conn, catalog),
         "member": member.name if member else None,
         "request_id": ctx.request_id,
     }

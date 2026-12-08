@@ -228,12 +228,12 @@ def delete_family_member(
     owned on a packing list becomes Everyone's. Every enabled connection
     they authorized is disabled, every connection they authorized loses
     them, their sign-ins keep only their email, and they leave the
-    access-alert list (#380); each connection disabled is alerted once the
-    delete is committed.
+    access-alert list (#380). Every connection that acts for them is
+    disabled, acts for Everyone and loses its calendar (#378). Each
+    connection changed is alerted once the delete is committed.
     """
     db_member = _load_member(db, member_id)
     tz_name = local_timezone_name(db)
-    name = db_member.name
     try:
         removed = member_removal.delete_member(
             db,
@@ -253,7 +253,7 @@ def delete_family_member(
             status_code=409, detail=member_removal.release_question(exc.releases)
         ) from exc
     db.commit()
-    connections.alert_member_deleted(db, removed.disabled_connections, name)
+    connections.alert_member_deleted(db, removed.changed_connections)
     return None
 
 

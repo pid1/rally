@@ -45,7 +45,11 @@ ISO_WITH_OFFSET = Field(
 MEMBERS = Field(
     default=None,
     max_length=10,
-    description="Family members' first names to consider; omit for the whole family",
+    description=(
+        'Family members\' first names to consider, or ["Everyone"] for the whole family. '
+        "Omit for the member this connection acts for (the whole family if it acts for "
+        "Everyone)"
+    ),
 )
 
 # What a voice agent hears when Rally says no. Rally's own messages are fixed
@@ -86,8 +90,9 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
         description=(
             "Check when the family is busy or free between two times (at most 60 days apart, "
             "within the next 180 days). Returns only merged busy blocks and the free blocks "
-            "between them, on 15-minute boundaries; never what the busy time is. Optionally "
-            "limit it to some family members. " + TIME_NOTE
+            "between them, on 15-minute boundaries; never what the busy time is. With no "
+            "members it asks about the member this connection acts for; name members, or "
+            'pass ["Everyone"] for the whole family. ' + TIME_NOTE
         ),
     )
     @scoped("calendar:busy")
@@ -112,7 +117,8 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
             "in the past, and by default fall between 08:00 and 18:00 local time. Constraints: "
             "earliest_time / latest_time (HH:MM, local, 24-hour), weekdays_only, "
             "buffer_minutes kept clear around busy time, max_results (1-20). Returns only "
-            "the slots. " + TIME_NOTE
+            "the slots. With no members it asks about the member this connection acts for; "
+            'name members, or pass ["Everyone"] for the whole family. ' + TIME_NOTE
         ),
     )
     @scoped("calendar:busy")
@@ -156,7 +162,8 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
     @mcp.tool(
         annotations=WRITE | {"title": "Book appointment"},
         description=(
-            "Book an appointment into free time. It goes on the family's calendar marked "
+            "Book an appointment into free time. It goes on the family's calendar (the "
+            "calendar of the member this connection acts for, if any) marked "
             "pending until someone in the family confirms it, so tell the caller it is "
             "requested, not confirmed. Refused if any of the time is busy. Returns only a "
             "confirmation id (like K7QM-3XPD): read it to the caller as their reference. "
@@ -181,7 +188,11 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
             Field(
                 default=None,
                 max_length=10,
-                description="Family members it is for; only their time must be free",
+                description=(
+                    "Family members it is for; only their time must be free. Omit for the "
+                    "member this connection acts for, whose calendar it goes on; "
+                    '["Everyone"] needs the whole family free'
+                ),
             ),
         ] = None,
     ) -> dict:

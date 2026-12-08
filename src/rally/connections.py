@@ -39,7 +39,7 @@ from sqlalchemy.orm import Session
 
 from rally.audit import alerts, identity, mcp_policy, recorder
 from rally.audit import context as audit_context
-from rally.models import Connection, FamilyMember, McpConnection
+from rally.models import Calendar, Connection, FamilyMember, McpConnection
 from rally.utils.timezone import now_utc
 
 LEGACY_ID = "legacy"
@@ -426,7 +426,93 @@ def alert_changed(db: Session, conn: Connection, lines: list[str]) -> None:
     alert(db, CHANGED_TITLE, f"Connection {conn.name!r}: " + " ".join(lines))
 
 
-# --- Deleting a member (#380) ----------------------------------------------------
+# --- Who a connection acts for (#378) ---------------------------------------------
+
+EVERYONE = "Everyone"
+
+
+def request_connection_id() -> str | None:
+    """The MCP connection making the current request, or None outside MCP.
+
+    Set by the audit middleware once the connection is authorized, so it has
+    already been checked: enabled, allowed from this address, holding the tool.
+    """
+    ctx = audit_context.current()
+    if ctx.source != audit_context.SOURCE_MCP or ctx.actor_type != audit_context.ACTOR_MCP:
+        return None
+    return ctx.connection_id
+
+
+def _acting_connection(db: Session) -> Connection | None:
+    conn_id = request_connection_id()
+    return db.get(Connection, conn_id) if conn_id else None
+
+
+def member_of(db: Session, conn: Connection) -> FamilyMember | None:
+    """The member a connection acts for; None for ``Everyone``."""
+    return db.get(FamilyMember, conn.acts_for) if conn.acts_for is not None else None
+
+
+def acts_for_name(db: Session, conn: Connection) -> str:
+    member = member_of(db, conn)
+    return member.name if member else EVERYONE
+
+
+def chosen_calendar(db: Session, conn: Connection) -> Calendar | None:
+    """The connection's ``calendar_id``, while it is still a Rally calendar."""
+    if conn.calendar_id is None:
+        return None
+    calendar = db.get(Calendar, conn.calendar_id)
+    return calendar if calendar is not None and calendar.cal_type == "native" else None
+
+
+def acting_member(db: Session) -> FamilyMember | None:
+    """The member the MCP connection making this request acts for.
+
+    None outside MCP (the Rally UI) and for a connection that acts for
+    ``Everyone``, the legacy ``/mcp`` one included, so every default that
+    goes through here leaves those requests exactly as they were.
+    """
+    conn = _acting_connection(db)
+    return member_of(db, conn) if conn is not None else None
+
+
+def acting_calendar(db: Session) -> Calendar | None:
+    """Where a new event or booking goes when the MCP caller named no calendar.
+
+    For a connection that acts for a member: its ``calendar_id`` while that
+    calendar still exists and is still theirs, else their lowest-id Rally
+    calendar, else a new one for them (flushed, not committed: it is kept
+    with the event that needed it). For an ``Everyone`` connection: its
+    ``calendar_id`` while it still exists, else None. None outside MCP, so
+    the caller falls back to ``_default_native_calendar()`` as before.
+    """
+    conn = _acting_connection(db)
+    if conn is None:
+        return None
+    chosen = chosen_calendar(db, conn)
+    member = member_of(db, conn)
+    if member is None:
+        return chosen
+    if chosen is not None and chosen.family_member_id == member.id:
+        return chosen
+    owned = (
+        db.query(Calendar)
+        .filter(Calendar.cal_type == "native", Calendar.family_member_id == member.id)
+        .order_by(Calendar.id.asc())
+        .first()
+    )
+    if owned is not None:
+        return owned
+    calendar = Calendar(
+        label=f"{member.name}'s Calendar", url="", family_member_id=member.id, cal_type="native"
+    )
+    db.add(calendar)
+    db.flush()
+    return calendar
+
+
+# --- Deleting a member (#380, #378) ------------------------------------------------
 
 
 def authorized_by_member(db: Session, member_id: int) -> list[Connection]:
@@ -439,59 +525,103 @@ def authorized_by_member(db: Session, member_id: int) -> list[Connection]:
     )
 
 
-def clear_member(db: Session, member_id: int) -> list[Connection]:
+@dataclass
+class MemberChange:
+    """A connection deleting a member changed, and the alert's sentences."""
+
+    connection: Connection
+    lines: list[str]
+
+
+def clear_member(db: Session, member: FamilyMember) -> list[MemberChange]:
     """Take a member being deleted off every connection and sign-in. Does not commit.
 
     ``family_members`` ids are not AUTOINCREMENT, so a member added later
     could take the id and, with it, the connections: Rally would accept their
-    OAuth sign-in on one, and name them for a token's calls. So each enabled
-    connection the member authorized is disabled (a ``connection.updated``
-    event each), every connection they authorized loses ``authorized_by``,
-    and their sign-ins lose ``family_member_id`` (each keeps its email). A
-    disabled OAuth connection can be re-enabled and binds to whoever signs in
-    first; a token one can't be (``PUT /api/connections/{id}`` refuses).
+    OAuth sign-in on one, name them for a token's calls, and put that
+    connection's events and tasks on them. So:
 
-    Returns the connections it disabled, for ``alert_member_deleted`` once
-    the delete is committed.
+    - each enabled connection the member authorized is disabled, and every
+      connection they authorized loses ``authorized_by`` (#380). A disabled
+      OAuth connection can be re-enabled and binds to whoever signs in first;
+      a token one can't be (``PUT /api/connections/{id}`` refuses);
+    - each connection that acts for them (#378) is disabled, acts for
+      ``Everyone`` and loses its ``calendar_id``, so someone has to review it
+      and enable it again;
+    - their sign-ins lose ``family_member_id`` (each keeps its email).
+
+    A connection both authorized by and acting for them is disabled once and
+    gets one ``connection.updated`` event, with every field that changed.
+    Returns each non-revoked connection whose status or ``acts_for`` changed,
+    for ``alert_member_deleted`` once the delete is committed.
     """
-    disabled: list[Connection] = []
-    for conn in (
+    changes: list[MemberChange] = []
+    rows = (
         db.query(Connection)
-        .filter(Connection.authorized_by == member_id)
+        .filter((Connection.authorized_by == member.id) | (Connection.acts_for == member.id))
         .order_by(Connection.created_at, Connection.id)
         .all()
-    ):
-        if conn.status == "enabled":
-            conn.status = "disabled"
-            disabled.append(conn)
-        conn.authorized_by = None
-    db.query(McpConnection).filter(McpConnection.family_member_id == member_id).update(
-        {McpConnection.family_member_id: None}, synchronize_session=False
     )
-    db.flush()
-    for conn in disabled:
+    for conn in rows:
+        before: dict = {}
+        after: dict = {}
+        authorized = conn.authorized_by == member.id
+        acted_for = conn.acts_for == member.id
+        if conn.status == "enabled":
+            before["status"], after["status"] = "enabled", "disabled"
+            conn.status = "disabled"
+        if acted_for:
+            before["acts_for"], after["acts_for"] = member.name, EVERYONE
+            conn.acts_for = None
+            if conn.calendar_id is not None:
+                before["calendar_id"], after["calendar_id"] = conn.calendar_id, None
+                conn.calendar_id = None
+        if authorized:
+            conn.authorized_by = None
+        if not after:
+            continue
+        db.flush()
         recorder.record(
             db,
             commit=False,
             action="connection.updated",
             entity_type="connections",
             entity_id=conn.id,
-            before={"status": "enabled"},
-            after={"status": "disabled"},
+            before=before,
+            after=after,
         )
-    return disabled
-
-
-def alert_member_deleted(db: Session, disabled: list[Connection], member_name: str) -> None:
-    """One ``Rally: MCP connection changed`` per connection ``clear_member`` disabled."""
-    for conn in disabled:
-        alert_changed(
-            db, conn, [f"Now {conn.status}.", f"{member_name}, who set it up, was deleted."]
+        if conn.status == "revoked":
+            continue
+        lines = []
+        if "status" in after:
+            lines.append(f"Now {conn.status}.")
+        if acted_for:
+            lines.append(f"Acts for: {member.name} -> {EVERYONE}.")
+        role = (
+            "who set it up and who it acted for"
+            if authorized and acted_for
+            else "who it acted for"
+            if acted_for
+            else "who set it up"
         )
+        lines.append(f"{member.name}, {role}, was deleted.")
+        changes.append(MemberChange(connection=conn, lines=lines))
+    db.query(McpConnection).filter(McpConnection.family_member_id == member.id).update(
+        {McpConnection.family_member_id: None}, synchronize_session=False
+    )
+    db.flush()
+    return changes
 
 
-def describe(conn: Connection, catalog: dict[str, mcp_policy.ToolInfo]) -> dict:
-    """What rally-mcp needs to serve a connection: its tools and their scopes."""
+def alert_member_deleted(db: Session, changes: list[MemberChange]) -> None:
+    """One ``Rally: MCP connection changed`` per connection ``clear_member`` changed."""
+    for change in changes:
+        alert_changed(db, change.connection, change.lines)
+
+
+def describe(db: Session, conn: Connection, catalog: dict[str, mcp_policy.ToolInfo]) -> dict:
+    """What rally-mcp needs to serve a connection: its tools and their scopes,
+    and who it acts for and on which calendar (#378)."""
     tools = sorted(permitted_tools(conn, catalog))
     return {
         "id": conn.id,
@@ -500,4 +630,18 @@ def describe(conn: Connection, catalog: dict[str, mcp_policy.ToolInfo]) -> dict:
         "legacy": conn.legacy,
         "tools": tools,
         "scopes": sorted({catalog[t].scope for t in tools}),
+        **acts_for_view(db, conn),
+    }
+
+
+def acts_for_view(db: Session, conn: Connection) -> dict:
+    """``acts_for`` (name, ``Everyone`` for NULL) and its id, and the chosen
+    calendar's id and label (None for the default, or once it is deleted)."""
+    member = member_of(db, conn)
+    calendar = chosen_calendar(db, conn)
+    return {
+        "acts_for": member.name if member else EVERYONE,
+        "acts_for_id": member.id if member else None,
+        "calendar_id": calendar.id if calendar else None,
+        "calendar": calendar.label if calendar else None,
     }

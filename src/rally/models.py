@@ -1559,6 +1559,17 @@ class Connection(Base):
     # (bound on first sign-in). NULL on an OAuth connection nobody has signed
     # in to yet, and on the legacy connection, which any household member uses.
     authorized_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The household member the connection works for (#378), which can differ
+    # from who created or signed in to it: when a request names nobody, its
+    # events go on their calendar, its tasks to them, and its busy checks ask
+    # about them. NULL is ``Everyone``, the household-wide defaults. No foreign
+    # key: deleting the member disables the connection and clears this.
+    acts_for: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The Rally calendar its new events and bookings go on; NULL is the
+    # default (``connections.acting_calendar``). No foreign key, like
+    # ``event_overrides.calendar_id``: a deleted calendar is skipped where it
+    # is read.
+    calendar_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     legacy: Mapped[bool] = mapped_column(Boolean, default=False)
     token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     token_hint: Mapped[str | None] = mapped_column(String(16), nullable=True)

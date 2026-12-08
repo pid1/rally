@@ -60,7 +60,7 @@ instead of ids, pagination, and calendar content marked field by field.
 | `delete_todo` | Delete a to-do | **destructive** | `todos:write` |
 | `list_events` | Occurrences between two dates (≤ 31 days), paginated | read-only | `calendar:read` |
 | `search_events` | Past and upcoming events whose title, notes or location contain a phrase, oldest first, paginated | read-only | `calendar:read` |
-| `create_event` | New event on the family's Rally calendar | write | `calendar:write` |
+| `create_event` | New event on a Rally calendar: the connection's, else the acts-for member's, else the family's first | write | `calendar:write` |
 | `get_daily_summary` | Today's generated summary and the Daily Note | read-only | `dashboard:read` |
 
 **Busy-only tools** let an untrusted agent, such as a voice assistant, check
@@ -122,6 +122,8 @@ without one. Each has:
 | **Permissions** | A preset, then adjusted tool by tool (which makes it **Custom**) |
 | **Allowed from** | IP addresses or CIDR ranges. **Empty means nowhere.** Buttons add a provider's published ranges |
 | **Status** | **Enabled**, **Disabled** (refuses everything, can be re-enabled) or **Revoked** (for good; a token is forgotten) |
+| **Acts for** | The household member the connection works for, or **Everyone**; required when it is created, and separate from who created it or signs in to it (Mom can create a token for Jake's study helper that acts for Jake). When a request names nobody, Rally puts new events and bookings on their calendar (so they are its attendee), assigns new tasks to them, and checks only their free time. Everyone keeps the household-wide defaults. Deleting that member disables the connection and sets it to Everyone, so someone reviews it before enabling it again |
+| **Calendar** | Where the connection puts new events and bookings: one of the acts-for member's Rally calendars, or any Rally calendar for Everyone. Asked only when there are two or more to choose from. Left alone (or once that calendar is deleted) it is the member's first Rally calendar, a new one made for them on the first event if they have none, or for Everyone the household's first |
 | **Authorized by** | The member who completed OAuth on it, or who created its token. Deleting that member disables the connection and clears this: an OAuth one can be enabled again and goes to whoever signs in first; a token one can't (revoke it and create a new token) |
 
 A new connection starts **disabled**, and the global MCP switch in Settings
@@ -142,6 +144,18 @@ the calendar.
 | **Read-only** | Every tool whose scope is `:read` |
 | **Busy-only** | `check_availability`, `find_free_slots`, `book_appointment` (scope `calendar:busy`) and nothing else |
 | **Custom** | Exactly the tools ticked |
+
+**Acts for changes defaults, not permissions.** A connection that acts for
+a member still reaches exactly the tools above, and callers can still name
+anyone: when a call names nobody, `create_event` and `book_appointment` use
+the connection's calendar (and so its member as attendee), `create_todo`
+assigns the member, and the busy-only tools ask about the member. To ask for
+the household instead, `create_todo` and `update_todo` take
+`assigned_to: "Everyone"` (any case) and the busy-only tools
+`members: ["Everyone"]`; an event's attendees are always named one by one.
+Each tool's parameter descriptions say so. A connection that acts for
+Everyone, the legacy `/mcp` one included, and anything done in the Rally UI
+keep the household-wide defaults.
 
 Permissions are enforced twice. rally-mcp lists only the connection's tools
 in `tools/list` and refuses any other tool even when it is called by name.
@@ -234,7 +248,12 @@ even if the agent is fully manipulated:
   only. A calendar the sync has never stored is unknown time, so the whole
   answer is refused (`503`) rather than reported free. A feed whose last sync
   failed still counts with its previous events.
-- **Members.** `members` takes family members' names. An event belongs to its
+- **Members.** `members` takes family members' names. Left out, it is the
+  member the connection acts for, or the whole family for a connection that
+  acts for Everyone; `["Everyone"]` is the whole family on any connection
+  (it is the only way a busy-only caller, which is never told the family's
+  names, can ask about everyone). `Everyone` with other names is refused
+  (`422`) without naming anyone. An event belongs to its
   explicit attendees, else to the owner of its calendar; an event on a
   calendar that belongs to nobody blocks everyone.
 - **Bounded questions.** A window is at most **60 days**, may start at most a
@@ -245,8 +264,10 @@ even if the agent is fully manipulated:
 - **Rate limits**, per connection, in process: availability and slot
   questions 30 at once then 30 a minute; bookings 5 at once then 5 an hour. Over the limit is `429`. Limits reset when Rally restarts.
 - **Bookings are pending.** `book_appointment` is refused (`409`) if any of
-  the time is busy for the members it is for (everyone if none are named). It
-  creates an ordinary Rally event on the first native calendar, tagged with
+  the time is busy for the members it is for (if none are named, the member
+  the connection acts for, or everyone). It creates an ordinary Rally event on
+  the connection's calendar (the acts-for member's, else the first native
+  calendar), tagged with
   the booking connection and marked **pending**: the calendar shows it with a
   dashed outline and **◌ Pending**, and its detail view says it was requested
   through a connection and not yet reviewed, shows the contact details the
@@ -541,6 +562,14 @@ signed in to it.
 - **One person:** remove their email from `household_emails` and re-run the
   script, or revoke their session in Zero Trust → Access → Users, and revoke
   their connections. They can also disconnect the connector in Claude.
+- **Upgrading to Acts for (#378):** migration 049 sets each existing
+  connection to act for the member who created or first signed in to it,
+  and the legacy `/mcp` connection, one nobody has signed in to yet, and one
+  whose creator was deleted to Everyone. A connection copied that way starts
+  applying the defaults at once: an unassigned task made through Dad's Claude
+  connection goes to Dad, and a busy check that names nobody asks about Dad.
+  Set a shared connection to Everyone on the Connections page to keep the
+  old behavior.
 - **Updating:** a push to `main` publishes both images. On Unraid, rally-mcp
   and its tunnel are templates like Rally, so CA Auto Update keeps all three
   current: tick `rally`, `rally-mcp` and `rally-mcp-cloudflared` under

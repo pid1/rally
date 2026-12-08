@@ -149,6 +149,9 @@ def run_migrations():
         from migrate_048_clear_deleted_member_connections import (
             migrate as migrate_048_clear_deleted_member_connections,
         )
+        from migrate_049_add_connection_acts_for import (
+            migrate as migrate_049_add_connection_acts_for,
+        )
         from migrate_add_caldav_support import migrate as migrate_008_add_caldav_support
         from migrate_add_completed_at import migrate as migrate_013_add_completed_at
         from migrate_add_custom_recurrence import migrate as migrate_009_add_custom_recurrence
@@ -219,6 +222,7 @@ def run_migrations():
         # 047 is reserved for #379 (family_members ids AUTOINCREMENT). The
         # stamp is the highest number listed, so a gap in between is harmless.
         ("048_clear_deleted_member_connections", migrate_048_clear_deleted_member_connections),
+        ("049_add_connection_acts_for", migrate_049_add_connection_acts_for),
     ]
 
     print("=" * 60)

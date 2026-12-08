@@ -88,13 +88,14 @@ def test_is_idempotent_and_never_reopens_a_revoked_legacy(db_path):
 
 
 def test_matches_the_model(db_path):
-    """The migration's table is the one SQLAlchemy would create."""
+    """The migration's table, with 049's columns (#378), is the one SQLAlchemy would create."""
     from sqlalchemy import create_engine, inspect
 
     from rally.models import Connection
 
     _add_sign_in(db_path)
     assert _migrate() is True
+    assert _load("migrate_049_add_connection_acts_for").migrate() is True
     engine = create_engine(f"sqlite:///{db_path}")
     columns = {c["name"] for c in inspect(engine).get_columns("connections")}
     engine.dispose()
