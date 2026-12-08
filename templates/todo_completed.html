@@ -3,8 +3,8 @@
 {% block title %}Tasks{% endblock %}
 {% block subtitle %}Task Management{% endblock %}
 {% block head %}
-<script src="/static/phone_links.js?v={{ css_version }}"></script>
-<script src="/static/long_text.js?v={{ css_version }}"></script>
+<script src="{{ static_url('phone_links.js') }}"></script>
+<script src="{{ static_url('long_text.js') }}"></script>
 {% endblock %}
 
 {% block content %}
@@ -61,7 +61,7 @@
         </div>
     </div>
 
-    <script src="/static/archive_list.js?v={{ css_version }}"></script>
+    <script src="{{ static_url('archive_list.js') }}"></script>
     <script>
         let familyMembers = [];
 

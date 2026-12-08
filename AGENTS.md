@@ -1248,6 +1248,11 @@ When touching the UI:
   covers everything.
 - **Every page extends `templates/base.html`.** Never write a `<head>`, a
   header or a nav into a page template; the layout owns them.
+- **A static file is loaded through `{{ static_url('<file>') }}`** (#366),
+  never a hand-written `/static/…` URL: it returns `/static/<file>?v=<hash of
+  that file>`, so a script's URL changes exactly when the script does, and it
+  raises for a file that is not under `static/`. `tests/test_pages.py` refuses
+  a `/static/` path in a template outside a comment.
 - **Page structure is `.page.stack` > `.page-header` + `.toolbar` + content.**
   Spacing between blocks comes from `.stack`, not from component margins.
 - **Toolbars own their reset slot.** `Clear Filters` goes in `.toolbar-reset`

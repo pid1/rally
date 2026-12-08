@@ -3,7 +3,7 @@
 {% block title %}Shopping List{% endblock %}
 {% block subtitle %}Shopping List{% endblock %}
 {% block head %}
-<script src="/static/phone_links.js?v={{ css_version }}"></script>
+<script src="{{ static_url('phone_links.js') }}"></script>
 {% endblock %}
 
 {% block content %}
@@ -100,9 +100,9 @@
         </div>
     </div>
 
-    <script src="/static/list_group.js?v={{ css_version }}"></script>
-    <script src="/static/drag_reorder.js?v={{ css_version }}"></script>
-    <script src="/static/autocomplete.js?v={{ css_version }}"></script>
+    <script src="{{ static_url('list_group.js') }}"></script>
+    <script src="{{ static_url('drag_reorder.js') }}"></script>
+    <script src="{{ static_url('autocomplete.js') }}"></script>
     <script>
         // ── State ──
         let items = [];
