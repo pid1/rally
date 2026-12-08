@@ -3,11 +3,12 @@
 
 Deleting a family member used to leave their id on `connections.authorized_by`,
 `mcp_connections.family_member_id` and the `audit_alert_member_ids` setting.
-`family_members` ids are not AUTOINCREMENT, so a member added later could take
-the id and inherit them: their OAuth sign-in accepted on the deleted person's
-connection, a token's calls named as theirs, and access alerts they never
-chose. Deleting a member now clears all three; this fixes the installs that
-already have stale ids:
+Before migration 047 (#379) a member added later could take the id and inherit
+them: their OAuth sign-in accepted on the deleted person's connection, a
+token's calls named as theirs, and access alerts they never chose. Ids are no
+longer reused, but a stale one still names nobody: a token that keeps working
+for no one, and an OAuth connection that refuses everyone. Deleting a member
+now clears all three; this fixes the installs that already have stale ids:
 
 - every `connections` row whose `authorized_by` matches no family member:
   `enabled` becomes `disabled`, and `authorized_by` becomes NULL (`disabled`

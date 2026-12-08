@@ -100,8 +100,8 @@
     <!-- Shared meal add/edit modal (see templates/_meal_edit_modal.html) -->
     {% include "_meal_edit_modal.html" %}
 
-    <script src="/static/meal_edit_modal.js?v={{ css_version }}"></script>
-    <script src="/static/archive_list.js?v={{ css_version }}"></script>
+    <script src="{{ static_url('meal_edit_modal.js') }}"></script>
+    <script src="{{ static_url('archive_list.js') }}"></script>
     <script>
         // State
         let familyMembers = [];

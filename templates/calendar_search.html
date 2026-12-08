@@ -3,9 +3,9 @@
 {% block title %}Calendar Search{% endblock %}
 {% block subtitle %}Calendar Search{% endblock %}
 {% block head %}
-<script src="/static/phone_links.js?v={{ css_version }}"></script>
-<script src="/static/agenda.js?v={{ css_version }}"></script>
-<script src="/static/archive_list.js?v={{ css_version }}"></script>
+<script src="{{ static_url('phone_links.js') }}"></script>
+<script src="{{ static_url('agenda.js') }}"></script>
+<script src="{{ static_url('archive_list.js') }}"></script>
 {% endblock %}
 
 {% block content %}

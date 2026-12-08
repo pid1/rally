@@ -39,7 +39,7 @@
         </div>
     </div>
 
-    <script src="/static/archive_list.js?v={{ css_version }}"></script>
+    <script src="{{ static_url('archive_list.js') }}"></script>
     <script>
         const localTimezone = {{ local_timezone | tojson }};
 

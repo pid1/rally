@@ -1,8 +1,11 @@
 """Tests for static_version, timezone helpers, and the UNSET schema sentinel."""
 
 import hashlib
+import os
 from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
+
+import pytest
 
 import rally.utils.timezone as tz
 from rally.schemas import UNSET, TodoUpdate
@@ -11,17 +14,38 @@ from rally.utils import static_version
 # --- static_version ------------------------------------------------------------
 
 
-def test_compute_version_missing_file_returns_zero(tmp_path, monkeypatch):
+def test_static_url_changes_only_for_the_file_that_changed(tmp_path, monkeypatch):
+    """Each file is versioned by its own content (#366), not by styles.css."""
     monkeypatch.setattr(static_version, "STATIC_DIR", tmp_path)
-    assert static_version._compute_version() == "0"
+    script = tmp_path / "dialogs.js"
+    stylesheet = tmp_path / "styles.css"
+    script.write_bytes(b"function confirmModal() {}")
+    stylesheet.write_bytes(b"body{color:red}")
+
+    script_before = static_version.static_url("dialogs.js")
+    stylesheet_before = static_version.static_url("styles.css")
+    expected = hashlib.md5(b"function confirmModal() {}").hexdigest()[:12]
+    assert script_before == f"/static/dialogs.js?v={expected}"
+
+    script.write_bytes(b"function confirmModal(options) {}")
+    # Move the mtime on explicitly so the test does not depend on the
+    # filesystem's timestamp resolution.
+    stat = script.stat()
+    os.utime(script, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+
+    assert static_version.static_url("dialogs.js") != script_before
+    assert static_version.static_url("styles.css") == stylesheet_before
 
 
-def test_compute_version_hashes_stylesheet(tmp_path, monkeypatch):
-    (tmp_path / "styles.css").write_bytes(b"body{color:red}")
-    monkeypatch.setattr(static_version, "STATIC_DIR", tmp_path)
+@pytest.mark.parametrize("path", ["missing.js", "sub", "../outside.js", "/etc/hosts"])
+def test_static_url_refuses_a_path_that_is_not_a_static_file(tmp_path, monkeypatch, path):
+    static_dir = tmp_path / "static"
+    (static_dir / "sub").mkdir(parents=True)
+    (tmp_path / "outside.js").write_bytes(b"")
+    monkeypatch.setattr(static_version, "STATIC_DIR", static_dir)
 
-    expected = hashlib.md5(b"body{color:red}").hexdigest()[:12]
-    assert static_version._compute_version() == expected
+    with pytest.raises(FileNotFoundError):
+        static_version.static_url(path)
 
 
 # --- timezone ------------------------------------------------------------------

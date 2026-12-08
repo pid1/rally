@@ -136,6 +136,37 @@ def test_static_css_sets_no_cache(client):
     assert resp.headers["cache-control"] == "no-cache"
 
 
+def test_every_static_reference_goes_through_static_url():
+    """A static file's URL has to change when that file does (#366).
+
+    Every page once versioned its scripts by a hash of `styles.css` alone, so a
+    change to a script and nothing else left its URL as it was and a browser
+    holding the old copy kept running it. `static_url('<file>')` versions each
+    URL by its own file; a `/static/` path written by hand skips that.
+    Comments that name a script are left alone.
+    """
+    comment = re.compile(r"\{#.*?#\}|<!--.*?-->", re.DOTALL)
+    offenders = []
+    for path in sorted(TEMPLATES.glob("*.html")):
+        # Blank out comments, keeping their newlines so line numbers still match.
+        source = comment.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), path.read_text())
+        offenders += [
+            f"{path.name}:{i}"
+            for i, line in enumerate(source.splitlines(), 1)
+            if "/static/" in line or "css_version" in line
+        ]
+    assert not offenders, f"load static files with {{{{ static_url('…') }}}}: {offenders}"
+
+
+def test_rendered_pages_version_each_static_file_by_its_own_content(client):
+    from rally.utils.static_version import static_url
+
+    html = client.get("/calendar").text
+    for name in ("styles.css", "dialogs.js", "agenda.js"):
+        assert static_url(name) in html
+    assert static_url("dialogs.js").split("?v=")[1] != static_url("styles.css").split("?v=")[1]
+
+
 def test_modals_are_opened_only_through_the_shared_helper():
     """Setting `display` on an overlay by hand skips everything the helper does.
 

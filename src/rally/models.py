@@ -24,6 +24,9 @@ class FamilyMember(Base):
     """Family member model."""
 
     __tablename__ = "family_members"
+    # AUTOINCREMENT, so a deleted member's id is never handed to somebody new
+    # along with whatever still points at it (#379).
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))

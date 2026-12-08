@@ -146,6 +146,9 @@ def run_migrations():
         from migrate_046_add_occurrence_attendees import (
             migrate as migrate_046_add_occurrence_attendees,
         )
+        from migrate_047_family_members_autoincrement import (
+            migrate as migrate_047_family_members_autoincrement,
+        )
         from migrate_048_clear_deleted_member_connections import (
             migrate as migrate_048_clear_deleted_member_connections,
         )
@@ -219,8 +222,7 @@ def run_migrations():
         ("044_add_connection_bookings", migrate_044_add_connection_bookings),
         ("045_add_event_reminders", migrate_045_add_event_reminders),
         ("046_add_occurrence_attendees", migrate_046_add_occurrence_attendees),
-        # 047 is reserved for #379 (family_members ids AUTOINCREMENT). The
-        # stamp is the highest number listed, so a gap in between is harmless.
+        ("047_family_members_autoincrement", migrate_047_family_members_autoincrement),
         ("048_clear_deleted_member_connections", migrate_048_clear_deleted_member_connections),
         ("049_add_connection_acts_for", migrate_049_add_connection_acts_for),
     ]
