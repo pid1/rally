@@ -1,0 +1,306 @@
+{
+  "schema": "cygnus-project/1",
+  "project": {
+    "slug": "rally",
+    "name": "Rally",
+    "owner": "pid1",
+    "kind": "Self-hosted web app",
+    "tagline": "The family command center you host yourself",
+    "free": true,
+    "intro": "One calendar, one to-do list, one shopping list, tonight's dinner, the packing lists and the emergency kit. Every morning Rally turns all of it, plus the weather, into a short plain-language briefing for the whole house.",
+    "status": "stable",
+    "repo_url": "https://github.com/pid1/rally",
+    "license": "Open source, BSD 3-Clause",
+    "license_url": "https://opensource.org/license/bsd-3-clause",
+    "cost": "Rally is free. The morning briefing uses an AI provider you choose: pay for an API key, or run a local model for nothing.",
+    "requirements": [
+      "Docker, on a NAS, a home server or a spare computer",
+      "An AI provider for the briefing: Anthropic, or any OpenAI-compatible endpoint, local ones included",
+      "A National Weather Service forecast link for where you live (US)"
+    ]
+  },
+  "updated": "2026-12-08",
+  "facts": [
+    {
+      "icon": "scale",
+      "text": "Open source"
+    },
+    {
+      "icon": "house",
+      "text": "Runs at home"
+    },
+    {
+      "icon": "users",
+      "text": "Built for a household"
+    }
+  ],
+  "sections": [
+    {
+      "id": "plan",
+      "title": "Plan the day"
+    },
+    {
+      "id": "home",
+      "title": "Run the house"
+    },
+    {
+      "id": "trust",
+      "title": "Yours, and accountable"
+    }
+  ],
+  "features": [
+    {
+      "id": "briefing",
+      "title": "A briefing before breakfast",
+      "line": "At 4 AM Rally reads the calendars, the forecast, what's due and what's for dinner, and writes the family a short plan. The kitchen screen has it when you come down.",
+      "icon": "sunrise",
+      "section": "plan",
+      "size": "headline",
+      "status": "shipped",
+      "exhibit": "dash"
+    },
+    {
+      "id": "calendar",
+      "title": "One calendar for everyone",
+      "line": "Rally's own events sit beside Google, iCloud and any ICS feed, color-coded by person, with repeating events and one-off changes.",
+      "icon": "calendar-days",
+      "section": "plan",
+      "size": "headline",
+      "status": "shipped",
+      "exhibit": "calendar"
+    },
+    {
+      "id": "packing",
+      "title": "Packing lists that pack themselves",
+      "line": "Keep a list for swim, the beach or the school bag. Put it on a day and everyone sees what they're packing and which bag it goes in.",
+      "icon": "luggage",
+      "section": "home",
+      "size": "headline",
+      "status": "shipped",
+      "exhibit": "packing"
+    },
+    {
+      "id": "claude",
+      "title": "Ask Claude about your day",
+      "line": "Connect it once and anyone in the house can ask what's on today, add sunscreen to the beach list or plan next week's dinners.",
+      "icon": "message-square-text",
+      "section": "trust",
+      "size": "headline",
+      "status": "shipped",
+      "exhibit": "claude"
+    },
+    {
+      "id": "tasks",
+      "title": "To-dos that reach one person",
+      "line": "Hand a task to someone and only their phone buzzes. Tasks can repeat daily, weekly or monthly.",
+      "icon": "list-checks",
+      "section": "plan",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "shopping",
+      "title": "A shopping list by store",
+      "line": "Items fill in from what you've bought before and group by store, so one trip fits on one screen. Add to it with Siri.",
+      "icon": "shopping-cart",
+      "section": "home",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "meals",
+      "title": "Dinner plans",
+      "line": "Plan the week and remember how each meal went.",
+      "icon": "utensils",
+      "section": "home",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "kit",
+      "title": "Emergency kit tracking",
+      "line": "Know what's in the kit, where it is and when it expires, with a list to print on the way out the door.",
+      "icon": "life-buoy",
+      "section": "home",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "notify",
+      "title": "Only the people involved hear",
+      "line": "Move the dentist and the people going get a notification. Nobody else does.",
+      "icon": "bell",
+      "section": "plan",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "notes",
+      "title": "A note for the day",
+      "line": "Soccer bag by the door. It appears that morning between the weather and the schedule.",
+      "icon": "sticky-note",
+      "section": "plan",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "hosted",
+      "title": "Stays in the house",
+      "line": "Rally runs on your own hardware. What leaves is what you send your AI provider, and what Claude asks for on your behalf.",
+      "icon": "house",
+      "section": "trust",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "audit",
+      "title": "It knows who did what",
+      "line": "There are no passwords on the kitchen screen, and every change is still recorded with who made it.",
+      "icon": "scroll-text",
+      "section": "trust",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "screens",
+      "title": "Phone to wall display",
+      "line": "Every page works on a phone, a laptop or a wall screen, and reads well on e-ink.",
+      "icon": "monitor-smartphone",
+      "section": "trust",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "backup",
+      "title": "Encrypted backups",
+      "line": "Scheduled backups are encrypted before they leave home.",
+      "icon": "database-backup",
+      "section": "trust",
+      "size": "detail",
+      "status": "shipped"
+    },
+    {
+      "id": "onhold-link",
+      "title": "Phone calls, if you add them",
+      "line": "Pair it with onhold and Claude can turn a to-do into a phone call.",
+      "icon": "phone",
+      "section": "home",
+      "size": "detail",
+      "status": "shipped"
+    },
+    {
+      "id": "sports",
+      "title": "Tonight's games",
+      "line": "The briefing can mention when your teams play.",
+      "icon": "trophy",
+      "section": "plan",
+      "size": "detail",
+      "status": "shipped"
+    }
+  ],
+  "exhibits": {
+    "dash": {
+      "type": "image",
+      "src": "assets/dash.png",
+      "alt": "Rally's dashboard: a briefing about early release and soccer gear, the weather, and a note for the day",
+      "caption": "A demo household.",
+      "source": "Screenshot in the repo, demo data"
+    },
+    "calendar": {
+      "type": "image",
+      "src": "assets/calendar.png",
+      "alt": "Rally's month calendar with events color-coded by family member",
+      "source": "Screenshot in the repo, demo data"
+    },
+    "packing": {
+      "type": "image",
+      "src": "assets/packing.png",
+      "alt": "A packing list grouped by person, with bags first and items partly checked off",
+      "source": "Screenshot in the repo, demo data"
+    },
+    "claude": {
+      "type": "transcript",
+      "title": "Claude, connected to Rally",
+      "source": "Sample conversation using demo data from the Rally docs",
+      "caption": "A sample conversation with the demo household.",
+      "turns": [
+        {
+          "who": "You",
+          "me": true,
+          "text": "What's on today?"
+        },
+        {
+          "who": "Claude",
+          "text": "Early release at 2:00, and soccer practice at 5:00. The note for today says to pack the soccer bag before school."
+        },
+        {
+          "who": "You",
+          "me": true,
+          "text": "Add water bottles to the shopping list."
+        },
+        {
+          "who": "Claude",
+          "text": "Done. Water bottles are on the shopping list."
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "title": "4 AM",
+      "line": "Rally reads the calendars, the forecast, the to-dos and the dinner plan, and writes the briefing."
+    },
+    {
+      "title": "Breakfast",
+      "line": "The kitchen screen shows it, with the note someone left for today."
+    },
+    {
+      "title": "During the day",
+      "line": "Tasks and changes reach only the people they involve."
+    },
+    {
+      "title": "On the way home",
+      "line": "Ask Siri to add milk, or ask Claude what's left on the list."
+    },
+    {
+      "title": "Evening",
+      "line": "Tomorrow's bags are listed, by who packs what."
+    }
+  ],
+  "install": {
+    "heading": "Start it at home",
+    "intro": "One container. Open the settings page and it walks you through the rest.",
+    "button": "Install it",
+    "commands": [
+      {
+        "label": "Docker",
+        "code": "docker run -d \\\n  -p 8000:8000 \\\n  -v $(pwd)/data:/data \\\n  --name rally \\\n  --restart unless-stopped \\\n  ghcr.io/pid1/rally:latest"
+      },
+      {
+        "label": "Then open",
+        "code": "http://localhost:8000/settings"
+      }
+    ],
+    "after": "Connecting Claude takes about half an hour, once.",
+    "docs_url": "https://github.com/pid1/rally/blob/main/docs/installation.md",
+    "docs_label": "Installation guide"
+  },
+  "limits": [
+    {
+      "title": "You're the administrator",
+      "line": "Rally runs on your hardware, so updates and backups are yours. Both are documented."
+    },
+    {
+      "title": "Keep it private",
+      "line": "There are no passwords, by design. It belongs on a home network or a private VPN."
+    },
+    {
+      "title": "Weather is US only",
+      "line": "Forecasts come from the National Weather Service."
+    }
+  ],
+  "assets": {
+    "mark": "assets/mark.svg",
+    "hero": "assets/hero.svg"
+  }
+}
