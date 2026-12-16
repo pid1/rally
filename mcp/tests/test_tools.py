@@ -63,6 +63,22 @@ def test_complete_and_update_send_only_what_changed(server, rally):
     assert json.loads(rally.calls("/api/todos/10")[-1].content) == {"title": "Call plumber now"}
 
 
+def test_a_meal_can_be_planned_from_a_recipe_alone(server, rally):
+    result(call_tool(server.http, "create_meal_plan", {"date": "2026-10-28", "recipe_id": 4}))
+    assert json.loads(rally.calls("/api/meal-planner")[-1].content) == {
+        "date": "2026-10-28",
+        "recipe_id": 4,
+    }
+
+
+def test_unlinking_a_meals_recipe_sends_null_and_leaving_it_out_sends_nothing(server, rally):
+    """Rally reads the two differently: null unlinks, absent leaves it alone."""
+    result(call_tool(server.http, "update_meal_plan", {"plan_id": 7, "recipe_id": None}))
+    assert json.loads(rally.calls("/api/meal-planner/7")[-1].content) == {"recipe_id": None}
+    result(call_tool(server.http, "update_meal_plan", {"plan_id": 7, "plan": "Soup"}))
+    assert json.loads(rally.calls("/api/meal-planner/7")[-1].content) == {"plan": "Soup"}
+
+
 def test_delete_is_destructive_and_maps_not_found(server):
     data = result(call_tool(server.http, "delete_todo", {"todo_id": 404}))
     assert data["__error__"].startswith("Not found")

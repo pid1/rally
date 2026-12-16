@@ -1320,6 +1320,13 @@ html.modal-open {
     background: var(--surface-sunken);
 }
 
+/* A whole row that is a link: a recipe in the recipe book. It reads as a row,
+   not as a line of link text, so the hover and the focus ring say it acts. */
+a.editable-item {
+    color: inherit;
+    text-decoration: none;
+}
+
 /* A row is top-aligned so that the controls beside a title line up with the
    *title*, and any second line — a note, a purchase time, a due date — runs on
    beneath them. When there is no second line there is nothing to run on, and
@@ -1799,11 +1806,11 @@ html.modal-open {
    nothing to run on beneath it, a top-aligned single line sits above the
    centre of the 44px control beside it, and the title's bottom margin is
    trailing space that pushes it further off. */
-.day-box-entry:not(:has(.editable-item-description)) {
+.day-box-entry:not(:has(.editable-item-description, .link-quiet)) {
     align-items: center;
 }
 
-.day-box-entry:not(:has(.editable-item-description)) .editable-item-title {
+.day-box-entry:not(:has(.editable-item-description, .link-quiet)) .editable-item-title {
     margin-bottom: 0;
 }
 
@@ -3443,6 +3450,123 @@ code {
     height: var(--space-4);
     border: 1px solid var(--ink);
     margin-top: var(--space-1);
+}
+
+/* ---- Recipes ----
+   One recipe, read from a counter at arm's length: the ingredients and steps
+   are a size up from body text, and from 768px (and on paper) the ingredients
+   stand beside the steps. */
+.recipe-title {
+    text-transform: none;
+    letter-spacing: var(--tracking-normal);
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+
+.recipe-intro {
+    font-size: var(--text-lg);
+}
+
+.recipe-facts {
+    font-size: var(--text-base);
+    color: var(--ink-muted);
+}
+
+.recipe-intro > .rich-text + .recipe-facts {
+    margin-top: var(--space-2);
+}
+
+.recipe-heading {
+    padding-bottom: var(--space-2);
+    margin-bottom: var(--space-3);
+    border-bottom: 1px solid var(--ink);
+    break-after: avoid;
+}
+
+.recipe-ahead-item {
+    display: flex;
+    gap: var(--space-1) var(--space-4);
+    list-style: none;
+}
+
+.recipe-ahead-item + .recipe-ahead-item {
+    margin-top: var(--space-2);
+}
+
+.recipe-ahead-where {
+    flex: 0 0 5rem;
+    color: var(--ink-muted);
+}
+
+.recipe-ahead-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+
+.recipe-body {
+    display: grid;
+    gap: var(--space-6);
+    font-size: var(--text-lg);
+}
+
+.recipe-body > * {
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+
+.recipe-group + .recipe-group {
+    margin-top: var(--space-5);
+}
+
+.recipe-group-heading {
+    font-weight: 600;
+    line-height: var(--leading-tight);
+    break-after: avoid;
+}
+
+.recipe-ingredient {
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--rule-subtle);
+    line-height: var(--leading-tight);
+    list-style: none;
+    break-inside: avoid;
+}
+
+.recipe-steps {
+    counter-reset: recipe-step;
+}
+
+.recipe-step {
+    display: grid;
+    grid-template-columns: var(--space-6) minmax(0, 1fr);
+    list-style: none;
+    counter-increment: recipe-step;
+    break-inside: avoid;
+}
+
+.recipe-step + .recipe-step {
+    margin-top: var(--space-4);
+}
+
+.recipe-step::before {
+    content: counter(recipe-step);
+    font-weight: 600;
+}
+
+@media print, (min-width: 768px) {
+    .recipe-body {
+        grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+        gap: var(--space-7);
+    }
+}
+
+/* Paper is read close up, and a shorter page is one sheet more often. */
+@media print {
+    .recipe-body,
+    .recipe-intro {
+        font-size: var(--text-base);
+    }
 }
 
 /** ============================================================

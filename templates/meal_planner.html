@@ -41,6 +41,7 @@
     <!-- Shared meal add/edit modal (see templates/_meal_edit_modal.html) -->
     {% include "_meal_edit_modal.html" %}
 
+    <script src="{{ static_url('autocomplete.js') }}"></script>
     <script src="{{ static_url('meal_edit_modal.js') }}"></script>
     <script>
         // State
@@ -203,6 +204,7 @@
                         <div class="editable-item-title">${escapeHtml(plan.plan)}</div>
                         ${notesHtml}
                         ${metaHtml}
+                        ${mealRecipeLinkHtml(plan)}
                     </div>
                     <div class="editable-item-actions">
                         <button class="btn btn--sm" onclick="openEditModal(${plan.id})">Edit</button>

@@ -7,6 +7,7 @@ working on the design system. CI installs the browser and runs them.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import pathlib
 import socket
@@ -45,6 +46,8 @@ PAGES = {
     "notes-previous": "/notes/previous",
     "meal-planner": "/meal-planner",
     "meal-planner-previous": "/meal-planner/previous",
+    "recipes": "/recipes",
+    "recipe": "/recipes/lemon-herb-grilled-chicken",
     "packing_lists": "/packing-lists",
     "packing-lists-previous": "/packing-lists/previous",
     "preparedness": "/preparedness",
@@ -75,6 +78,7 @@ TOOLBAR_PAGES = [
     "shopping-purchased",
     "meal-planner",
     "meal-planner-previous",
+    "recipes",
     "preparedness",
     "audit",
 ]
@@ -92,10 +96,9 @@ def _run(args: list[str], env: dict[str, str]) -> None:
         raise RuntimeError(f"{args[:3]} failed:\n{result.stdout}\n{result.stderr}")
 
 
-@pytest.fixture(scope="session")
-def live_server(tmp_path_factory) -> str:
-    """Serve Rally from a seeded throwaway database and yield its base URL."""
-    db_path = tmp_path_factory.mktemp("visual") / "rally.db"
+@contextlib.contextmanager
+def serve_rally(db_path: pathlib.Path, fill: str = "from rally.cli import seed; seed()"):
+    """Serve Rally from a throwaway database, filled by the Python in ``fill``."""
     env = {
         **os.environ,
         "RALLY_DB_PATH": str(db_path),
@@ -105,7 +108,7 @@ def live_server(tmp_path_factory) -> str:
     }
 
     _run([sys.executable, "-c", "from rally.database import init_db; init_db()"], env)
-    _run([sys.executable, "-c", "from rally.cli import seed; seed()"], env)
+    _run([sys.executable, "-c", fill], env)
 
     port = _free_port()
     proc = subprocess.Popen(
@@ -145,6 +148,13 @@ def live_server(tmp_path_factory) -> str:
     finally:
         proc.terminate()
         proc.wait(timeout=10)
+
+
+@pytest.fixture(scope="session")
+def live_server(tmp_path_factory) -> str:
+    """Serve Rally from a seeded throwaway database and yield its base URL."""
+    with serve_rally(tmp_path_factory.mktemp("visual") / "rally.db") as base:
+        yield base
 
 
 @pytest.fixture(scope="session")

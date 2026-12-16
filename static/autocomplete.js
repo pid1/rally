@@ -1,5 +1,5 @@
 /* A text field's suggestion menu: the Shopping list's item names, and on the
- * Packing Lists page both item names and bags.
+ * Packing Lists page both item names and bags, and a meal's recipe.
  *
  * Markup contract:
  *
@@ -132,6 +132,7 @@
         }
 
         function close() {
+            sequence++; // a reply still on its way must not reopen the menu
             suggestions = [];
             active = -1;
             menu.classList.remove('open');

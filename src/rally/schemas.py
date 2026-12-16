@@ -524,6 +524,16 @@ class ShoppingSuggestion(BaseModel):
 MEAL_TYPES = ("Breakfast", "Lunch", "Dinner", "Snacks")
 
 
+class RecipeRef(BaseModel):
+    """The recipe a meal came from, enough to name it and link to it."""
+
+    id: int
+    slug: str
+    name: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class MealPlanBase(BaseModel):
     date: str  # YYYY-MM-DD format
     meal_type: str = "Dinner"  # Breakfast, Lunch, Dinner, Snacks
@@ -533,10 +543,29 @@ class MealPlanBase(BaseModel):
     cook_id: int | None = None  # family_member ID (who's cooking)
     rating: int | None = None  # 1-5 star rating; null = not yet reviewed
     review: str | None = None  # Free-text review
+    recipe_id: int | None = None  # The recipe book entry it came from; None = a free-text meal
 
 
 class MealPlanCreate(MealPlanBase):
+    # A meal from the recipe book may leave its name out and take the recipe's.
+    plan: str | None = Field(
+        None,
+        description="The meal's name. Needed unless recipe_id is given; then leave it out to "
+        "use the recipe's name.",
+    )
+    recipe_id: int | None = Field(
+        None,
+        description="The recipe to cook (an id from list_recipes), so its ingredients, steps "
+        "and timing go with the meal. Leave out for a meal that is not in the recipe book.",
+    )
+
     _plan = field_validator("plan")(_refuse_blank_name)
+
+    @model_validator(mode="after")
+    def _needs_a_name_or_a_recipe(self):
+        if self.plan is None and self.recipe_id is None:
+            raise ValueError("A meal needs a name or a recipe.")
+        return self
 
 
 class MealPlanUpdate(BaseModel):
@@ -546,6 +575,11 @@ class MealPlanUpdate(BaseModel):
     notes: str | None = UNSET  # None means "clear"; UNSET means "not provided"
     attendee_ids: list[int] | None = UNSET  # None means "clear"; UNSET means "not provided"
     cook_id: int | None = UNSET  # None means "clear"; UNSET means "not provided"
+    recipe_id: int | None = Field(  # None means "unlink"; UNSET means "not provided"
+        UNSET,
+        description="Link the meal to this recipe (an id from list_recipes). Null unlinks it; "
+        "leave it out to keep the meal's recipe as it is.",
+    )
 
     _plan = field_validator("plan")(_refuse_blank_name)
 
@@ -559,10 +593,55 @@ class MealPlanReviewUpdate(BaseModel):
 
 class MealPlanResponse(MealPlanBase):
     id: int
+    recipe: RecipeRef | None = None  # None for a free-text meal, or when its recipe is gone
     created_at: datetime
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+# Recipes
+
+
+class IngredientGroup(BaseModel):
+    heading: str | None = None  # "For the fish"; None when the recipe has one plain list
+    items: list[str]
+
+
+class PlanAheadItem(BaseModel):
+    """Something in a recipe that decides when to start, in the recipe's own words."""
+
+    kind: Literal["overnight", "long", "thaw"]
+    text: str
+    step: int | None = None  # 1-based; None for an ingredient
+    minutes: int | None = None  # The longest duration it names, high end of a range
+
+
+class RecipeSummary(RecipeRef):
+    course: str | None = None
+    description: str | None = None
+    yield_text: str | None = None
+    tags: list[str] = []
+    ingredient_count: int
+    step_count: int
+    plan_ahead: list[PlanAheadItem]
+
+
+class RecipeResponse(RecipeSummary):
+    ingredients: list[IngredientGroup]
+    steps: list[str]
+    notes: str | None = None  # Special equipment and the like
+    created_at: datetime
+    updated_at: datetime
+
+
+class CourseCount(BaseModel):
+    name: str
+    count: int
+
+
+class RecipePage(ArchivePage[RecipeSummary]):
+    courses: list[CourseCount]  # Every course in the book, in its order, whatever is filtered
 
 
 # Notes

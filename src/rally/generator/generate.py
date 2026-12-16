@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+from rally import recipes
 from rally.calendars import collect_occurrences, default_window
 from rally.database import SessionLocal, init_db
 from rally.models import AISettingsHistory, DashboardSnapshot, FamilyMember, Setting
@@ -99,6 +100,11 @@ _RETRYABLE_ERRNOS = frozenset(
 # about the request itself (bad key, malformed body, model not found) and will
 # fail identically however many times it is sent.
 _RETRYABLE_STATUS_CODES = frozenset({408, 409, 425, 429})
+
+# A linked recipe goes to the model in full for today's meals and this many days
+# after, so it can work back from the serving time and catch a marinade or a
+# thaw that starts today. Later meals send only their plan-ahead lines.
+RECIPE_FULL_TEXT_DAYS = 2
 
 
 class LLMModelLimitError(Exception):
@@ -203,6 +209,77 @@ def _error_summary(detail: str) -> dict:
         "schedule": [],
         "briefing": "The system will retry at the next scheduled interval.",
     }
+
+
+# Guideline 7 of the summary's system prompt. The same text every day, with or
+# without a RECIPES section, so it stays in the cached part of the prompt.
+MEAL_PREP_GUIDELINE = """7. MEAL PREP: Work out what has to start TODAY so every meal is ready on time, from the recipes in the RECIPES section (when there is one) and the notes on the meals in MEAL PLANS. Check every meal listed, whatever day it is on.
+    - ONLY WHAT IS WRITTEN: Use only the steps, durations and settings the recipe or the notes give. Never supply one from your own knowledge. A meal with no recipe and no timing in its notes gets no start time and no prep entry.
+    - SCHEDULE ENTRIES: Give each of these its own schedule entry with one concrete clock time and a title naming the task and the meal: a slow cooker, marinade, rise, long simmer or long bake that has to start today for today's meal; a time stated in a meal's notes; and prep needed today for a LATER meal (an overnight rest or marinade, soaking, thawing, moving frozen meat to the fridge), which also names that meal's day. A recipe that takes under an hour from start to finish needs no entry.
+    - START TIMES: Work backward from when the meal is served: a time in the meal's notes or FAMILY CONTEXT if there is one, otherwise the usual hour (Breakfast 8:00 AM, Lunch 12:00 PM, Dinner 6:00 PM). Subtract EVERY step, not just the longest: the work before the long step, the long step itself (the high end of a range), and whatever comes after it (shredding, reducing, resting, baking). Leave a little room for hands-on work the recipe gives no time for, without stating a duration for it. The entry's time is when the cook begins the first step. Check the sum forward before you answer: start time plus every step must land at or before serving time. In the notes give only the result, such as when the long step has to be going and when it will be done, never the working.
+    - AROUND THE DAY: Compare the start with the cook's events today (everyone's, when no cook is named). Hands-on work never goes inside an event the cook attends or while the cook is out; a slow cooker, marinade, rise in the fridge or thaw can run on its own through either, but an oven or stove needs somebody home. An event away from home also takes travel Rally cannot see: count the cook as out from 30 minutes before it starts until 30 minutes after it ends. That margin is for choosing the time only; never state it, or a time they leave or get home, as fact. If the start would fall in an event or while the cook is out, move it EARLIER, only as early as it takes to finish the hands-on part before they leave, and say why in the notes. Never move it later than works. Use another setting or a longer, lower one only if the recipe itself gives it.
+    - WHEN IT CANNOT FIT: If no start today works, or prep that belonged to yesterday (an overnight marinade for tonight) may not have been done, say so plainly in the briefing. Never schedule a time that does not work.
+    - MEAT FOR THE NEXT TWO DAYS: When a recipe for tomorrow or the day after uses raw meat, poultry or fish, add a schedule entry today to move it to the fridge IF it is frozen. Rally does not know whether it is, so always phrase it as a condition. If it also has to be prepped today, the fridge entry comes well before that prep.
+    - Otherwise, mention a meal's prep in the briefing only when the meal is today, tomorrow or the day after. Notes or a recipe asking for something on a day other than today wait until that day."""
+
+
+def _meal_day_label(plan_date: date, today: date, meal_type: str) -> str:
+    """How the prompt names a meal's day: the same words in every section."""
+    days_away = (plan_date - today).days
+    if days_away == 0:
+        return f"Today ({meal_type})"
+    if days_away == 1:
+        return f"Tomorrow ({meal_type})"
+    return f"{plan_date.strftime('%A')} ({plan_date.strftime('%b %d')}) [{meal_type}]"
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _duration_text(minutes: int) -> str:
+    """``480`` → ``8 hours``; ``90`` → ``1 hour 30 minutes``."""
+    hours, rest = divmod(minutes, 60)
+    parts = []
+    if hours:
+        parts.append(f"{hours} hour{'s' if hours != 1 else ''}")
+    if rest:
+        parts.append(f"{rest} minute{'s' if rest != 1 else ''}")
+    return " ".join(parts)
+
+
+def _plan_ahead_lines(recipe) -> list[str]:
+    """A recipe's plan-ahead lines, in its own words, for the prompt."""
+    lines = []
+    for found in recipes.plan_ahead(recipe):
+        where = f"step {found['step']}" if found["step"] else "ingredient"
+        label = f"{found['kind']}, {where}"
+        if found["minutes"]:
+            label += f", {_duration_text(found['minutes'])}"
+        lines.append(f"    - ({label}) {_one_line(found['text'])}")
+    return lines
+
+
+def _full_recipe_lines(recipe) -> list[str]:
+    """Everything needed to work back from the serving time."""
+    lines = []
+    if recipe.yield_text:
+        lines.append(f"  Yield: {_one_line(recipe.yield_text)}")
+    ahead = _plan_ahead_lines(recipe)
+    if ahead:
+        lines += ["  Plan ahead:", *ahead]
+    if recipe.ingredients:
+        lines.append("  Ingredients:")
+        for group in recipe.ingredients:
+            items = "; ".join(_one_line(item) for item in group["items"])
+            heading = f"{_one_line(group['heading'])}: " if group.get("heading") else ""
+            lines.append(f"    - {heading}{items}")
+    if recipe.steps:
+        lines.append("  Steps:")
+        lines += [f"    {n}. {_one_line(step)}" for n, step in enumerate(recipe.steps, start=1)]
+    if recipe.notes:
+        lines.append(f"  Recipe notes: {_one_line(recipe.notes)}")
+    return lines
 
 
 class SummaryGenerator:
@@ -629,17 +706,8 @@ class SummaryGenerator:
             lines = []
             for plan in plans:
                 plan_date = datetime.strptime(plan.date, "%Y-%m-%d").date()
-                days_away = (plan_date - today).days
                 meal_type = getattr(plan, "meal_type", "Dinner") or "Dinner"
-
-                if days_away == 0:
-                    day_label = f"Today ({meal_type})"
-                elif days_away == 1:
-                    day_label = f"Tomorrow ({meal_type})"
-                else:
-                    day_label = (
-                        f"{plan_date.strftime('%A')} ({plan_date.strftime('%b %d')}) [{meal_type}]"
-                    )
+                day_label = _meal_day_label(plan_date, today, meal_type)
 
                 line = f"{day_label}: {plan.plan}"
 
@@ -660,6 +728,65 @@ class SummaryGenerator:
 
                 lines.append(line)
 
+            return "\n".join(lines)
+        finally:
+            db.close()
+
+    def load_meal_recipes(self) -> str:
+        """The recipes behind the next 7 days' meals, for working out start times.
+
+        Today's meals and the next ``RECIPE_FULL_TEXT_DAYS`` days' get the whole
+        recipe; later ones only its plan-ahead lines, and nothing when it has
+        none. A recipe planned twice is written out once, at its first meal.
+        Empty when no meal in range has a recipe, and a meal whose recipe has
+        been deleted is left out: its name is still in the MEAL PLANS section.
+        """
+        db = SessionLocal()
+        try:
+            from rally.models import MealPlan, Recipe
+
+            today = now_utc().astimezone(self.local_tz).date()
+            date_range = [(today + timedelta(days=i)).isoformat() for i in range(7)]
+            plans = (
+                db.query(MealPlan)
+                .filter(MealPlan.date.in_(date_range), MealPlan.recipe_id.isnot(None))
+                .order_by(MealPlan.date.asc(), MealPlan.id.asc())
+                .all()
+            )
+            if not plans:
+                return ""
+
+            found = db.query(Recipe).filter(Recipe.id.in_({p.recipe_id for p in plans})).all()
+            by_id = {recipe.id: recipe for recipe in found}
+            members = self.load_family_members()
+
+            lines: list[str] = []
+            written: dict[int, str] = {}  # recipe id -> the meal it was written out under
+            for plan in plans:
+                recipe = by_id.get(plan.recipe_id)
+                if recipe is None:
+                    continue
+                plan_date = date.fromisoformat(plan.date)
+                day_label = _meal_day_label(plan_date, today, plan.meal_type or "Dinner")
+
+                if (plan_date - today).days <= RECIPE_FULL_TEXT_DAYS:
+                    body = _full_recipe_lines(recipe)
+                else:
+                    ahead = _plan_ahead_lines(recipe)
+                    if not ahead:
+                        continue
+                    body = ["  Plan ahead:", *ahead]
+                if recipe.id in written:
+                    body = [f"  Same recipe as {written[recipe.id]} above."]
+                else:
+                    written[recipe.id] = day_label
+
+                heading = f"- {day_label}: {_one_line(plan.plan)}"
+                if _one_line(plan.plan) != _one_line(recipe.name):
+                    heading += f" [Recipe: {_one_line(recipe.name)}]"
+                if plan.cook_id in members:
+                    heading += f" [Cook: {members[plan.cook_id]}]"
+                lines += [heading, *body]
             return "\n".join(lines)
         finally:
             db.close()
@@ -1193,6 +1320,7 @@ class SummaryGenerator:
         family_members = self.load_family_members()
         todos = self.load_todos()
         meal_plans = self.load_meal_plans()
+        meal_recipes = self.load_meal_recipes()
         context = self.load_context()
         voice = self.load_voice()
         home = self.load_home_location()
@@ -1216,6 +1344,7 @@ class SummaryGenerator:
             "weather": weather_text,
             "todos": todos,
             "meal_plans": meal_plans,
+            "meal_recipes": meal_recipes,
             "shopping_items": shopping_items,
             "overdue_prep": overdue_prep,
             "packing_lists": packing_lists,
@@ -1369,11 +1498,11 @@ Respond with ONLY a JSON object (no markdown fences) using this exact schema:
 
 Guidelines:
 1. EVENT ATTRIBUTION: Each calendar is labeled with its owner's name. Attribute events to the calendar owner. If an event is tagged [Attending: X, Y], it means multiple family members are attending — mention all of them, not just the calendar owner.
-2. Schedule should show TODAY'S events in chronological order
+2. Schedule shows TODAY only, in chronological order: today's events, plus anything the family has to start or do today at a particular time, including the meal prep in guideline 7 even when the meal itself is on a later day. Never list a later day's events. Put every entry in order of its clock time, prep entries included.
 3. Identify time gaps as opportunities to tackle todos
 4. Recommend clothing based on TODAY'S weather and activities
 6. Consider family routines and how everyone can support each other. When todos are assigned to specific people, mention them by name.
-7. MEAL PREP: Only mention meal prep in briefing if action is needed TODAY, TOMORROW, or the day after (within 48 hours). Don't mention prep for meals 3+ days away.
+{MEAL_PREP_GUIDELINE}
 8. The briefing should surface important things that need attention TODAY or VERY SOON (within 1-2 days)
 9. If the weather is actively dangerous (snow, thunderstorms, or tornado risk) within the next 7 days, mention it.
 10. TASK FILTERING: The TODOS section below is pre-filtered. Only mention, reference, or suggest tasks that explicitly appear in the TODOS section. Do not infer, recall, or invent tasks that are not listed. If the TODOS section says "No todos currently active," do not suggest any specific tasks.
@@ -1416,6 +1545,13 @@ Do NOT include any HTML in your response. Plain text only for all values."""
                 "checked off are listed):\n" + packing_lists
             )
 
+        # Omitted entirely when no meal in range has a recipe.
+        recipes_section = ""
+        if meal_recipes:
+            recipes_section = (
+                "\n\nRECIPES (for the meals above that have one; see guideline 7):\n" + meal_recipes
+            )
+
         sports_section = ""
         if self.sports_watchlist_enabled and sports_watchlist:
             sports_section = f"\n\nSPORTS (followed teams — TV and radio):\n{sports_watchlist}"
@@ -1436,7 +1572,7 @@ TODOS:
 {todos}
 
 MEAL PLANS (next 7 days):
-{meal_plans}{shopping_section}{prep_section}{packing_lists_section}{sports_section}{stem_avoid_block}"""
+{meal_plans}{recipes_section}{shopping_section}{prep_section}{packing_lists_section}{sports_section}{stem_avoid_block}"""
 
         try:
             response_text = self._call_llm(
@@ -1522,7 +1658,12 @@ Score each dimension from 1 (worst) to 5 (best).
 Every claim in the summary — events, times, weather details, todos, meal
 plans — must be traceable to the raw input data above. The summary must not
 invent events, fabricate weather conditions, or reference todos/plans that
-don't exist in the input.
+don't exist in the input. RECIPES, when present, and the notes on a meal are
+ground truth too. A start time worked backward from them is legitimate even
+though that clock time appears nowhere in the input, and so is assuming a usual
+serving hour (Breakfast 8 AM, Lunch noon, Dinner 6 PM) when none is given; the
+family's own routine, which you are not shown, may set another. A duration or
+step that neither the recipe nor the notes give is an invention.
 - Score 5: Every fact traces directly to input data. No invented details.
 - Score 3: Minor embellishments or imprecise times, but no outright fabrications.
 - Score 1: Contains fabricated events, wrong weather, or invented todos.
@@ -1554,16 +1695,28 @@ Few-shot examples for actionability:
 4. COMPLETENESS
 The summary covers all key events for today from the input calendars,
 references todos (mentioning assignees by name when assigned), and integrates
-weather and meal plans where relevant.
+weather and meal plans where relevant. When a recipe or a meal's notes need
+something started today at a particular time (a slow cooker, a marinade, a
+thaw, a long bake, including for a later day's meal), the schedule has an entry
+for it with a clock time, or the briefing says why it cannot fit. A required
+start time missing from both scores 2 or lower.
 - Score 5: All today's events present. Todos with assignees mentioned by name.
 - Score 3: Most events covered but some missing. Partial todo/meal integration.
 - Score 1: Major events missing. Todos or meal plans ignored entirely.
 
 5. GUIDELINE ADHERENCE
 The summary follows Rally's specific content rules:
-- Schedule shows TODAY's events only, in chronological order
+- Schedule covers TODAY only, in chronological order: today's events plus meal
+  prep that has to happen today, even for a later day's meal
 - Weather recommendation mentions clothing appropriate for today
-- Meal prep mentioned only if needed within 48 hours (not 3+ days away)
+- Meal prep mentioned only if it has to happen today or the meal is within 48
+  hours (not 3+ days away)
+- No hands-on meal prep inside an event the cook attends, and none timed for
+  while the cook is out
+- A start time worked around an event is earlier than it would otherwise be,
+  never later than the recipe allows. Allowing up to 30 minutes of travel
+  around an event away from home is correct, not an invention. One that clashes with an event, or leaves
+  too little time before the meal, scores 2 or lower here
 - No HTML in any values — plain text only
 - JSON schema is correct (greeting, weather_summary, schedule array, briefing)
 - Score 5: All rules followed perfectly.
@@ -1592,6 +1745,11 @@ Respond with ONLY a JSON object (no markdown fences):
         if ctx.get("shopping_items"):
             shopping_ground_truth = f"\n\nSHOPPING LIST:\n{ctx['shopping_items']}"
 
+        # What a start time was worked out from. Omitted when there were none.
+        recipes_ground_truth = ""
+        if ctx.get("meal_recipes"):
+            recipes_ground_truth = f"\n\nRECIPES:\n{ctx['meal_recipes']}"
+
         # Packing list items the briefing mentions would otherwise read to the
         # judge as invented. Omitted when there were none, as in generation.
         packing_lists_ground_truth = ""
@@ -1615,7 +1773,7 @@ TODOS:
 {ctx["todos"]}
 
 MEAL PLANS:
-{ctx["meal_plans"]}{shopping_ground_truth}{packing_lists_ground_truth}
+{ctx["meal_plans"]}{recipes_ground_truth}{shopping_ground_truth}{packing_lists_ground_truth}
 
 FAMILY MEMBERS:
 {ctx["family_members"]}"""
