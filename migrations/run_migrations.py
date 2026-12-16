@@ -155,6 +155,7 @@ def run_migrations():
         from migrate_049_add_connection_acts_for import (
             migrate as migrate_049_add_connection_acts_for,
         )
+        from migrate_050_add_recipes import migrate as migrate_050_add_recipes
         from migrate_add_caldav_support import migrate as migrate_008_add_caldav_support
         from migrate_add_completed_at import migrate as migrate_013_add_completed_at
         from migrate_add_custom_recurrence import migrate as migrate_009_add_custom_recurrence
@@ -225,6 +226,7 @@ def run_migrations():
         ("047_family_members_autoincrement", migrate_047_family_members_autoincrement),
         ("048_clear_deleted_member_connections", migrate_048_clear_deleted_member_connections),
         ("049_add_connection_acts_for", migrate_049_add_connection_acts_for),
+        ("050_add_recipes", migrate_050_add_recipes),
     ]
 
     print("=" * 60)

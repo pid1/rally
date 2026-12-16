@@ -24,6 +24,7 @@ from rally.models import (
     PackingListTemplateSchedule,
     PrepItem,
     PrepLocation,
+    Recipe,
     RecurringTodo,
     Setting,
     ShoppingItem,
@@ -34,6 +35,7 @@ from rally.models import (
 from rally.packing_lists import day_template_ids, pack_date
 from rally.packing_lists import pack_days_before as packing_days_before
 from rally.preparedness import status_of
+from rally.recipes import plan_ahead, slugify
 from rally.utils.timezone import today_local
 
 SEED_TZ = "America/Chicago"
@@ -50,7 +52,8 @@ EXPECTED_COUNTS = {
     "settings": 5,
     "todos": 8,
     "recurring_todos": 3,
-    "dinner": 16,  # 6 upcoming + 10 past
+    "dinner": 17,  # 7 upcoming + 10 past
+    "recipes": 6,
     "snapshots": 1,
     "stores": 2,
     "shopping_items": 7,
@@ -89,6 +92,7 @@ def _counts(session):
         "todos": session.query(Todo).count(),
         "recurring_todos": session.query(RecurringTodo).count(),
         "dinner": session.query(MealPlan).count(),
+        "recipes": session.query(Recipe).count(),
         "snapshots": session.query(DashboardSnapshot).count(),
         "stores": session.query(ShoppingStore).count(),
         "shopping_items": session.query(ShoppingItem).count(),
@@ -135,6 +139,28 @@ def test_seed_creates_past_meals_for_history_filters(cli_db):
     ratings = {p.rating for p in past}
     assert None in ratings
     assert len([r for r in ratings if r is not None]) >= 3
+
+
+def test_seed_shows_every_kind_of_planning_ahead(cli_db):
+    """The recipe book needs something overnight, something long, something to
+    thaw, something quick and a recipe in groups, and one upcoming dinner that
+    came from it. The rest stay free text. Seeding twice leaves one book."""
+    cli.seed()
+    cli.seed()
+    recipes = cli_db.query(Recipe).order_by(Recipe.position).all()
+
+    assert len({r.course for r in recipes}) >= 4
+    kinds = {r.slug: {item["kind"] for item in plan_ahead(r)} for r in recipes}
+    assert {"overnight", "long", "thaw"} == set().union(*kinds.values())
+    assert any(not k for k in kinds.values()), "expected a quick recipe"
+    assert any(len(r.ingredients) > 1 for r in recipes), "expected ingredient groups"
+    assert all(slugify(r.name) == r.slug for r in recipes)
+
+    today = today_local(SEED_TZ).isoformat()
+    [linked] = cli_db.query(MealPlan).filter(MealPlan.recipe_id.is_not(None)).all()
+    assert linked.date > today
+    assert linked.plan == linked.recipe.name
+    assert "on LOW for 8 hours" in " ".join(linked.recipe.steps)
 
 
 def test_seed_shows_every_preparedness_state(cli_db):

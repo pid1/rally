@@ -5,7 +5,7 @@ from sqlalchemy import case, nullslast, or_
 from sqlalchemy.orm import Session
 
 from rally.database import get_db
-from rally.models import MealPlan
+from rally.models import MealPlan, Recipe
 from rally.schemas import (
     MEAL_TYPES,
     UNSET,
@@ -40,6 +40,16 @@ def _clean_notes(notes: str | None) -> str | None:
     return stripped or None
 
 
+def _find_recipe(recipe_id: int | None, db: Session) -> Recipe | None:
+    """The recipe a meal is being linked to, refused when there is no such recipe."""
+    if recipe_id is None:
+        return None
+    recipe = db.query(Recipe).filter(Recipe.id == recipe_id).first()
+    if not recipe:
+        raise HTTPException(status_code=422, detail=f"There is no recipe with id {recipe_id}")
+    return recipe
+
+
 @router.get("", response_model=list[MealPlanResponse])
 def list_meal_plans(db: Session = Depends(get_db)):
     """List all meal plans ordered by date then meal type."""
@@ -49,14 +59,20 @@ def list_meal_plans(db: Session = Depends(get_db)):
 
 @router.post("", response_model=MealPlanResponse, status_code=201)
 def create_meal_plan(plan: MealPlanCreate, db: Session = Depends(get_db)):
-    """Create a new meal plan. Multiple plans per date are allowed."""
+    """Put a meal on the meal planner. A date may have several.
+
+    Give ``recipe_id`` for a meal from the family's recipe book (find it with
+    list_recipes), or ``plan``, the meal's name, for anything else.
+    """
+    recipe = _find_recipe(plan.recipe_id, db)
     db_plan = MealPlan(
         date=plan.date,
         meal_type=plan.meal_type,
-        plan=plan.plan,
+        plan=plan.plan or recipe.name,
         notes=_clean_notes(plan.notes),
         attendee_ids=plan.attendee_ids,
         cook_id=plan.cook_id,
+        recipe_id=plan.recipe_id,
     )
     db.add(db_plan)
     db.commit()
@@ -160,7 +176,12 @@ def update_meal_plan(
     plan: MealPlanUpdate,
     db: Session = Depends(get_db),
 ):
-    """Update a meal plan."""
+    """Update a meal plan. Only the fields sent change.
+
+    ``recipe_id`` links the meal to a recipe, or unlinks it when null. Linking
+    does not rename the meal: to swap it for another recipe, send ``plan`` with
+    that recipe's name too.
+    """
     db_plan = db.query(MealPlan).filter(MealPlan.id == plan_id).first()
     if not db_plan:
         raise HTTPException(status_code=404, detail="Meal plan not found")
@@ -177,6 +198,11 @@ def update_meal_plan(
         db_plan.attendee_ids = plan.attendee_ids
     if plan.cook_id is not UNSET:
         db_plan.cook_id = plan.cook_id
+    if plan.recipe_id is not UNSET and plan.recipe_id != db_plan.recipe_id:
+        # Sending back the id it has is no change, so a meal whose recipe is
+        # gone can still be edited.
+        _find_recipe(plan.recipe_id, db)
+        db_plan.recipe_id = plan.recipe_id
 
     # A rating/review only makes sense for a past meal. If the date is moved onto
     # the Meal Planner (today or later, out of Previous Meals), discard any existing
