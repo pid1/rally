@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% set nav_active = "recipes" %}
+{% block title %}{{ recipe.name }}{% endblock %}
+{% block subtitle %}Recipes{% endblock %}
+
+{#- `rich` renders a block of the recipe's text and `inline` one line of it,
+    both through rally.markdown, which escapes any tag (see recipe_page()). -#}
+{% block content %}
+    <article class="page stack">
+        <header class="page-header">
+            <div class="page-header-row">
+                <h2 class="recipe-title">{{ recipe.name }}</h2>
+            </div>
+            <div class="page-header-meta">
+                <a class="link-quiet" href="/recipes">Back to recipes</a>
+            </div>
+        </header>
+
+        {%- set facts = [recipe.course, recipe.yield_text] | select | list %}
+        {% if recipe.description or facts or recipe.tags %}
+        <div class="recipe-intro">
+            {% if recipe.description %}<div class="rich-text">{{ rich(recipe.description) }}</div>{% endif %}
+            {% if facts %}<div class="recipe-facts">{% for fact in facts %}{{ inline(fact) }}{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+            {% if recipe.tags %}<div class="recipe-facts">Tags: {{ recipe.tags | join(", ") }}</div>{% endif %}
+        </div>
+        {% endif %}
+
+        {% if recipe.plan_ahead %}
+        <section class="card" aria-labelledby="ahead-heading">
+            <h3 class="card-header" id="ahead-heading">Start ahead</h3>
+            <ul role="list">
+                {% for item in recipe.plan_ahead %}
+                <li class="recipe-ahead-item">
+                    <span class="recipe-ahead-where">{{ "Step %d" % item.step if item.step else "Ingredient" }}</span>
+                    <span class="recipe-ahead-text">{{ inline(item.text) }}</span>
+                </li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endif %}
+
+        {% if recipe.ingredients or recipe.steps %}
+        <div class="recipe-body">
+            <section aria-labelledby="ingredients-heading">
+                <h3 class="recipe-heading" id="ingredients-heading">Ingredients</h3>
+                {% for group in recipe.ingredients %}
+                <div class="recipe-group">
+                    {% if group.heading %}<h4 class="recipe-group-heading">{{ inline(group.heading) }}</h4>{% endif %}
+                    <ul role="list">
+                        {% for line in group["items"] %}
+                        <li class="recipe-ingredient">{{ inline(line) }}</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% endfor %}
+            </section>
+            <section aria-labelledby="steps-heading">
+                <h3 class="recipe-heading" id="steps-heading">Instructions</h3>
+                <ol class="recipe-steps" role="list">
+                    {% for step in recipe.steps %}
+                    <li class="recipe-step"><div>{{ inline(step) }}</div></li>
+                    {% endfor %}
+                </ol>
+            </section>
+        </div>
+        {% endif %}
+
+        {% if recipe.notes %}
+        <section aria-labelledby="notes-heading">
+            <h3 class="recipe-heading" id="notes-heading">Notes</h3>
+            <div class="rich-text recipe-intro">{{ rich(recipe.notes) }}</div>
+        </section>
+        {% endif %}
+    </article>
+{% endblock %}

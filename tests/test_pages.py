@@ -18,6 +18,7 @@ STATIC = TEMPLATES.parent / "static"
         "/shopping/purchased",
         "/meal-planner",
         "/meal-planner/previous",
+        "/recipes",
         "/settings",
         "/calendar",
         "/calendar/search",
@@ -39,6 +40,7 @@ def test_page_renders_html(client, path):
         "/shopping/purchased",
         "/meal-planner",
         "/meal-planner/previous",
+        "/recipes",
         "/settings",
     ],
 )
@@ -795,6 +797,7 @@ DATE_PAGES = [
     "/notes/previous",
     "/meal-planner",
     "/meal-planner/previous",
+    "/recipes",
     "/packing-lists",
     "/packing-lists/previous",
     "/preparedness",

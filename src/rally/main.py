@@ -1,15 +1,18 @@
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from markupsafe import Markup
 from sqlalchemy.orm import Session
 from starlette.responses import Response
 
-from rally import member_colors, member_prefs
+from rally import markdown, member_colors, member_prefs
 from rally.audit.middleware import AuditMiddleware
 from rally.database import get_db, init_db
+from rally.models import Recipe
 from rally.routers import (
     audit,
     busy,
@@ -23,6 +26,7 @@ from rally.routers import (
     notes,
     packing_lists,
     preparedness,
+    recipes,
     recurring_todos,
     settings,
     shopping,
@@ -78,6 +82,7 @@ app.include_router(events.router)
 app.include_router(busy.router)
 app.include_router(todos.router)
 app.include_router(meal_planner.router)
+app.include_router(recipes.router)
 app.include_router(family.router)
 app.include_router(devices.router)
 app.include_router(recurring_todos.router)
@@ -163,11 +168,19 @@ def notes_previous_page(request: Request, db: Session = Depends(get_db)):
     )
 
 
+def _has_recipes(db: Session) -> bool:
+    """Whether the recipe book holds anything, decided before the first paint:
+    an empty book has nothing to search, filter or link a meal to."""
+    return db.query(Recipe.id).first() is not None
+
+
 @app.get("/meal-planner", response_class=HTMLResponse)
 def meal_planner_page(request: Request, db: Session = Depends(get_db)):
     """Serve the meal planner page."""
     return templates.TemplateResponse(
-        request, "meal_planner.html", {"local_timezone": local_timezone_name(db)}
+        request,
+        "meal_planner.html",
+        {"local_timezone": local_timezone_name(db), "has_recipes": _has_recipes(db)},
     )
 
 
@@ -175,7 +188,40 @@ def meal_planner_page(request: Request, db: Session = Depends(get_db)):
 def meal_planner_previous_page(request: Request, db: Session = Depends(get_db)):
     """Serve the page of meals from days that have passed, with their reviews."""
     return templates.TemplateResponse(
-        request, "meal_planner_previous.html", {"local_timezone": local_timezone_name(db)}
+        request,
+        "meal_planner_previous.html",
+        {"local_timezone": local_timezone_name(db), "has_recipes": _has_recipes(db)},
+    )
+
+
+@app.get("/recipes", response_class=HTMLResponse)
+def recipes_page(request: Request, db: Session = Depends(get_db)):
+    """Serve the recipe book: search, course filters and every recipe."""
+    return templates.TemplateResponse(request, "recipes.html", {"has_recipes": _has_recipes(db)})
+
+
+@app.get("/recipes/{slug}", response_class=HTMLResponse)
+def recipe_page(slug: str, request: Request, db: Session = Depends(get_db)):
+    """Serve one recipe to cook from, rendered whole on the server.
+
+    Its text goes through ``rally.markdown``, which escapes any tag: block by
+    block for the description and notes, line by line for the rest.
+    """
+    recipe = db.query(Recipe).filter(Recipe.slug == slug).first()
+    if not recipe:
+        raise HTTPException(status_code=404, detail="Recipe not found")
+    return templates.TemplateResponse(
+        request,
+        "recipe.html",
+        {
+            "recipe": recipes.to_response(recipe),
+            "rich": lambda text: Markup(markdown.render(text)),
+            # A step may open with the subheading it was written under
+            # ("### Sauce"); the renderer has no headings, so drop the marks.
+            "inline": lambda text: Markup(
+                markdown.render_inline(re.sub(r"^#+\s+", "", text, flags=re.MULTILINE))
+            ),
+        },
     )
 
 

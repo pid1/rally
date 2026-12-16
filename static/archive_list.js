@@ -26,11 +26,17 @@
  * Search runs only on submit (the button or Enter), never on keystroke: it hits
  * the server, and paging has to agree with it about what the current query is
  * when Load more is pressed.
+ *
+ * Except with `live: true` (/recipes, #search-input alone, no #search-btn):
+ * typing searches after a short pause, Enter at once, and the search narrows
+ * the page's filters rather than resetting them. The rows on screen stay until
+ * the answer arrives, so nothing flashes between keystrokes.
  */
 (function (global) {
     'use strict';
 
     const PAGE_SIZE = 50;
+    const LIVE_DEBOUNCE_MS = 200;
 
     class ArchiveList {
         // opts:
@@ -48,6 +54,8 @@
         //   onSearch      (term) => void — called when a search is submitted
         //   countText     (total, term) => string — the count line's words, in
         //                 place of 'N matching <noun>.'
+        //   countAlways   true to show the count with no search active too
+        //   live          true to search while typing (see above)
         constructor(opts) {
             this.opts = Object.assign(
                 { params: () => {}, resetFilters: () => {}, onPage: () => {}, onSearch: () => {} },
@@ -60,14 +68,21 @@
             // Guards against a slow earlier request overwriting a newer one's results.
             this.requestToken = 0;
 
-            this._el('search-input').addEventListener('input', () => this._updateSearchButton());
+            this._el('search-input').addEventListener('input', () => {
+                this._updateSearchButton();
+                if (!this.opts.live) return;
+                clearTimeout(this.liveTimer);
+                this.liveTimer = setTimeout(() => this._searchAsTyped(), LIVE_DEBOUNCE_MS);
+            });
             this._el('search-input').addEventListener('keydown', (e) => {
                 if (e.key === 'Enter') {
                     e.preventDefault();
-                    this.submitSearch();
+                    if (this.opts.live) this._searchAsTyped();
+                    else this.submitSearch();
                 }
             });
-            this._el('search-btn').addEventListener('click', () => this.submitSearch());
+            const search = this._el('search-btn');
+            if (search) search.addEventListener('click', () => this.submitSearch());
             const clear = this._el('search-clear');
             if (clear) clear.addEventListener('click', () => this.clearSearch());
             this._el('btn-load-more').addEventListener('click', () => this.loadMore());
@@ -150,6 +165,16 @@
 
         // --- Internals ------------------------------------------------------
 
+        // `live` mode's search: whatever the field holds now, if that is news.
+        _searchAsTyped() {
+            clearTimeout(this.liveTimer);
+            const value = this._el('search-input').value.trim();
+            if (value === this.searchTerm) return;
+            this.searchTerm = value;
+            this.opts.onSearch(value);
+            return this.refresh();
+        }
+
         async _fetchPage(offset) {
             const token = ++this.requestToken;
             this._setLoading(true);
@@ -185,6 +210,7 @@
         _fail(error) {
             console.error(error);
             this.hasMore = false;
+            this._el('search-results-count').hidden = true;
             this._container().innerHTML =
                 `<div class="container-empty-state">${this.opts.errorText}</div>`;
         }
@@ -205,7 +231,7 @@
         // Total matches across every page, not just the ones in hand.
         _updateSearchCount(total) {
             const el = this._el('search-results-count');
-            if (!this.searchTerm) {
+            if (!this.searchTerm && !this.opts.countAlways) {
                 el.hidden = true;
                 return;
             }
@@ -220,7 +246,8 @@
 
         // The Search button is disabled unless the field holds non-whitespace text.
         _updateSearchButton() {
-            this._el('search-btn').disabled = this._el('search-input').value.trim().length === 0;
+            const button = this._el('search-btn');
+            if (button) button.disabled = this._el('search-input').value.trim().length === 0;
         }
 
         _setLoading(loading) {

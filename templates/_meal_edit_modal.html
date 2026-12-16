@@ -32,6 +32,19 @@
                 <input type="text" id="plan-text" placeholder="e.g. Brinner" required>
                 <div class="form-message" id="plan-text-message" role="alert" hidden></div>
             </div>
+            {#- Only with a recipe book to search: the page passes has_recipes. #}
+            {% if has_recipes %}
+            <div class="form-group">
+                <label for="plan-recipe">Recipe (optional)</label>
+                <div class="autocomplete-wrap">
+                    <input type="text" id="plan-recipe" placeholder="Search recipes or an ingredient"
+                           role="combobox" aria-expanded="false" aria-autocomplete="list"
+                           aria-controls="plan-recipe-suggestions" autocomplete="off">
+                    <div class="autocomplete-menu" id="plan-recipe-suggestions" role="listbox"></div>
+                </div>
+                <div class="form-message" id="plan-recipe-message" role="alert" hidden></div>
+            </div>
+            {% endif %}
             <div class="form-group">
                 <label for="plan-notes">Notes (optional)</label>
                 <textarea id="plan-notes" placeholder="What's on the menu?" rows="3"></textarea>
