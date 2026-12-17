@@ -26,6 +26,7 @@ Open it from the sidebar: **Audit Log**, under Settings.
 | `mcp.service_auth_failed`, `mcp.identity_unresolved`, `mcp.route_not_allowed`, `mcp.disabled`, `mcp.token_validation_failed` | An MCP request was refused, at Rally or at rally-mcp. |
 | `alert.sent` / `alert.failed` / `alert.skipped` | An alert was delivered, or could not be. |
 | `audit.export` | The log was exported (format, filters, row count). |
+| `audit.compacted` | An old log was [compacted](#compacting-an-old-log), with how many events it held, removed and shortened. |
 | `busy.check_availability` / `busy.find_free_slots` | A busy-only tool answered (see [mcp.md](mcp.md#busy-only-tools)). `after.result_size` is how many blocks or slots it returned. |
 | `busy.book_appointment` | A booking was requested through a connection. `after.event_id` names the event; the booking itself is also an `event.create` (with `source`, the booking connection). |
 
@@ -52,8 +53,8 @@ repetition:
   in `after`, a removed one only in `before`, an edited one in both) and
   `truncated`, set when more than 50 changed and only the first 50 are kept.
 
-Events written before this rule keep their full form: nothing already in the
-log is edited or removed.
+Events written before this rule keep their full form unless someone
+[compacts the old log](#compacting-an-old-log).
 
 ## Who acted
 
@@ -96,12 +97,58 @@ recorded as `unknown`, and flagged on the Audit Log page.
   audited. A change and its audit row commit together; a change that fails
   still leaves a `failure` event.
 - **Append-only.** Database triggers refuse `UPDATE` and `DELETE` on
-  `audit_events`; Rally has no code path that does either.
+  `audit_events`, and nothing Rally does while running tries. The one
+  exception is [compacting an old log](#compacting-an-old-log), which a person
+  runs by hand and which writes a new file rather than editing the log.
 - **No secrets.** Passwords, tokens, API keys, Access JWTs, Pushover keys and
   anything named like them are replaced with `[redacted]` before writing,
   including inside JSON values.
 - **Retention:** unbounded. Nothing is pruned; [recording repeats in
   brief](#recorded-in-brief) is what keeps the table small.
+
+## Compacting an old log
+
+A log from before [recording in brief](#recorded-in-brief) can hold over a
+gigabyte of repeats. `python -m rally.audit.compact SOURCE OUTPUT` writes a new
+database in which the old events follow the same two rules:
+
+- a job's read that repeats one it already made that UTC day is **removed**
+  (the first is kept);
+- a cached calendar's full before/after lists are **cut down** to the
+  occurrences that changed, 50 a side at most.
+
+Everything else is carried over as it was: every write, every read by a person,
+the API or MCP, every flagged, failed or denied event, and every other table.
+The command checks that against the source, along with the schema, the
+append-only triggers and SQLite's own integrity check, and deletes the new file
+if anything is off. The new log records what was done as an `audit.compacted`
+event with the counts. `SOURCE` is never changed.
+
+What was removed exists only in the old file afterwards, so once that file and
+any backups of it are gone, it cannot be recovered.
+
+On Unraid, with the paths of the [backup guide](backup.md). Stop Rally first,
+or whatever it writes meanwhile is missing from the new file:
+
+```bash
+cd /mnt/user/appdata/rally
+IMAGE=$(docker inspect rally --format '{{.Image}}')
+docker stop rally
+docker run --rm --entrypoint python -v "$PWD:/data" "$IMAGE" \
+    -m rally.audit.compact /data/rally.db /data/backups/rally-compacted.db
+```
+
+Only if it printed its counts and no warning, swap the files and start Rally:
+
+```bash
+mv -n rally.db backups/rally-before-compaction.db
+mv -n backups/rally-compacted.db rally.db
+docker start rally
+```
+
+`backups/` is left out of the offsite backup. To undo, stop Rally and move the
+old file back; anything written since the swap is lost. Delete the old file
+once the Audit Log page and the rest of Rally look right.
 
 ## Investigating
 
