@@ -395,6 +395,8 @@ rows (`_new_job_reads`; people's, API and MCP reads always are, every time),
 and a column in `recorder.LIST_COLUMNS` (a cached calendar's `occurrences`)
 records its counts and changed items, not two full copies. A new column that
 holds a large list rewritten in place belongs in `LIST_COLUMNS`.
+`rally.audit.compact` applies both rules to an old log by writing a new,
+verified file; it is run by hand only, and never from Rally itself.
 
 ### Checklist for adding an endpoint, tool or data path
 
