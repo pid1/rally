@@ -3,7 +3,8 @@
 Rally records every read and every write of its data, from every source — the
 web UI, the API, Claude through the MCP server, and the background jobs — in
 its own database (`audit_events`). All household data is treated as
-sensitive, so reads are logged too.
+sensitive, so reads are logged too. Two things are [recorded in
+brief](#recorded-in-brief): a job's repeated reads, and cached calendars.
 
 Open it from the sidebar: **Audit Log**, under Settings.
 
@@ -12,7 +13,7 @@ Open it from the sidebar: **Audit Log**, under Settings.
 | Event | When |
 |---|---|
 | `<entity>.create` / `.update` / `.delete` | A row changed. `before`/`after` hold the changed fields only. |
-| `<entity>.read` | A request (or job) read rows of a table. One event per table per request, with the ids returned. |
+| `<entity>.read` | A request (or job) read rows of a table. One event per table per request, with the ids returned. A job's repeat of a read it already made that day is not recorded again. |
 | `http.request` | Every request: method, path, route, status and `result_bytes` (the response's size), plus `result_items` when the route reports how many items it returned (`audit_context.note_result_size()`). A failed or refused request is `failure`/`denied` with the error. |
 | `mcp.enabled` / `mcp.disabled` | Someone switched the MCP server on or off. |
 | `mcp.connection_authorized` | A household member signed in to an MCP connection from a client for the first time. |
@@ -32,6 +33,27 @@ Each event also carries who acted (`actor_type`, `actor_id`, `actor_name`),
 the `source` (`web`, `api`, `mcp`, `job`), a `request_id` shared by every
 event from one request or tool call, and `client_info`: source IP, user agent,
 path and method, plus whatever identity could be learned.
+
+### Recorded in brief
+
+Recording these in full grew the log by about 50 MB a day, nearly all of it
+repetition:
+
+- **A background job's reads** are recorded the first time each day (UTC) that
+  the job gets a given set of rows from a table. The notification loop reads
+  the same rows every minute; its repeats add no event, and a read that returns
+  different rows does. So the log says which rows a job read on a day, not
+  every minute it read them, and a job's write may have no read events beside
+  it. Reads by people, the API and MCP are always recorded, every time.
+- **Cached external calendars** (`calendar_cache.occurrences`) are rewritten
+  whole when a feed changes. Every write still leaves its event, but in place
+  of the full list `before` and `after` each hold `count`, `changed_count`,
+  `changed` (the occurrences the other side does not have: an added one is only
+  in `after`, a removed one only in `before`, an edited one in both) and
+  `truncated`, set when more than 50 changed and only the first 50 are kept.
+
+Events written before this rule keep their full form: nothing already in the
+log is edited or removed.
 
 ## Who acted
 
@@ -78,7 +100,8 @@ recorded as `unknown`, and flagged on the Audit Log page.
 - **No secrets.** Passwords, tokens, API keys, Access JWTs, Pushover keys and
   anything named like them are replaced with `[redacted]` before writing,
   including inside JSON values.
-- **Retention:** unbounded for now. With two users the table stays small.
+- **Retention:** unbounded. Nothing is pruned; [recording repeats in
+  brief](#recorded-in-brief) is what keeps the table small.
 
 ## Investigating
 

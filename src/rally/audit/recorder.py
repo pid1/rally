@@ -16,6 +16,11 @@ in a router has to remember to log.
   commits or closes), because writing mid-request would turn every read-only
   transaction into a write.
 
+Two things are recorded in a shorter form, because in full they made the log
+grow by tens of megabytes a day: a background job's repeat of a read it already
+made that day (``_new_job_reads``), and the cached copy of an external calendar,
+of which only the occurrences that changed are kept (``_changed_items``).
+
 Secrets never reach a row: ``redact`` blanks credential-like columns, settings
 keys and nested JSON keys before anything is written.
 """
@@ -24,22 +29,28 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from datetime import date, datetime, time
 from decimal import Decimal
 
-from sqlalchemy import DDL, event, insert, inspect
+from sqlalchemy import DDL, DateTime, bindparam, event, insert, inspect, text
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import NO_VALUE, get_history
 from sqlalchemy.orm.base import PASSIVE_NO_INITIALIZE
 
 from rally.audit import context as audit_context
-from rally.audit.context import AuditContext
+from rally.audit.context import SOURCE_JOB, AuditContext
 from rally.models import AuditEvent, Setting
 from rally.utils.timezone import now_utc
 
 REDACTED = "[redacted]"
 MAX_STRING = 2000
 MAX_READ_IDS = 200
+MAX_CHANGED_ITEMS = 50
+
+# (table, column) pairs holding a whole list that is rewritten to change a few
+# items, so a full before/after would store two copies of it on every write.
+LIST_COLUMNS = {("calendar_cache", "occurrences")}
 
 # Column names, settings keys and JSON keys that hold secrets.
 SECRET_PATTERN = re.compile(
@@ -113,6 +124,50 @@ def _redact_row(obj, values: dict) -> dict:
             if side in values and values[side] is not None:
                 values[side] = REDACTED
     return values
+
+
+def _items(value) -> list[str]:
+    return [json.dumps(item, sort_keys=True, default=str) for item in value or []]
+
+
+def _list_summary(value, other) -> dict | None:
+    """How long a list is, and the items in it that ``other`` does not have."""
+    if value is None:
+        return None
+    extra = Counter(_items(value)) - Counter(_items(other))
+    changed = []
+    for item, key in zip(value, _items(value), strict=True):
+        if extra[key] > 0:
+            extra[key] -= 1
+            changed.append(item)
+    return {
+        "count": len(value),
+        "changed_count": len(changed),
+        "changed": changed[:MAX_CHANGED_ITEMS],
+        "truncated": len(changed) > MAX_CHANGED_ITEMS,
+    }
+
+
+def _changed_items(table: str, before: dict, after: dict) -> tuple[dict, dict]:
+    """Swap each ``LIST_COLUMNS`` value for what differs between the two sides.
+
+    An added item shows only in ``after``, a removed one only in ``before``, and
+    an edited one in both. A list that was merely reordered or re-fetched shows
+    its count and no items.
+    """
+    before, after = dict(before), dict(after)
+    for list_table, column in LIST_COLUMNS:
+        if list_table != table:
+            continue
+        old, new = before.get(column), after.get(column)
+        if column in before:
+            before[column] = _list_summary(old, new)
+        if column in after:
+            after[column] = _list_summary(new, old)
+            if column in before and old is None and new is not None:
+                # The old list was never loaded, so what changed is unknown.
+                after[column].update(changed_count=None, changed=[], truncated=False)
+    return before, after
 
 
 # --- Naming ------------------------------------------------------------------
@@ -194,7 +249,7 @@ def _change_rows(session: Session, ctx: AuditContext) -> list[dict]:
         if isinstance(obj, AuditEvent):
             continue
         mapper = inspect(obj).mapper
-        after = _loaded_values(obj, mapper)
+        _, after = _changed_items(mapper.local_table.name, {}, _loaded_values(obj, mapper))
         rows.append(
             event_row(
                 ctx,
@@ -222,6 +277,7 @@ def _change_rows(session: Session, ctx: AuditContext) -> list[dict]:
             before[attr.key], after[attr.key] = old, new
         if not after:
             continue
+        before, after = _changed_items(mapper.local_table.name, before, after)
         rows.append(
             event_row(
                 ctx,
@@ -236,7 +292,7 @@ def _change_rows(session: Session, ctx: AuditContext) -> list[dict]:
         if isinstance(obj, AuditEvent):
             continue
         mapper = inspect(obj).mapper
-        before = _loaded_values(obj, mapper)
+        before, _ = _changed_items(mapper.local_table.name, _loaded_values(obj, mapper), {})
         rows.append(
             event_row(
                 ctx,
@@ -375,11 +431,46 @@ def _label_for_table(table: str) -> str:
     return table
 
 
+# Only ``occurred_at`` may use an index: the unary ``+`` keeps SQLite from
+# picking the one on ``source`` or ``actor_id``, which would walk every row a
+# job ever wrote, once a minute, instead of today's.
+_JOB_READS_SINCE = text(
+    f"SELECT action, after FROM {AUDIT_TABLE} WHERE occurred_at >= :since"
+    " AND +source = :source AND +actor_id = :actor_id AND +action LIKE '%.read'"
+).bindparams(bindparam("since", type_=DateTime))
+
+
+def _read_key(action: str, after: dict | None) -> tuple[str, str]:
+    return action, json.dumps(after, sort_keys=True)
+
+
+def _new_job_reads(session: Session, ctx: AuditContext, reads: dict[str, dict]) -> list[dict]:
+    """A job's read events, minus those it already recorded today (UTC).
+
+    The notification loop reads the same rows every minute, so recording each
+    pass is ~15,000 identical events a day. The first read of a day that returns
+    a given set of rows is recorded; a repeat adds nothing. It is skipped, not
+    folded into the earlier event, because the table is append-only. Only jobs
+    come here: a request's reads go through ``flush_request_reads`` in full.
+    """
+    rows = read_rows(ctx, reads)
+    if ctx.source != SOURCE_JOB or not rows:
+        return rows
+    since = now_utc().replace(tzinfo=None, hour=0, minute=0, second=0, microsecond=0)
+    seen = {
+        _read_key(action, json.loads(after) if after else None)
+        for action, after in session.connection().execute(
+            _JOB_READS_SINCE, {"since": since, "source": SOURCE_JOB, "actor_id": ctx.actor_id}
+        )
+    }
+    return [row for row in rows if _read_key(row["action"], row["after"]) not in seen]
+
+
 @event.listens_for(Session, "before_commit")
 def _flush_job_reads(session: Session) -> None:
     holder = session.info.pop(_reads_key, None)
     if holder and holder.reads:
-        write_rows(session, read_rows(holder.ctx, holder.reads))
+        write_rows(session, _new_job_reads(session, holder.ctx, holder.reads))
 
 
 def flush_job_reads(session: Session) -> None:
@@ -388,7 +479,7 @@ def flush_job_reads(session: Session) -> None:
     if not holder or not holder.reads:
         return
     session.rollback()
-    write_rows(session, read_rows(holder.ctx, holder.reads))
+    write_rows(session, _new_job_reads(session, holder.ctx, holder.reads))
     session.commit()
 
 
