@@ -389,6 +389,13 @@ route never logs by hand. **Every new endpoint, MCP tool or data access path
 must go through the audit layer and ship with an audit test.** Never write an
 `UPDATE` or `DELETE` against `audit_events`: triggers refuse them.
 
+Two things are recorded in brief, to keep the log from growing by tens of
+megabytes a day: a **job's** read is recorded once a day per distinct set of
+rows (`_new_job_reads`; people's, API and MCP reads always are, every time),
+and a column in `recorder.LIST_COLUMNS` (a cached calendar's `occurrences`)
+records its counts and changed items, not two full copies. A new column that
+holds a large list rewritten in place belongs in `LIST_COLUMNS`.
+
 ### Checklist for adding an endpoint, tool or data path
 
 - [ ] The data goes through the SQLAlchemy ORM session (`Depends(get_db)` in a
