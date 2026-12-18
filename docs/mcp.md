@@ -92,7 +92,8 @@ is marked idempotent; their scopes stay `:write`. Every tool states all four
 hints, and `mcp/tests/test_widget_contract.py` fails if one doesn't.
 
 **Home Screen widgets.** A phone widget runs unattended, a few calls per
-refresh, so the reads it uses are built for that:
+refresh, so the reads it uses are built for that. To build one in Rally's own
+look, see [Home Screen widgets](widgets.md), which has a prompt to copy:
 
 - `widget_today` returns everything a glance needs in one call of a few
   kilobytes, in the household's time zone: the next event, today's and
@@ -107,7 +108,8 @@ refresh, so the reads it uses are built for that:
   is an error result (`isError`), never an empty list.
 - `list_events` puts every event's `title` at the top level with
   `external: true` on one from outside the household (its untrusted copy
-  stays under `untrusted_external_content`), plus `start_ms` and `end_ms`.
+  stays under `untrusted_external_content`), plus `start_ms`, `end_ms` and
+  `member_color` (the member's Rally color; `widget_today` has it too).
   `search_events` still keeps external titles only under untrusted content.
 - `shopping_list_items` takes `open_only` and `store_id` (`0` for Anywhere)
   and returns each item's `store_name`.
