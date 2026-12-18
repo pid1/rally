@@ -121,6 +121,7 @@ The database holds your API keys and any CalDAV app-specific passwords **in plai
 | `RALLY_MCP_SERVICE_TOKEN` | *(unset)* | Shared secret rally-mcp authenticates with. Unset means every MCP request is refused. See [mcp.md](mcp.md) |
 | `RALLY_TAILSCALE_SOCKET` | `/var/run/tailscale/tailscaled.sock` | tailscaled's LocalAPI socket, used to put a name on every tailnet request in the [audit log](audit-log.md). Mount it into the container read-only |
 | `RALLY_TRUSTED_PROXIES` | `127.0.0.1,::1` | Addresses whose `Tailscale-User-*` headers (Tailscale Serve) are believed |
+| `RALLY_PUBLIC_URL` | unset | The `https://` address people reach Rally at, e.g. Tailscale Serve's `https://<machine>.<tailnet>.ts.net`. When set, to-dos, shopping items and events carry a `url` that opens them in Rally (Home Screen widgets link with it). Must be https; anything else is ignored |
 
 Everything else is configured in the Settings UI and stored in the database. See [configuration.md](configuration.md).
 

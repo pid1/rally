@@ -495,6 +495,8 @@ _NOW_UTC_IMPORTERS = (
     "rally.routers.events",
     "rally.routers.busy",
     "rally.routers.settings",
+    "rally.routers.widget",
+    "rally.widget",
     "rally.generator.generate",
     "rally.notifications",
     # The cache's staleness check: unfrozen, a cache written at the frozen

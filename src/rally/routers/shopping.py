@@ -15,13 +15,14 @@ Items are hand-orderable within their store via ``sort_order`` (see the column's
 note in ``models``), which is what ``POST /items/reorder`` writes.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import case, false, func, nullslast, or_
 from sqlalchemy.orm import Session
 
-from rally import shopping_notifications
+from rally import shopping_notifications, widget
 from rally.database import get_db
 from rally.models import Setting, ShoppingItem, ShoppingItemHistory, ShoppingStore
 from rally.schemas import (
@@ -36,7 +37,7 @@ from rally.schemas import (
     ShoppingStoreUpdate,
     ShoppingSuggestion,
 )
-from rally.utils.settings import today_local_str, today_start_utc
+from rally.utils.settings import local_timezone_name, today_local_str, today_start_utc
 from rally.utils.timezone import now_utc
 
 router = APIRouter(prefix="/api/shopping", tags=["shopping"])
@@ -116,6 +117,26 @@ def _list_ordering():
         open_position.asc(),
         ShoppingItem.created_at.desc(),
     )
+
+
+def with_store_names(db: Session, items: list[ShoppingItem]) -> list[ShoppingItemResponse]:
+    """Items as the API returns them, each with its store's name inline."""
+    ids = {item.store_id for item in items if item.store_id is not None}
+    names = (
+        dict(db.query(ShoppingStore.id, ShoppingStore.name).filter(ShoppingStore.id.in_(ids)).all())
+        if ids
+        else {}
+    )
+    responses = []
+    for item in items:
+        response = ShoppingItemResponse.model_validate(item)
+        response.store_name = names.get(item.store_id)
+        responses.append(response)
+    return responses
+
+
+def _with_store_name(db: Session, item: ShoppingItem) -> ShoppingItemResponse:
+    return with_store_names(db, [item])[0]
 
 
 def _next_sort_order(db: Session, store_id: int | None) -> int:
@@ -259,9 +280,15 @@ def list_items(
     include_hidden: bool = Query(
         False, description="Include items completed before today (local time)"
     ),
+    open_only: bool = Query(False, description="Only items not yet bought"),
+    store_id: int | None = Query(
+        None, description='Only this store\'s items; 0 for "Anywhere" (no store)'
+    ),
     db: Session = Depends(get_db),
 ):
     """List shopping items, hiding items completed before today by default.
+
+    Each item carries its store's name (``store_name``, null for Anywhere).
 
     ``include_hidden=true`` returns open and purchased items mixed in one list —
     a "show me everything" escape hatch for scripted clients, with no caller in
@@ -273,13 +300,37 @@ def list_items(
     purge_old_purchased_items(db)
 
     query = db.query(ShoppingItem)
-    if not include_hidden:
+    if open_only:
+        query = query.filter(ShoppingItem.completed == False)  # noqa: E712
+    elif not include_hidden:
         cutoff = today_start_utc(db)
         query = query.filter(
             (ShoppingItem.completed == False) | (ShoppingItem.completed_at >= cutoff)  # noqa: E712
         )
+    if store_id == 0:
+        query = query.filter(ShoppingItem.store_id.is_(None))
+    elif store_id is not None:
+        query = query.filter(ShoppingItem.store_id == store_id)
 
-    return query.order_by(*_list_ordering()).all()
+    return with_store_names(db, query.order_by(*_list_ordering()).all())
+
+
+@router.get("/changes")
+def shopping_changes(
+    since: datetime = Query(..., description="ISO 8601 instant the caller last read the list at"),
+    db: Session = Depends(get_db),
+):
+    """Whether the shopping list may have changed since ``since``.
+
+    ``changed: false`` means a list fetched at ``since`` is still current, so a
+    widget polling every half hour need not fetch it again. Any write to an
+    item or a store, and a new local day, count as changes.
+    """
+    tz = ZoneInfo(local_timezone_name(db))
+    return {
+        "changed": widget.changed_since(db, ("shopping_items", "shopping_stores"), since, tz),
+        "checked_at": now_utc().isoformat(),
+    }
 
 
 # The Store chip value for the catch-all group, whose items have no store_id.
@@ -400,7 +451,7 @@ def create_item(item: ShoppingItemCreate, response: Response, db: Session = Depe
     )
     if existing:
         response.status_code = 200
-        return existing
+        return _with_store_name(db, existing)
 
     db_item = ShoppingItem(
         name=name,
@@ -414,7 +465,7 @@ def create_item(item: ShoppingItemCreate, response: Response, db: Session = Depe
     db.refresh(db_item)
 
     record_item_history(db, name, store_id)
-    return db_item
+    return _with_store_name(db, db_item)
 
 
 @router.put("/items/{item_id}", response_model=ShoppingItemResponse)
@@ -447,7 +498,7 @@ def update_item(item_id: int, item: ShoppingItemUpdate, db: Session = Depends(ge
 
     db.commit()
     db.refresh(db_item)
-    return db_item
+    return _with_store_name(db, db_item)
 
 
 @router.post("/items/reorder", response_model=list[ShoppingItemResponse])
@@ -498,7 +549,7 @@ def reorder_items(payload: ShoppingReorder, db: Session = Depends(get_db)):
         row.sort_order = position
 
     db.commit()
-    return [rows[item_id] for item_id in ordered_ids]
+    return with_store_names(db, [rows[item_id] for item_id in ordered_ids])
 
 
 @router.delete("/items/{item_id}", status_code=204)
