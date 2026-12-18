@@ -68,6 +68,7 @@ class EventRow(TypedDict, total=False):
     time_label: str | None
     calendar: str | None
     member: str | None
+    member_color: str | None
     attendees: list[str]
     recurring: bool
     pending_confirmation: bool
@@ -91,6 +92,7 @@ class WidgetEvent(TypedDict):
     event_id: int | None
     title: str
     who: str
+    member_color: str | None
     start_ms: int
     end_ms: int
     start_date: str

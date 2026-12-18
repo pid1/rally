@@ -64,6 +64,7 @@ def _events(db: Session, tz: ZoneInfo, now: datetime) -> tuple[list[dict], list[
                 "event_id": o.event_id,
                 "title": _clip(o.title),
                 "who": ", ".join(who),
+                "member_color": o.member_color,
                 "start": o.start,
                 "end": o.end,
                 "start_ms": widget.epoch_ms(o.start),

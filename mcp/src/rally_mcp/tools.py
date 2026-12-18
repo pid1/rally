@@ -151,6 +151,7 @@ EVENT_FIELDS = Literal[
     "time_label",
     "calendar",
     "member",
+    "member_color",
     "attendees",
     "recurring",
     "pending_confirmation",
@@ -199,6 +200,8 @@ def _occurrence(o: dict, *, include_description: bool = True, title_on_top: bool
         "time_label": o.get("time_label"),
         "calendar": o.get("calendar_label"),
         "member": o.get("member"),
+        # One of Rally's five member colors, for a dot beside the event.
+        "member_color": o.get("member_color"),
         "attendees": o.get("attendees", []),
         "recurring": o.get("recurring", False),
         "pending_confirmation": o.get("pending_confirmation", False),

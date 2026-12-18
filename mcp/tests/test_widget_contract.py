@@ -204,6 +204,9 @@ def test_list_events_slim_read(server):
     assert "description" not in external["untrusted_external_content"]
     assert native["start_ms"] == 1793138400000  # 2026-10-27T22:00:00Z
     assert external["end_ms"] - external["start_ms"] == 3_600_000
+    # The member's Rally color, for the dot a widget draws beside the event.
+    assert native["member_color"] == "#315277"
+    assert external["member_color"] is None
 
 
 def test_list_events_fields(server):

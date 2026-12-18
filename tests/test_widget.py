@@ -179,6 +179,7 @@ def test_widget_today_events_and_next(client, chicago, frozen_now, make_event):
     assert standup["external"] is False
     assert standup["start_ms"] == int(datetime(2026, 8, 11, 14, 0, tzinfo=UTC).timestamp() * 1000)
     assert "description" not in standup and "start" not in standup
+    assert "member_color" in standup  # the owner's palette color, or None
 
 
 def test_widget_today_stays_small(client, chicago, frozen_now, make_todo, make_shopping_item):
