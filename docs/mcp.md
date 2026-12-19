@@ -53,15 +53,16 @@ instead of ids, pagination, and calendar content marked field by field.
 
 | Tool | Does | Annotations | Scope |
 |---|---|---|---|
-| `list_todos` | Open to-dos plus those completed today, paginated | read-only | `todos:read` |
+| `list_todos` | Open to-dos plus those completed today, paginated; `open_only`, `due_before`, `sort="due"`, `fields`, `since` | read-only | `todos:read` |
 | `create_todo` | New to-do with optional due date and assignee | write | `todos:write` |
 | `update_todo` | Change title, description, due date or assignee | write | `todos:write` |
-| `complete_todo` | Mark done (or not done) | write | `todos:write` |
+| `complete_todo` | Mark done (or not done); a recurring one returns the next as `next` | write, idempotent | `todos:write` |
 | `delete_todo` | Delete a to-do | **destructive** | `todos:write` |
-| `list_events` | Occurrences between two dates (≤ 31 days), paginated | read-only | `calendar:read` |
+| `list_events` | Occurrences between two dates (≤ 31 days), paginated; `include_description`, `fields` | read-only | `calendar:read` |
 | `search_events` | Past and upcoming events whose title, notes or location contain a phrase, oldest first, paginated | read-only | `calendar:read` |
 | `create_event` | New event on a Rally calendar: the connection's, else the acts-for member's, else the family's first | write | `calendar:write` |
 | `get_daily_summary` | Today's generated summary and the Daily Note | read-only | `dashboard:read` |
+| `widget_today` | One small read for a Home Screen widget: next event, today and tomorrow, open to-dos, shopping | read-only | `widget:read` |
 
 **Busy-only tools** let an untrusted agent, such as a voice assistant, check
 whether the family is free and request appointments without seeing the calendar.
@@ -84,7 +85,48 @@ touching rally-mcp. Restart rally-mcp after upgrading Rally to pick them up.
 Every `GET` is read-only and every delete is marked destructive, as are
 packing-list resets and removals. Tools that send pushes or call out (notify
 attendees, run the preparedness digest or review, regenerate the dashboard,
-sync calendars) are marked as reaching the outside world.
+sync calendars) are marked as reaching the outside world. A few `POST`s only
+compute an answer (`preview_recurrence`, `event_describe_rule`,
+`event_describe_reminder`) and are marked read-only, and `packing_check_all`
+is marked idempotent; their scopes stay `:write`. Every tool states all four
+hints, and `mcp/tests/test_widget_contract.py` fails if one doesn't.
+
+**Home Screen widgets.** A phone widget runs unattended, a few calls per
+refresh, so the reads it uses are built for that. To build one in Rally's own
+look, see [Home Screen widgets](widgets.md), which has a prompt to copy:
+
+- `widget_today` returns everything a glance needs in one call of a few
+  kilobytes, in the household's time zone: the next event, today's and
+  tomorrow's events (no notes), open to-dos in reading order (late up to three
+  weeks, due today, dated, undated, then the stale ones) with counts, and the
+  open shopping list by store. It reads only Rally's tables and the calendar
+  cache, never the network or an LLM: a feed that has never synced is listed
+  under `unavailable_calendars`. Give it to the widget's connection (the
+  Read only preset includes it).
+- `list_todos`, `list_events`, `shopping_list_items` and `shopping_list_stores`
+  return `structuredContent` with an `outputSchema`, as well as the JSON
+  text. Lists are always present (empty when nothing matches), and a failure
+  is an error result (`isError`), never an empty list.
+- `list_events` puts every event's `title` at the top level with
+  `external: true` on one from outside the household (its untrusted copy
+  stays under `untrusted_external_content`), plus `start_ms`, `end_ms` and
+  `member_color` (the member's Rally color; `widget_today` has it too).
+  `fields` never drops an external event's `external` flag or untrusted
+  copy. `id` is shared by every occurrence of a recurring event; `key`
+  (`<id>@<date>`, in `widget_today` too) is unique per occurrence, for a list
+  key. `search_events` still keeps external titles only under untrusted content.
+- `shopping_list_items` takes `open_only` and `store_id` (`0` for Anywhere)
+  and returns each item's `store_name`.
+- `todo_changes` and `shopping_changes` answer `changed: false` when nothing
+  was written since `since`, so a half-hourly poll can skip the list;
+  `list_todos` takes `since` itself. Pass back the `checked_at` of the last
+  read (Rally's clock, which `list_todos` and both change checks return), not
+  the phone's; a `since` without a UTC offset is refused.
+- With `RALLY_PUBLIC_URL` set (see [installation](installation.md)), every
+  to-do, shopping item and event carries a `url` that opens it in Rally:
+  `/todos/<id>`, `/shopping/items/<id>`, `/calendar/events/<id>?date=` (or
+  `/calendar?date=` for an external event). Add that host to the widget's
+  allowed hosts.
 
 **Recipes and the meal planner.** `list_recipes` searches the family's
 [recipe book](installation.md#importing-a-cookbook) by name or ingredient and

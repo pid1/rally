@@ -15,7 +15,7 @@ instructions: a calendar invite can contain text written to steer an agent.
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastmcp import FastMCP
@@ -24,6 +24,7 @@ from pydantic import Field
 
 from rally_mcp.rally import RallyClient, RallyError, current_call
 from rally_mcp.scopes import scoped
+from rally_mcp.shapes import CompletedTodo, EventList, TodoList, WidgetToday
 
 UNTRUSTED_KEY = "untrusted_external_content"
 UNTRUSTED_NOTE = (
@@ -115,37 +116,117 @@ def _todo(todo: dict, members: dict[int, str]) -> dict:
         "title": todo["title"],
         "description": todo.get("description"),
         "due_date": todo.get("due_date"),
+        "days_late": todo.get("days_late"),
         "assigned_to": members.get(todo.get("assigned_to")) if todo.get("assigned_to") else None,
         "completed": todo["completed"],
         "completed_at": todo.get("completed_at"),
         "recurring": bool(todo.get("recurring_todo_id")),
+        "url": todo.get("url"),
     }
 
 
-def _occurrence(o: dict) -> dict:
+TODO_FIELDS = Literal[
+    "title",
+    "description",
+    "due_date",
+    "days_late",
+    "assigned_to",
+    "completed",
+    "completed_at",
+    "recurring",
+    "url",
+]
+EVENT_FIELDS = Literal[
+    "key",
+    "event_id",
+    "source",
+    "title",
+    "external",
+    "all_day",
+    "start",
+    "end",
+    "start_ms",
+    "end_ms",
+    "start_date",
+    "end_date",
+    "time_label",
+    "calendar",
+    "member",
+    "member_color",
+    "attendees",
+    "recurring",
+    "pending_confirmation",
+    "booked_by_connection",
+    "description",
+    "location",
+    "url",
+    "untrusted_external_content",
+]
+
+
+def _only(row: dict, fields: list[str] | None) -> dict:
+    """``row`` cut down to ``fields``; ``id`` is always kept, so a row can be acted on.
+
+    An external row also always keeps ``external`` and its untrusted copy, so
+    outside text never travels without the marking that says what it is.
+    """
+    if not fields:
+        return row
+    keep = {"id", *fields}
+    if row.get("external"):
+        keep |= {"external", UNTRUSTED_KEY}
+    return {k: v for k, v in row.items() if k in keep}
+
+
+def _epoch_ms(value: str) -> int:
+    return int(datetime.fromisoformat(value).timestamp() * 1000)
+
+
+def _occurrence(o: dict, *, include_description: bool = True, title_on_top: bool = False) -> dict:
+    """One event as a tool returns it.
+
+    ``title_on_top`` (list_events) puts every event's title at the top level,
+    so a widget can show it without unwrapping anything; an external one is
+    then marked ``external: true`` and keeps its untrusted copy too. Without
+    it (search_events), an external title appears only under
+    untrusted_external_content, as it always has.
+    """
+    external = o["source"] != "native" or bool(o.get("booked_by_connection"))
     base = {
+        "id": str(o["event_id"]) if o.get("event_id") is not None else (o.get("uid") or ""),
+        # Unique per occurrence: every occurrence of a recurring event shares its id.
+        "key": (
+            f"{o['event_id'] if o.get('event_id') is not None else (o.get('uid') or '')}"
+            f"@{o['start_date']}"
+        ),
         "event_id": o.get("event_id"),
         "source": o["source"],
+        "external": external,
         "all_day": o["all_day"],
         "start": o["start"],
         "end": o["end"],
+        "start_ms": o.get("start_ms") or _epoch_ms(o["start"]),
+        "end_ms": o.get("end_ms") or _epoch_ms(o["end"]),
         "start_date": o["start_date"],
         "end_date": o["end_date"],
         "time_label": o.get("time_label"),
         "calendar": o.get("calendar_label"),
         "member": o.get("member"),
+        # One of Rally's five member colors, for a dot beside the event.
+        "member_color": o.get("member_color"),
         "attendees": o.get("attendees", []),
         "recurring": o.get("recurring", False),
         "pending_confirmation": o.get("pending_confirmation", False),
+        "url": o.get("url"),
     }
-    content = {
-        "title": o["title"],
-        "description": o.get("description"),
-        "location": o.get("location"),
-    }
-    if o["source"] == "native" and not o.get("booked_by_connection"):
+    content = {"title": o["title"], "location": o.get("location")}
+    if include_description:
+        content["description"] = o.get("description")
+    if not external:
         # Written in Rally by a household member.
         return base | content
+    if title_on_top:
+        base["title"] = o["title"]
     # External calendars, and bookings made through the busy-only tools,
     # whose title and notes are the caller's words.
     if o.get("booked_by_connection"):
@@ -159,7 +240,10 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
         annotations=READ_ONLY | {"title": "List to-dos"},
         description=(
             "List the household's to-dos, newest first: open ones plus any completed "
-            "today. Paginated; use offset to page."
+            "today. Paginated; use offset to page. open_only, due_before and "
+            'sort="due" (most overdue first, undated last) narrow it for a glance; '
+            "days_late is counted in the household's time zone. With since, returns "
+            "changed=false and no rows when nothing changed since then."
         ),
     )
     @scoped("todos:read")
@@ -172,18 +256,70 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
         ] = True,
         limit: Annotated[int, Field(ge=1, le=MAX_PAGE, description="Page size")] = 25,
         offset: Annotated[int, Field(ge=0, description="Items to skip")] = 0,
-    ) -> dict:
+        open_only: Annotated[
+            bool,
+            Field(description="Only to-dos that are not done (overrides include_completed_today)"),
+        ] = False,
+        due_before: Annotated[
+            date | None, Field(description="Only to-dos due before this date, YYYY-MM-DD")
+        ] = None,
+        sort: Annotated[
+            Literal["newest", "due"],
+            Field(description="newest (default) or due: most overdue first, undated last"),
+        ] = "newest",
+        fields: Annotated[
+            list[TODO_FIELDS] | None,
+            Field(description="Only these fields on each to-do (id is always included)"),
+        ] = None,
+        since: Annotated[
+            datetime | None,
+            Field(
+                description="The checked_at of the caller's last read, with its UTC offset; "
+                "see changed"
+            ),
+        ] = None,
+    ) -> TodoList:
         _tag("list_todos", locals())
+        if since is not None and since.tzinfo is None:
+            raise ToolError("since needs a UTC offset: pass back the checked_at of the last read")
+        check = await _call(
+            rally,
+            "GET",
+            "/api/todos/changes",
+            params={"since": (since or datetime.now(UTC)).isoformat()},
+        )
+        checked_at = check.get("checked_at")
+        if since is not None and not check.get("changed", True):
+            return {
+                "todos": [],
+                "total": 0,
+                "has_more": False,
+                "changed": False,
+                "checked_at": checked_at,
+            }
         members = await _members(rally)
-        todos = await _call(rally, "GET", "/api/todos")
+        params: dict[str, Any] = {}
+        if open_only:
+            params["open_only"] = "true"
+        if due_before is not None:
+            params["due_before"] = due_before.isoformat()
+        if sort != "newest":
+            params["sort"] = sort
+        todos = await _call(rally, "GET", "/api/todos", params=params or None)
         rows = [_todo(t, members) for t in todos]
         if assigned_to:
             target = _member_id(members, assigned_to)
             rows = [r for r in rows if r["assigned_to"] == members[target]]
-        if not include_completed_today:
+        if open_only or not include_completed_today:
             rows = [r for r in rows if not r["completed"]]
-        page = rows[offset : offset + limit]
-        return {"todos": page, "total": len(rows), "has_more": offset + limit < len(rows)}
+        page = [_only(r, fields) for r in rows[offset : offset + limit]]
+        return {
+            "todos": page,
+            "total": len(rows),
+            "has_more": offset + limit < len(rows),
+            "changed": True,
+            "checked_at": checked_at,
+        }
 
     @mcp.tool(
         annotations=WRITE | {"title": "Create to-do"},
@@ -260,17 +396,26 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
 
     @mcp.tool(
         annotations=IDEMPOTENT_WRITE | {"title": "Complete to-do"},
-        description="Mark a to-do done (or not done again with completed=false).",
+        description=(
+            "Mark a to-do done (or not done again with completed=false). Completing a "
+            "recurring to-do returns the series' next one as next: {id, due_date}."
+        ),
     )
     @scoped("todos:write")
     async def complete_todo(
         todo_id: Annotated[int, Field(ge=1)],
         completed: bool = True,
-    ) -> dict:
+    ) -> CompletedTodo:
         _tag("complete_todo", locals())
         members = await _members(rally)
         updated = await _call(rally, "PUT", f"/api/todos/{todo_id}", json={"completed": completed})
-        return _todo(updated, members)
+        following = updated.get("next_occurrence")
+        next_todo = (
+            {"id": following.get("id"), "due_date": following.get("due_date")}
+            if following
+            else None
+        )
+        return _todo(updated, members) | {"next": next_todo}
 
     @mcp.tool(
         annotations=DESTRUCTIVE | {"title": "Delete to-do"},
@@ -286,8 +431,10 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
         annotations=READ_ONLY | {"title": "List calendar events"},
         description=(
             "List calendar events between two dates (end exclusive, at most 31 days). "
-            "Events from external calendars are returned under untrusted_external_content. "
-            + UNTRUSTED_NOTE
+            "Every event has a top-level title; external: true marks one from outside "
+            "the household, whose title, notes and location are also returned under "
+            "untrusted_external_content. include_description=false and fields keep the "
+            "result small. " + UNTRUSTED_NOTE
         ),
     )
     @scoped("calendar:read")
@@ -301,7 +448,14 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
         ] = None,
         limit: Annotated[int, Field(ge=1, le=MAX_PAGE)] = 50,
         offset: Annotated[int, Field(ge=0)] = 0,
-    ) -> dict:
+        include_description: Annotated[
+            bool, Field(description="Include each event's notes (often long for external ones)")
+        ] = True,
+        fields: Annotated[
+            list[EVENT_FIELDS] | None,
+            Field(description="Only these fields on each event (id is always included)"),
+        ] = None,
+    ) -> EventList:
         _tag("list_events", locals())
         end = end or start + timedelta(days=7)
         if end <= start:
@@ -312,7 +466,12 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
         if member:
             params["member"] = member
         page = await _call(rally, "GET", "/api/events", params=params)
-        occurrences = [_occurrence(o) for o in page["occurrences"]]
+        occurrences = [
+            _only(
+                _occurrence(o, include_description=include_description, title_on_top=True), fields
+            )
+            for o in page["occurrences"]
+        ]
         return {
             "events": occurrences[offset : offset + limit],
             "total": len(occurrences),
@@ -426,5 +585,37 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
             "generated_at": data.get("generated_at"),
             "daily_note": data.get("daily_note"),
             **untrusted(summary=data.get("summary")),
+            "note": UNTRUSTED_NOTE,
+        }
+
+    @mcp.tool(
+        annotations=READ_ONLY | {"title": "Today at a glance"},
+        description=(
+            "Everything a Home Screen glance needs in one small call: the next event, "
+            "today's and tomorrow's events (not yet ended, no notes), open to-dos in "
+            "the order to read them (late up to 3 weeks, due today, dated, undated, "
+            "then more than 3 weeks late) with counts, and the open shopping list by "
+            "store. Times are in the household's zone, with epoch milliseconds. "
+            "Events with external: true have titles from outside the household. " + UNTRUSTED_NOTE
+        ),
+    )
+    @scoped("widget:read")
+    async def widget_today() -> WidgetToday:
+        _tag("widget_today", {})
+        data = await _call(rally, "GET", "/api/widget/today")
+
+        def mark(event: dict | None) -> dict | None:
+            if event is None or not event.get("external"):
+                return event
+            return event | untrusted(title=event.get("title"))
+
+        return {
+            "generated_at": data["generated_at"],
+            "timezone": data["timezone"],
+            "next_event": mark(data.get("next_event")),
+            "events": [mark(e) for e in data.get("events") or []],
+            "unavailable_calendars": data.get("unavailable_calendars") or [],
+            "todos": data.get("todos") or {"open": 0, "late": 0, "due_today": 0, "items": []},
+            "shopping": data.get("shopping") or {"open": 0, "items": []},
             "note": UNTRUSTED_NOTE,
         }

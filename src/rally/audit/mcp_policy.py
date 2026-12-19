@@ -75,6 +75,7 @@ HAND_WRITTEN = frozenset(
         ("GET", "/api/events/search"),
         ("POST", "/api/events"),
         ("GET", "/api/dashboard/summary"),
+        ("GET", "/api/widget/today"),
     }
 )
 
@@ -101,6 +102,7 @@ HAND_WRITTEN_TOOLS: dict[str, str] = {
     "search_events": "calendar:read",
     "create_event": "calendar:write",
     "get_daily_summary": "dashboard:read",
+    "widget_today": "widget:read",
     "check_availability": BUSY_SCOPE,
     "find_free_slots": BUSY_SCOPE,
     "book_appointment": BUSY_SCOPE,
@@ -158,6 +160,18 @@ OPEN_WORLD = (
 # GETs that change something, so they are not read-only.
 NOT_READ_ONLY = (re.compile(r"/api/dashboard/regenerate"),)
 
+# POSTs that only compute an answer from their body and change nothing, so a
+# client may run them unattended. Annotations only: their scope stays
+# ``<area>:write``, so no connection's permissions move.
+READ_ONLY_POSTS = (
+    re.compile(r"/api/recurring-todos/preview"),
+    re.compile(r"/api/events/describe-(recurrence|reminder)"),
+)
+
+# Writes that leave the same state however often they run: "check every item"
+# is still every item checked the second time.
+IDEMPOTENT_POSTS = (re.compile(r"/api/packing-list-days/\{day_id\}/check-all"),)
+
 # Non-DELETE routes that throw work away.
 DESTRUCTIVE = (re.compile(r".*/(reset|remove)"),)
 
@@ -202,6 +216,7 @@ AREA_LABELS = {
     "notifications": "Notifications",
     "preferences": "Personal defaults",
     "family": "Family members",
+    "widget": "Home Screen widgets",
 }
 
 
@@ -262,12 +277,19 @@ def tool_name(method: str, path: str, route_name: str) -> str:
 
 
 def _annotations(method: str, path: str) -> dict:
-    read_only = method == "GET" and not any(p.fullmatch(path) for p in NOT_READ_ONLY)
+    read_only = (method == "GET" and not any(p.fullmatch(path) for p in NOT_READ_ONLY)) or (
+        method == "POST" and any(p.fullmatch(path) for p in READ_ONLY_POSTS)
+    )
     destructive = method == "DELETE" or any(p.fullmatch(path) for p in DESTRUCTIVE)
+    idempotent = (
+        read_only
+        or method in {"GET", "PUT", "DELETE"}
+        or any(p.fullmatch(path) for p in IDEMPOTENT_POSTS)
+    )
     return {
         "readOnlyHint": read_only,
         "destructiveHint": destructive,
-        "idempotentHint": method in {"GET", "PUT", "DELETE"},
+        "idempotentHint": idempotent,
         "openWorldHint": any(p.fullmatch(path) for p in OPEN_WORLD),
     }
 
@@ -351,6 +373,7 @@ SCOPE_LABELS = {
     "notifications": "Notifications",
     "preferences": "Personal defaults",
     "family": "Family members",
+    "widget": "Home Screen widgets",
 }
 
 _catalogs: dict[int, tuple[int, dict[str, ToolInfo]]] = {}

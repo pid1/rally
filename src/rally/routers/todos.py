@@ -1,17 +1,27 @@
 """Todos router for Rally."""
 
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import false, nullslast, or_
 from sqlalchemy.orm import Session
 
-from rally import connections
+from rally import connections, widget
 from rally.database import get_db
-from rally.models import FamilyMember, Todo
-from rally.recurrence import process_recurring_todos
-from rally.schemas import UNSET, ArchivePage, TodoCreate, TodoResponse, TodoUpdate
+from rally.models import FamilyMember, RecurringTodo, Todo
+from rally.recurrence import get_next_recurrence_date, process_recurring_todos
+from rally.schemas import (
+    UNSET,
+    ArchivePage,
+    NextOccurrence,
+    TodoCreate,
+    TodoResponse,
+    TodoUpdate,
+)
 from rally.todo_notifications import notify_assignment
-from rally.utils.settings import today_start_utc
-from rally.utils.timezone import now_utc
+from rally.utils.settings import local_timezone_name, today_start_utc
+from rally.utils.timezone import now_utc, today_local
 
 router = APIRouter(prefix="/api/todos", tags=["todos"])
 
@@ -31,28 +41,76 @@ def list_todos(
     include_hidden: bool = Query(
         False, description="Include completed todos older than today (local time)"
     ),
+    open_only: bool = Query(False, description="Only to-dos that are not done"),
+    due_before: date | None = Query(
+        None, description="Only to-dos due before this local date (YYYY-MM-DD)"
+    ),
+    sort: str = Query(
+        "newest",
+        pattern="^(newest|due)$",
+        description="newest: newest first. due: by due date, most overdue first, undated last",
+    ),
     db: Session = Depends(get_db),
 ):
     """List all todos with local time visibility for completed items.
 
     By default, completed todos prior to today's local date are hidden.
-    Use include_hidden=true to show all todos.
+    Use include_hidden=true to show all todos. Each to-do carries
+    ``days_late`` in the household's zone.
     """
     # Process any due recurring todos before listing
     process_recurring_todos(db)
 
     query = db.query(Todo)
 
-    if not include_hidden:
+    if open_only:
+        query = query.filter(Todo.completed == False)  # noqa: E712
+    elif not include_hidden:
         # Show incomplete todos OR completed today (local time)
         cutoff = today_start_utc(db)
         query = query.filter(
             (Todo.completed == False) | (Todo.completed_at >= cutoff)  # noqa: E712
         )
+    if due_before is not None:
+        query = query.filter(Todo.due_date.isnot(None), Todo.due_date < due_before.isoformat())
 
-    # Sort by created_at DESC (newest first)
-    todos = query.order_by(Todo.created_at.desc()).all()
-    return todos
+    if sort == "due":
+        # YYYY-MM-DD sorts as text; the most overdue reads first.
+        query = query.order_by(nullslast(Todo.due_date.asc()), Todo.created_at.desc())
+    else:
+        # Sort by created_at DESC (newest first)
+        query = query.order_by(Todo.created_at.desc())
+    return todo_responses(db, query.all())
+
+
+def todo_responses(db: Session, todos: list[Todo]) -> list[TodoResponse]:
+    """Each to-do as the API returns it, with ``days_late`` for the open ones."""
+    today = today_local(local_timezone_name(db))
+    responses = []
+    for todo in todos:
+        response = TodoResponse.model_validate(todo)
+        if not todo.completed:
+            response.days_late = widget.days_late(todo.due_date, today)
+        responses.append(response)
+    return responses
+
+
+@router.get("/changes")
+def todo_changes(
+    since: datetime = Query(..., description="ISO 8601 instant the caller last read the list at"),
+    db: Session = Depends(get_db),
+):
+    """Whether the to-do list may have changed since ``since``.
+
+    ``changed: false`` means a list fetched at ``since`` is still current, so a
+    widget polling every half hour need not fetch it again. Any write to a
+    to-do, and a new local day, count as changes.
+    """
+    tz = ZoneInfo(local_timezone_name(db))
+    return {
+        "changed": widget.changed_since(db, ("todos", "recurring_todos"), since, tz),
+        "checked_at": now_utc().isoformat(),
+    }
 
 
 @router.get("/completed", response_model=ArchivePage[TodoResponse])
@@ -207,12 +265,49 @@ def update_todo(
             db_todo.completed_at = None
         db_todo.completed = todo.completed
 
+    completed_recurring = (
+        todo.completed is True
+        and db_todo.recurring_todo_id is not None
+        and db_todo.completed_at is not None
+    )
+
     # updated_at is automatically set by SQLAlchemy via onupdate
     db.commit()
     db.refresh(db_todo)
 
     notify_assignment(db, db_todo, previous_assignee=previous_assignee)
-    return db_todo
+    response = TodoResponse.model_validate(db_todo)
+    if completed_recurring:
+        response.next_occurrence = _next_occurrence(db, db_todo)
+    return response
+
+
+def _next_occurrence(db: Session, done: Todo) -> NextOccurrence | None:
+    """The open to-do a recurring series moves on to once ``done`` is completed.
+
+    The list would create it on its next read anyway (``process_recurring_todos``);
+    creating it now lets the caller show it at once. A series that cannot fire
+    yet reports only the date it next would, with no id.
+    """
+    process_recurring_todos(db)
+    query = db.query(Todo).filter(
+        Todo.recurring_todo_id == done.recurring_todo_id,
+        Todo.completed == False,  # noqa: E712
+        Todo.id != done.id,
+    )
+    if done.due_date is not None:
+        # The one after this one, not an older instance still left open.
+        query = query.filter((Todo.due_date.is_(None)) | (Todo.due_date > done.due_date))
+    following = query.order_by(nullslast(Todo.due_date.asc()), Todo.id.desc()).first()
+    if following is not None:
+        return NextOccurrence(id=following.id, due_date=following.due_date)
+    series = db.query(RecurringTodo).filter(RecurringTodo.id == done.recurring_todo_id).first()
+    if series is None or not series.active:
+        return None
+    after = series.last_generated_date or done.due_date
+    if not after or not series.has_due_date:
+        return NextOccurrence()
+    return NextOccurrence(due_date=str(get_next_recurrence_date(series, date.fromisoformat(after))))
 
 
 @router.delete("/{todo_id}", status_code=204)

@@ -13,7 +13,7 @@ from pydantic import (
     model_validator,
 )
 
-from rally import markdown, member_colors, member_prefs, notification_prefs, rich_text
+from rally import markdown, member_colors, member_prefs, notification_prefs, rich_text, widget
 from rally.utils import display
 
 # Sentinel value to distinguish "field not provided" from "field set to None"
@@ -351,6 +351,17 @@ class TodoUpdate(BaseModel):
     _title = field_validator("title")(_refuse_blank_title)
 
 
+class NextOccurrence(BaseModel):
+    """The open to-do a recurring series moved on to when one was completed.
+
+    ``id`` is null when the series has no next instance yet (it was paused, or
+    its start date is still ahead); ``due_date`` is null when it has no dates.
+    """
+
+    id: int | None = None
+    due_date: str | None = None
+
+
 class TodoResponse(TodoBase):
     id: int
     recurring_todo_id: int | None = None
@@ -359,8 +370,19 @@ class TodoResponse(TodoBase):
     completed_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+    # Whole days past due in the household's zone (0 when not late), null when
+    # undated. Filled in by the listing; null on other responses.
+    days_late: int | None = None
+    # Set by an update that completed a recurring to-do: the series' next one.
+    next_occurrence: NextOccurrence | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def url(self) -> str | None:
+        """Opens this to-do in Rally, when ``RALLY_PUBLIC_URL`` is set."""
+        return widget.todo_url(self.id)
 
 
 # Recurring Todos
@@ -471,6 +493,8 @@ class ShoppingItemResponse(BaseModel):
     name: str
     note: str | None = None
     store_id: int | None = None
+    # The store's name, so a client needs no second call; null is "Anywhere".
+    store_name: str | None = None
     completed: bool
     completed_at: datetime | None = None
     sort_order: int
@@ -478,6 +502,12 @@ class ShoppingItemResponse(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def url(self) -> str | None:
+        """Opens this item in Rally, when ``RALLY_PUBLIC_URL`` is set."""
+        return widget.shopping_item_url(self.id)
 
 
 class PurchasedPage(ArchivePage[ShoppingItemResponse]):
@@ -985,6 +1015,24 @@ class OccurrenceResponse(BaseModel):
     pending_confirmation: bool = False
     contact_name: str = ""
     contact_phone: str = ""
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def start_ms(self) -> int:
+        """``start`` as epoch milliseconds."""
+        return widget.epoch_ms(self.start)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def end_ms(self) -> int:
+        """``end`` (exclusive) as epoch milliseconds."""
+        return widget.epoch_ms(self.end)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def url(self) -> str | None:
+        """Opens this occurrence's day in Rally, when ``RALLY_PUBLIC_URL`` is set."""
+        return widget.event_url(self.event_id, self.start_date)
 
     @computed_field  # type: ignore[prop-decorator]
     @property

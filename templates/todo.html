@@ -6,6 +6,7 @@
 <script src="{{ static_url('phone_links.js') }}"></script>
 <script src="{{ static_url('long_text.js') }}"></script>
 <script src="{{ static_url('recurrence_form.js') }}"></script>
+<script src="{{ static_url('focus_item.js') }}"></script>
 {% endblock %}
 
 {% block content %}
@@ -223,10 +224,15 @@
         }
 
         // API calls
+        const LINKED_TODO_ID = {{ focus_id | default(none) | tojson }};
+
         async function fetchTodos() {
             const response = await fetch('/api/todos');
             todos = await response.json();
             renderTodos();
+            // Opened as /todos/<id>: show that one.
+            revealItem(document.getElementById('list-container'), LINKED_TODO_ID,
+                'That task is done, deleted, or hidden by a filter.');
         }
 
         async function createTodo(data) {
