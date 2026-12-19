@@ -10,7 +10,7 @@ from markupsafe import Markup
 from sqlalchemy.orm import Session
 from starlette.responses import Response
 
-from rally import markdown, member_colors, member_prefs
+from rally import allergens, markdown, member_colors, member_prefs
 from rally.audit.middleware import AuditMiddleware
 from rally.database import get_db, init_db
 from rally.models import Recipe
@@ -22,6 +22,7 @@ from rally.routers import (
     devices,
     events,
     family,
+    household,
     mcp,
     meal_planner,
     notes,
@@ -86,6 +87,7 @@ app.include_router(todos.router)
 app.include_router(meal_planner.router)
 app.include_router(recipes.router)
 app.include_router(family.router)
+app.include_router(household.router)
 app.include_router(devices.router)
 app.include_router(recurring_todos.router)
 app.include_router(settings.router)
@@ -320,6 +322,7 @@ def settings_page(request: Request):
         "settings.html",
         {
             "member_palette": member_colors.PALETTE,
+            "allergen_vocabulary": [{"key": k, "label": v} for k, v in allergens.ALLERGENS.items()],
             # The per-person behavioral settings and their choices.
             # Server-rendered for the same reason as the palette, and it is the
             # same catalog `/api/preferences/catalog` serves.

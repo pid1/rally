@@ -4,11 +4,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import case, nullslast, or_
 from sqlalchemy.orm import Session
 
+from rally import allergens, connections
+from rally import recipes as recipe_text
+from rally.audit import mcp_policy
 from rally.database import get_db
 from rally.models import MealPlan, Recipe
 from rally.schemas import (
     MEAL_TYPES,
     UNSET,
+    AllergenWarning,
     ArchivePage,
     MealPlanCreate,
     MealPlanResponse,
@@ -50,6 +54,35 @@ def _find_recipe(recipe_id: int | None, db: Session) -> Recipe | None:
     return recipe
 
 
+def allergen_fields(db: Session, texts: list[str | None], member_ids=None) -> dict:
+    """``allergen_warnings`` and ``allergen_note`` for food described by ``texts``.
+
+    Checked against the allergies of ``member_ids``, or of everyone when it is
+    empty or None (a meal with no attendees is the whole family's). Left out
+    when the caller may not see allergies.
+    """
+    if not connections.may_use(db, mcp_policy.ALLERGIES_TOOL):
+        return {}
+    found = allergens.household(db)
+    if member_ids:
+        found = [a for a in found if a.member_id in set(member_ids)]
+    return {
+        "allergen_warnings": [AllergenWarning(**w) for w in allergens.check(texts, found)],
+        "allergen_note": allergens.NOTE,
+    }
+
+
+def _checked(db: Session, plan: MealPlan) -> MealPlanResponse:
+    """The meal, checked against its attendees' allergies: name, notes, recipe."""
+    texts = [plan.plan, plan.notes]
+    if plan.recipe is not None:
+        texts += [plan.recipe.name, *recipe_text.ingredient_lines(plan.recipe)]
+    body = MealPlanResponse.model_validate(plan)
+    for key, value in allergen_fields(db, texts, plan.attendee_ids).items():
+        setattr(body, key, value)
+    return body
+
+
 @router.get("", response_model=list[MealPlanResponse])
 def list_meal_plans(db: Session = Depends(get_db)):
     """List all meal plans ordered by date then meal type."""
@@ -77,7 +110,7 @@ def create_meal_plan(plan: MealPlanCreate, db: Session = Depends(get_db)):
     db.add(db_plan)
     db.commit()
     db.refresh(db_plan)
-    return db_plan
+    return _checked(db, db_plan)
 
 
 @router.get("/previous", response_model=ArchivePage[MealPlanResponse])
@@ -167,7 +200,7 @@ def get_meal_plan(plan_id: int, db: Session = Depends(get_db)):
     plan = db.query(MealPlan).filter(MealPlan.id == plan_id).first()
     if not plan:
         raise HTTPException(status_code=404, detail="Meal plan not found")
-    return plan
+    return _checked(db, plan)
 
 
 @router.put("/{plan_id}", response_model=MealPlanResponse)
@@ -214,7 +247,7 @@ def update_meal_plan(
 
     db.commit()
     db.refresh(db_plan)
-    return db_plan
+    return _checked(db, db_plan)
 
 
 @router.put("/{plan_id}/review", response_model=MealPlanResponse)

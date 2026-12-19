@@ -13,7 +13,15 @@ from pydantic import (
     model_validator,
 )
 
-from rally import markdown, member_colors, member_prefs, notification_prefs, rich_text, widget
+from rally import (
+    allergens,
+    markdown,
+    member_colors,
+    member_prefs,
+    notification_prefs,
+    rich_text,
+    widget,
+)
 from rally.utils import display
 
 # Sentinel value to distinguish "field not provided" from "field set to None"
@@ -72,6 +80,57 @@ _refuse_blank_name = _refuse_blank("A name can't be empty.")
 _refuse_blank_label = _refuse_blank("A label can't be empty.")
 
 
+class AllergyItem(BaseModel):
+    """One food allergy of a family member."""
+
+    allergen: str = Field(description="A key of the allergen vocabulary, e.g. milk, cashew.")
+    criticality: Literal["high", "low", "unknown"] = "unknown"
+    verified: bool = Field(False, description="Confirmed by testing, not just suspected.")
+    notes: str | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("allergen")
+    @classmethod
+    def check_allergen(cls, value):
+        key = (value or "").strip().lower().replace(" ", "_")
+        if key not in allergens.ALLERGENS:
+            known = ", ".join(allergens.ALLERGENS)
+            raise ValueError(f"Unknown allergen {value!r}. Known: {known}")
+        return key
+
+
+def _one_per_allergen(values: list[AllergyItem] | None):
+    if values:
+        keys = [a.allergen for a in values]
+        if len(keys) != len(set(keys)):
+            raise ValueError("Each allergen may be listed once.")
+    return values
+
+
+class AllergenWarning(BaseModel):
+    """A word in a meal, recipe or item that signals a member's allergen."""
+
+    member_id: int
+    member: str
+    allergen: str
+    label: str
+    criticality: str
+    verified: bool
+    matched: str  # The word that matched, e.g. "alfredo"
+
+
+class AllergenCheck(BaseModel):
+    """Fields a meal, recipe or shopping item carries when Rally checked it for allergens.
+
+    Both stay null when nobody's allergies were checked: a connection without
+    the household allergies permission, or a recipe read with no ``for_member``.
+    """
+
+    allergen_warnings: list[AllergenWarning] | None = None
+    allergen_note: str | None = None  # Present whenever a check ran: warnings are not a guarantee
+
+
 class FamilyMemberBase(BaseModel):
     name: str
     # Validated on the way *in* (see FamilyMemberCreate / FamilyMemberUpdate),
@@ -88,6 +147,8 @@ class FamilyMemberBase(BaseModel):
     # Sign-in email (Cloudflare Access / GitHub primary, Tailscale login): how
     # MCP calls and tailnet requests are attributed to this person.
     email: str | None = None
+    # Free text on how this person eats ("vegetarian"); allergies go in ``allergies``.
+    dietary_notes: str | None = None
 
 
 def _check_notification_kinds(values: dict[str, bool] | None) -> dict[str, bool] | None:
@@ -109,6 +170,9 @@ def _check_notification_kinds(values: dict[str, bool] | None) -> dict[str, bool]
 class FamilyMemberCreate(FamilyMemberBase):
     # Omitted means "the defaults" — everything on except shopping additions.
     notifications: dict[str, bool] | None = None
+    allergies: list[AllergyItem] | None = None
+
+    _allergies = field_validator("allergies")(_one_per_allergen)
 
     _name = field_validator("name")(_refuse_blank_name)
 
@@ -132,8 +196,12 @@ class FamilyMemberUpdate(BaseModel):
     # A *partial* map: kinds left out keep whatever they resolve to today.
     # UNSET means "not provided", the same distinction the fields above draw.
     notifications: dict[str, bool] | None = UNSET
+    dietary_notes: str | None = UNSET
+    # The whole list: what is left out is removed. UNSET leaves them as they are.
+    allergies: list[AllergyItem] | None = UNSET
 
     _name = field_validator("name")(_refuse_blank_name)
+    _allergies = field_validator("allergies")(_one_per_allergen)
 
     @field_validator("color")
     @classmethod
@@ -155,8 +223,41 @@ class FamilyMemberResponse(FamilyMemberBase):
     # no Pushover key still has one, and it takes effect the moment a key is
     # added rather than needing a second trip through Settings.
     notifications: dict[str, bool] = {}
+    # Empty for an MCP connection without the household allergies permission.
+    allergies: list[AllergyItem] = []
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class HouseholdMemberDiet(BaseModel):
+    member_id: int
+    member: str
+    allergies: list[AllergyItem]
+    dietary_notes: str | None = None
+
+
+class MemberDietUpdate(BaseModel):
+    allergies: list[AllergyItem] | None = UNSET  # The whole list; UNSET leaves them as they are
+    dietary_notes: str | None = UNSET
+
+    _allergies = field_validator("allergies")(_one_per_allergen)
+
+
+class HouseholdAllergies(BaseModel):
+    """Every member's allergies and dietary notes, for checking food against."""
+
+    members: list[HouseholdMemberDiet]  # Only members with an allergy or a note
+    note: str
+
+
+class FamilyContext(BaseModel):
+    """The household context the daily briefing reads, for any client to read too."""
+
+    text: str | None  # The family_context AI setting, as written; null when never set
+    history_id: int | None
+    changed_at: datetime | None
+    # Present only when the connection may also read allergies.
+    allergies: HouseholdAllergies | None = None
 
 
 # Calendars
@@ -488,7 +589,7 @@ class ShoppingItemUpdate(BaseModel):
     completed: bool | None = None
 
 
-class ShoppingItemResponse(BaseModel):
+class ShoppingItemResponse(AllergenCheck):
     id: int
     name: str
     note: str | None = None
@@ -621,7 +722,7 @@ class MealPlanReviewUpdate(BaseModel):
     review: str | None = None  # Free-text; None means "clear review"
 
 
-class MealPlanResponse(MealPlanBase):
+class MealPlanResponse(AllergenCheck, MealPlanBase):
     id: int
     recipe: RecipeRef | None = None  # None for a free-text meal, or when its recipe is gone
     created_at: datetime
@@ -647,7 +748,7 @@ class PlanAheadItem(BaseModel):
     minutes: int | None = None  # The longest duration it names, high end of a range
 
 
-class RecipeSummary(RecipeRef):
+class RecipeSummary(AllergenCheck, RecipeRef):
     course: str | None = None
     description: str | None = None
     yield_text: str | None = None

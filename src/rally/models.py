@@ -11,6 +11,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -48,6 +49,39 @@ class FamilyMember(Base):
     # or a tailnet request is attributed to a person in the audit log; NULL
     # means nothing is ever attributed to them by identity.
     email: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Free text on how this person eats: "vegetarian", "no spicy food". Health
+    # facts with a fixed vocabulary go in ``allergies`` instead, where tools
+    # can check against them.
+    dietary_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(default=now_utc, onupdate=now_utc)
+
+    allergies: Mapped[list[MemberAllergy]] = relationship(
+        "MemberAllergy",
+        primaryjoin="FamilyMember.id == foreign(MemberAllergy.member_id)",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        order_by="MemberAllergy.id",
+    )
+
+
+class MemberAllergy(Base):
+    """One food allergy of one family member (FHIR AllergyIntolerance's shape).
+
+    ``allergen`` is a key of ``rally.allergens.ALLERGENS``; ``criticality`` is
+    high, low or unknown; ``verified`` means confirmed by testing rather than
+    suspected. Deleted with the member.
+    """
+
+    __tablename__ = "member_allergies"
+    __table_args__ = (UniqueConstraint("member_id", "allergen", name="uq_member_allergen"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    member_id: Mapped[int] = mapped_column(Integer, index=True)
+    allergen: Mapped[str] = mapped_column(String(30))
+    criticality: Mapped[str] = mapped_column(String(10), default="unknown")
+    verified: Mapped[bool] = mapped_column(default=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(default=now_utc, onupdate=now_utc)
 
