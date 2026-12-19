@@ -826,6 +826,16 @@ class Recipe(Base):
     position: Mapped[int | None] = mapped_column(Integer, nullable=True)  # Order in the book
     created_at: Mapped[datetime] = mapped_column(default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(default=now_utc, onupdate=now_utc)
+    # "book" is in the recipe book; "draft" is a recipe written for a meal and
+    # not saved to the book yet, hidden from it. One table, so saving a draft
+    # changes its status and every meal linked to it stays linked. "book" by
+    # default, as migration 052 backfilled the existing book; create_recipe
+    # and a meal's inline recipe make a draft unless asked for "book".
+    status: Mapped[str] = mapped_column(String(10), default="book", server_default="book")
+    saved_to_book_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # The meal a draft was written for; informational, cleared when that meal
+    # is deleted. No database foreign key, the convention of ``recipe_id``.
+    origin_meal_plan_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class Note(Base):
