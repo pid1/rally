@@ -17,8 +17,9 @@
         </header>
 
         {%- set facts = [recipe.course, recipe.yield_text] | select | list %}
-        {% if recipe.description or facts or recipe.tags %}
+        {% if recipe.description or facts or recipe.tags or recipe.status == "draft" %}
         <div class="recipe-intro">
+            {% if recipe.status == "draft" %}<div class="recipe-facts">Draft: written for a meal, not in the recipe book yet</div>{% endif %}
             {% if recipe.description %}<div class="rich-text">{{ rich(recipe.description) }}</div>{% endif %}
             {% if facts %}<div class="recipe-facts">{% for fact in facts %}{{ inline(fact) }}{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
             {% if recipe.tags %}<div class="recipe-facts">Tags: {{ recipe.tags | join(", ") }}</div>{% endif %}

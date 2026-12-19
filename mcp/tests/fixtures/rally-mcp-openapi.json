@@ -2789,6 +2789,7 @@
         "type": "null"
        }
       ],
+      "description": "That night's specifics only: thaw timing, leftovers to save, one person's changes. The recipe itself goes in recipe or recipe_id, never here.",
       "title": "Notes"
      },
      "plan": {
@@ -2813,6 +2814,17 @@
        }
       ],
       "title": "Rating"
+     },
+     "recipe": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RecipeCreate"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "A new recipe for this meal, written in full (the fields of create_recipe). It is saved as a draft, linked to the meal in the same call, and kept out of the recipe book until saved with save_recipe_to_book. Not with recipe_id."
      },
      "recipe_id": {
       "anyOf": [
@@ -3087,6 +3099,17 @@
        }
       ],
       "title": "Plan"
+     },
+     "recipe": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RecipeCreate"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "A new recipe for this meal: saved as a draft and linked in its place. To change the recipe a meal already has, use update_recipe. Not with recipe_id."
      },
      "recipe_id": {
       "anyOf": [
@@ -6129,6 +6152,110 @@
     "title": "PurchasedPage",
     "type": "object"
    },
+   "RecipeCreate": {
+    "description": "A new recipe: a draft unless ``status`` is ``book``.\n\nPut the reusable how-to here. A meal's ``notes`` keep only that night's\nspecifics: thaw timing, leftovers to save, one person's changes.",
+    "properties": {
+     "course": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Its course in the recipe book, e.g. Mains. Needed to put it in the book; use one of list_recipes' courses where one fits.",
+      "title": "Course"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The words under its name.",
+      "title": "Description"
+     },
+     "ingredients": {
+      "description": "Groups of ingredient lines, as written: [{\"heading\": null, \"items\": [\"2 cups flour\"]}]. A heading names a group (\"For the sauce\").",
+      "items": {
+       "$ref": "#/components/schemas/IngredientGroup"
+      },
+      "title": "Ingredients",
+      "type": "array"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "notes": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Special equipment and the like: what holds every time it is made.",
+      "title": "Notes"
+     },
+     "status": {
+      "default": "draft",
+      "description": "draft (the default) keeps it out of the recipe book until saved with save_recipe_to_book; book needs a course.",
+      "enum": [
+       "book",
+       "draft"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "steps": {
+      "description": "The method, one step per item, in order.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Steps",
+      "type": "array"
+     },
+     "tags": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tags"
+     },
+     "yield_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "How much it makes, e.g. \"Serves 6\".",
+      "title": "Yield Text"
+     }
+    },
+    "required": [
+     "name",
+     "ingredients",
+     "steps"
+    ],
+    "title": "RecipeCreate",
+    "type": "object"
+   },
    "RecipePage": {
     "properties": {
      "courses": {
@@ -6176,6 +6303,15 @@
      },
      "slug": {
       "title": "Slug",
+      "type": "string"
+     },
+     "status": {
+      "default": "book",
+      "enum": [
+       "book",
+       "draft"
+      ],
+      "title": "Status",
       "type": "string"
      }
     },
@@ -6256,6 +6392,17 @@
       "title": "Ingredients",
       "type": "array"
      },
+     "last_meal_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Meal Date"
+     },
      "name": {
       "title": "Name",
       "type": "string"
@@ -6271,6 +6418,17 @@
       ],
       "title": "Notes"
      },
+     "origin_meal_plan_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Origin Meal Plan Id"
+     },
      "plan_ahead": {
       "items": {
        "$ref": "#/components/schemas/PlanAheadItem"
@@ -6278,8 +6436,29 @@
       "title": "Plan Ahead",
       "type": "array"
      },
+     "saved_to_book_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Saved To Book At"
+     },
      "slug": {
       "title": "Slug",
+      "type": "string"
+     },
+     "status": {
+      "default": "book",
+      "enum": [
+       "book",
+       "draft"
+      ],
+      "title": "Status",
       "type": "string"
      },
      "step_count": {
@@ -6331,6 +6510,57 @@
      "updated_at"
     ],
     "title": "RecipeResponse",
+    "type": "object"
+   },
+   "RecipeSaveToBook": {
+    "properties": {
+     "course": {
+      "description": "Its course in the book, e.g. Mains.",
+      "title": "Course",
+      "type": "string"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "A new name for it in the book, if wanted.",
+      "title": "Name"
+     },
+     "tags": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tags"
+     }
+    },
+    "required": [
+     "course"
+    ],
+    "title": "RecipeSaveToBook",
     "type": "object"
    },
    "RecipeSummary": {
@@ -6390,9 +6620,31 @@
       "title": "Ingredient Count",
       "type": "integer"
      },
+     "last_meal_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Meal Date"
+     },
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "origin_meal_plan_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Origin Meal Plan Id"
      },
      "plan_ahead": {
       "items": {
@@ -6401,8 +6653,29 @@
       "title": "Plan Ahead",
       "type": "array"
      },
+     "saved_to_book_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Saved To Book At"
+     },
      "slug": {
       "title": "Slug",
+      "type": "string"
+     },
+     "status": {
+      "default": "book",
+      "enum": [
+       "book",
+       "draft"
+      ],
+      "title": "Status",
       "type": "string"
      },
      "step_count": {
@@ -6438,6 +6711,110 @@
      "plan_ahead"
     ],
     "title": "RecipeSummary",
+    "type": "object"
+   },
+   "RecipeUpdate": {
+    "description": "Only the fields sent change. Null clears a text field.",
+    "properties": {
+     "course": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Course"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "ingredients": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/IngredientGroup"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ingredients"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "notes": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Notes"
+     },
+     "steps": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Steps"
+     },
+     "tags": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tags"
+     },
+     "yield_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Yield Text"
+     }
+    },
+    "title": "RecipeUpdate",
     "type": "object"
    },
    "RecurrenceDescribeRequest": {
@@ -9256,7 +9633,7 @@
     }
    },
    "post": {
-    "description": "Meal planner: Create Meal Plan.\n\nPut a meal on the meal planner. A date may have several.\n\nGive ``recipe_id`` for a meal from the family's recipe book (find it with\nlist_recipes), or ``plan``, the meal's name, for anything else.",
+    "description": "Meal planner: Create Meal Plan.\n\nPut a meal on the meal planner. A date may have several.\n\nGive ``recipe_id`` for a meal from the family's recipes (find it with\nlist_recipes), ``recipe`` to write a new recipe for it (kept as a draft,\nout of the recipe book until saved with save_recipe_to_book), or only\n``plan``, the meal's name. Reusable instructions belong in the recipe;\n``notes`` hold only that night's specifics.",
     "operationId": "create_meal_plan",
     "requestBody": {
      "content": {
@@ -9593,7 +9970,7 @@
     }
    },
    "put": {
-    "description": "Meal planner: Update Meal Plan.\n\nUpdate a meal plan. Only the fields sent change.\n\n``recipe_id`` links the meal to a recipe, or unlinks it when null. Linking\ndoes not rename the meal: to swap it for another recipe, send ``plan`` with\nthat recipe's name too.",
+    "description": "Meal planner: Update Meal Plan.\n\nUpdate a meal plan. Only the fields sent change.\n\n``recipe_id`` links the meal to a recipe, or unlinks it when null.\n``recipe`` writes a new draft recipe and links it in its place; to change\nthe recipe a meal already has, use update_recipe. Linking does not rename\nthe meal: to swap it for another recipe, send ``plan`` with\nthat recipe's name too.",
     "operationId": "update_meal_plan",
     "parameters": [
      {
@@ -13342,7 +13719,7 @@
   },
   "/api/recipes": {
    "get": {
-    "description": "Recipes: List Recipes.\n\nList or search the family's own recipes, in the order of their recipe book.\n\nStart here to decide what to cook, or to find what can be made with an\ningredient. Each result gives its course, yield and what has to start\nearly (``plan_ahead``: an overnight rest, a step of an hour or more, or\nsomething to thaw). get_recipe has the ingredients and steps. To put one\non the meal planner, pass its ``id`` to create_meal_plan as ``recipe_id``.",
+    "description": "Recipes: List Recipes.\n\nList or search the family's own recipes, in the order of their recipe book.\n\nStart here to decide what to cook, or to find what can be made with an\ningredient. Each result gives its course, yield and what has to start\nearly (``plan_ahead``: an overnight rest, a step of an hour or more, or\nsomething to thaw). get_recipe has the ingredients and steps. To put one\non the meal planner, pass its ``id`` to create_meal_plan as ``recipe_id``.\nDrafts are left out unless ``status`` asks for them; each draft gives the\nmeal it was written for and the latest date a meal used it.",
     "operationId": "list_recipes",
     "parameters": [
      {
@@ -13424,6 +13801,23 @@
        "description": "Check each recipe against this family member's food allergies (their name or id), or 'everyone' for the whole household. Matches come back as allergen_warnings.",
        "title": "For Member"
       }
+     },
+     {
+      "description": "book (the default): the recipe book. draft: recipes written for a meal and not saved to the book, most recently cooked first. all: both.",
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "default": "book",
+       "description": "book (the default): the recipe book. draft: recipes written for a meal and not saved to the book, most recently cooked first. all: both.",
+       "enum": [
+        "book",
+        "draft",
+        "all"
+       ],
+       "title": "Status",
+       "type": "string"
+      }
      }
     ],
     "responses": {
@@ -13462,9 +13856,103 @@
      "scope": "recipes:read",
      "untrusted": false
     }
+   },
+   "post": {
+    "description": "Recipes: Create Recipe.\n\nWrite a new recipe: a draft, unless ``status`` is ``book`` (which needs a course).\n\nA draft is hidden from the recipe book until save_recipe_to_book. To write\na recipe for a meal, give it to create_meal_plan as ``recipe`` instead, so\nthe two are made and linked together. Put the reusable how-to in the\nrecipe; a meal's notes keep only that night's specifics.",
+    "operationId": "create_recipe",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RecipeCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RecipeResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Recipe",
+    "tags": [
+     "recipes"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+     },
+     "scope": "recipes:write",
+     "untrusted": false
+    }
    }
   },
   "/api/recipes/{recipe_id}": {
+   "delete": {
+    "description": "Recipes: Delete Recipe.\n\nDelete a recipe, draft or in the book, for good. Confirm with the user first.\n\nEvery meal that used it is kept, with no recipe linked.",
+    "operationId": "delete_recipe",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "recipe_id",
+      "required": true,
+      "schema": {
+       "title": "Recipe Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Recipe",
+    "tags": [
+     "recipes"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+     },
+     "scope": "recipes:write",
+     "untrusted": false
+    }
+   },
    "get": {
     "description": "Recipes: Get Recipe.\n\nGet one recipe in full: ingredients, steps, notes and what has to start early.\n\nFind its id with list_recipes.",
     "operationId": "get_recipe",
@@ -13531,6 +14019,130 @@
       "readOnlyHint": true
      },
      "scope": "recipes:read",
+     "untrusted": false
+    }
+   },
+   "put": {
+    "description": "Recipes: Update Recipe.\n\nChange a recipe, draft or in the book. Only the fields sent change.\n\n``ingredients`` and ``steps`` replace the whole list; what has to start\nearly (``plan_ahead``) is worked out again from them. A recipe keeps its\naddress when renamed, so links to it still work.",
+    "operationId": "update_recipe",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "recipe_id",
+      "required": true,
+      "schema": {
+       "title": "Recipe Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RecipeUpdate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RecipeResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Recipe",
+    "tags": [
+     "recipes"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+     },
+     "scope": "recipes:write",
+     "untrusted": false
+    }
+   }
+  },
+  "/api/recipes/{recipe_id}/save-to-book": {
+   "post": {
+    "description": "Recipes: Save Recipe To Book.\n\nSave a draft into the recipe book, at the end of its course.\n\nIt keeps its id and address, so every meal linked to it stays linked.\nOptionally rename it or change its description and tags on the way in.\nSaving is one way: to take a recipe out of the book, delete it.",
+    "operationId": "save_recipe_to_book",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "recipe_id",
+      "required": true,
+      "schema": {
+       "title": "Recipe Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RecipeSaveToBook"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RecipeResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Save Recipe To Book",
+    "tags": [
+     "recipes"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+     },
+     "scope": "recipes:write",
      "untrusted": false
     }
    }

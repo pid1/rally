@@ -39,7 +39,7 @@ def chili(db_session):
 def test_an_empty_book_says_how_recipes_get_there(client):
     html = client.get("/recipes").text
     assert "The recipe book is empty." in html
-    assert "python -m rally.recipe_import" in html
+    assert "save_recipe_to_book" in html
     # Nothing to search or filter, so no controls that would do nothing.
     assert 'class="toolbar"' not in html
     assert "/static/archive_list.js" not in html
