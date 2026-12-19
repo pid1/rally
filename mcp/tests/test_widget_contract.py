@@ -179,7 +179,13 @@ def test_list_todos_since_unchanged_skips_the_list(server, rally):
     data = wire_result(server.http, "list_todos", {"since": "2026-10-27T14:30:00Z"})[
         "structuredContent"
     ]
-    assert data == {"todos": [], "total": 0, "has_more": False, "changed": False}
+    assert data == {
+        "todos": [],
+        "total": 0,
+        "has_more": False,
+        "changed": False,
+        "checked_at": "2026-10-27T15:00:00Z",
+    }
     assert rally.calls("/api/todos") == []
     [check] = rally.calls("/api/todos/changes")
     assert check.url.params["since"].startswith("2026-10-27T14:30:00")
@@ -190,6 +196,18 @@ def test_list_todos_since_changed_returns_the_list(server, rally):
         "structuredContent"
     ]
     assert data["changed"] is True and len(data["todos"]) == 2
+    assert data["checked_at"] == "2026-10-27T15:00:00Z"
+
+
+def test_list_todos_since_needs_an_offset(server, rally):
+    result = wire_result(server.http, "list_todos", {"since": "2026-10-27T14:30:00"})
+    assert result["isError"] is True
+    assert rally.calls("/api/todos") == []
+
+
+def test_list_todos_always_says_when_it_read(server, rally):
+    data = wire_result(server.http, "list_todos", {})["structuredContent"]
+    assert data["checked_at"] == "2026-10-27T15:00:00Z"
 
 
 # --- list_events ---------------------------------------------------------------------
@@ -215,7 +233,21 @@ def test_list_events_fields(server):
         "list_events",
         {"start": "2026-10-27", "fields": ["title", "start_ms", "external"]},
     )["structuredContent"]
-    assert [sorted(e) for e in data["events"]] == [["external", "id", "start_ms", "title"]] * 2
+    native, external = sorted(data["events"], key=lambda e: e["external"])
+    assert sorted(native) == ["external", "id", "start_ms", "title"]
+    # Outside text never loses the marking that says what it is.
+    assert sorted(external) == [
+        "external",
+        "id",
+        "start_ms",
+        "title",
+        "untrusted_external_content",
+    ]
+    data = wire_result(server.http, "list_events", {"start": "2026-10-27", "fields": ["key"]})[
+        "structuredContent"
+    ]
+    for event in data["events"]:
+        assert event["key"].startswith(event["id"] + "@20")
 
 
 def test_list_events_default_still_carries_descriptions(server):

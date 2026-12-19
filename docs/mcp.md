@@ -100,7 +100,8 @@ look, see [Home Screen widgets](widgets.md), which has a prompt to copy:
   tomorrow's events (no notes), open to-dos in reading order (late up to three
   weeks, due today, dated, undated, then the stale ones) with counts, and the
   open shopping list by store. It reads only Rally's tables and the calendar
-  cache, never the network or an LLM. Give it to the widget's connection (the
+  cache, never the network or an LLM: a feed that has never synced is listed
+  under `unavailable_calendars`. Give it to the widget's connection (the
   Read only preset includes it).
 - `list_todos`, `list_events`, `shopping_list_items` and `shopping_list_stores`
   return `structuredContent` with an `outputSchema`, as well as the JSON
@@ -110,12 +111,17 @@ look, see [Home Screen widgets](widgets.md), which has a prompt to copy:
   `external: true` on one from outside the household (its untrusted copy
   stays under `untrusted_external_content`), plus `start_ms`, `end_ms` and
   `member_color` (the member's Rally color; `widget_today` has it too).
-  `search_events` still keeps external titles only under untrusted content.
+  `fields` never drops an external event's `external` flag or untrusted
+  copy. `id` is shared by every occurrence of a recurring event; `key`
+  (`<id>@<date>`, in `widget_today` too) is unique per occurrence, for a list
+  key. `search_events` still keeps external titles only under untrusted content.
 - `shopping_list_items` takes `open_only` and `store_id` (`0` for Anywhere)
   and returns each item's `store_name`.
 - `todo_changes` and `shopping_changes` answer `changed: false` when nothing
   was written since `since`, so a half-hourly poll can skip the list;
-  `list_todos` takes `since` itself.
+  `list_todos` takes `since` itself. Pass back the `checked_at` of the last
+  read (Rally's clock, which `list_todos` and both change checks return), not
+  the phone's; a `since` without a UTC offset is refused.
 - With `RALLY_PUBLIC_URL` set (see [installation](installation.md)), every
   to-do, shopping item and event carries a `url` that opens it in Rally:
   `/todos/<id>`, `/shopping/items/<id>`, `/calendar/events/<id>?date=` (or

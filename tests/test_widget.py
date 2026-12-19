@@ -180,6 +180,28 @@ def test_widget_today_events_and_next(client, chicago, frozen_now, make_event):
     assert standup["start_ms"] == int(datetime(2026, 8, 11, 14, 0, tzinfo=UTC).timestamp() * 1000)
     assert "description" not in standup and "start" not in standup
     assert "member_color" in standup  # the owner's palette color, or None
+    assert standup["key"] == f"{standup['id']}@2026-08-11"  # unique per occurrence
+
+
+def test_widget_today_never_fetches_a_feed(
+    client, db_session, chicago, frozen_now, make_member, monkeypatch
+):
+    """A feed with no cache yet is named as unavailable, never fetched live."""
+    from rally.calendars import sources
+    from rally.models import Calendar
+
+    frozen_now(MORNING)
+    member = make_member("Jon")
+    db_session.add(
+        Calendar(label="Work", url="https://example.invalid/work.ics", family_member_id=member.id)
+    )
+    db_session.commit()
+
+    fetched = []
+    monkeypatch.setattr(sources, "_fetch_ics", lambda *a, **k: fetched.append(a) or [])
+    body = client.get("/api/widget/today").json()
+    assert fetched == []
+    assert any("Work" in name for name in body["unavailable_calendars"])
 
 
 def test_widget_today_stays_small(client, chicago, frozen_now, make_todo, make_shopping_item):
@@ -277,6 +299,18 @@ def test_completing_a_recurring_todo_returns_the_next_one(
     assert following["id"] != first["id"]
     assert following["due_date"] == "2026-08-12"
     assert db_session.get(Todo, following["id"]).completed is False
+
+
+def test_next_is_the_one_after_not_an_older_one_left_open(
+    client, db_session, frozen_now, make_recurring_todo
+):
+    frozen_now(datetime(2026, 8, 11, 12, tzinfo=UTC))
+    series = make_recurring_todo("Water plants", recurrence_type="daily", has_due_date=True)
+    [current] = client.get("/api/todos").json()
+    db_session.add(Todo(title="Water plants", due_date="2026-08-05", recurring_todo_id=series.id))
+    db_session.commit()
+    body = client.put(f"/api/todos/{current['id']}", json={"completed": True}).json()
+    assert body["next_occurrence"]["due_date"] == "2026-08-12"
 
 
 def test_completing_a_plain_todo_has_no_next(client, make_todo):

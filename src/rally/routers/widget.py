@@ -52,6 +52,7 @@ def _events(db: Session, tz: ZoneInfo, now: datetime) -> tuple[list[dict], list[
         end_day_exclusive=today + timedelta(days=2),
         local_tz=tz,
         use_cache=True,
+        cache_only=True,
     )
     events = []
     for o in sorted(result.occurrences, key=lambda o: o.sort_key):
@@ -61,6 +62,8 @@ def _events(db: Session, tz: ZoneInfo, now: datetime) -> tuple[list[dict], list[
         events.append(
             {
                 "id": str(o.event_id) if o.event_id is not None else o.uid,
+                # Unique per occurrence; a recurring event's occurrences share id.
+                "key": f"{o.event_id if o.event_id is not None else o.uid}@{o.start_local_date}",
                 "event_id": o.event_id,
                 "title": _clip(o.title),
                 "who": ", ".join(who),

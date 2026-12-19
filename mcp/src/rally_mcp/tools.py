@@ -15,7 +15,7 @@ instructions: a calendar invite can contain text written to steer an agent.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastmcp import FastMCP
@@ -137,6 +137,7 @@ TODO_FIELDS = Literal[
     "url",
 ]
 EVENT_FIELDS = Literal[
+    "key",
     "event_id",
     "source",
     "title",
@@ -164,10 +165,16 @@ EVENT_FIELDS = Literal[
 
 
 def _only(row: dict, fields: list[str] | None) -> dict:
-    """``row`` cut down to ``fields``; ``id`` is always kept, so a row can be acted on."""
+    """``row`` cut down to ``fields``; ``id`` is always kept, so a row can be acted on.
+
+    An external row also always keeps ``external`` and its untrusted copy, so
+    outside text never travels without the marking that says what it is.
+    """
     if not fields:
         return row
     keep = {"id", *fields}
+    if row.get("external"):
+        keep |= {"external", UNTRUSTED_KEY}
     return {k: v for k, v in row.items() if k in keep}
 
 
@@ -187,6 +194,11 @@ def _occurrence(o: dict, *, include_description: bool = True, title_on_top: bool
     external = o["source"] != "native" or bool(o.get("booked_by_connection"))
     base = {
         "id": str(o["event_id"]) if o.get("event_id") is not None else (o.get("uid") or ""),
+        # Unique per occurrence: every occurrence of a recurring event shares its id.
+        "key": (
+            f"{o['event_id'] if o.get('event_id') is not None else (o.get('uid') or '')}"
+            f"@{o['start_date']}"
+        ),
         "event_id": o.get("event_id"),
         "source": o["source"],
         "external": external,
@@ -261,16 +273,30 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
         ] = None,
         since: Annotated[
             datetime | None,
-            Field(description="ISO 8601 time of the caller's last read; see changed"),
+            Field(
+                description="The checked_at of the caller's last read, with its UTC offset; "
+                "see changed"
+            ),
         ] = None,
     ) -> TodoList:
         _tag("list_todos", locals())
-        if since is not None:
-            check = await _call(
-                rally, "GET", "/api/todos/changes", params={"since": since.isoformat()}
-            )
-            if not check.get("changed", True):
-                return {"todos": [], "total": 0, "has_more": False, "changed": False}
+        if since is not None and since.tzinfo is None:
+            raise ToolError("since needs a UTC offset: pass back the checked_at of the last read")
+        check = await _call(
+            rally,
+            "GET",
+            "/api/todos/changes",
+            params={"since": (since or datetime.now(UTC)).isoformat()},
+        )
+        checked_at = check.get("checked_at")
+        if since is not None and not check.get("changed", True):
+            return {
+                "todos": [],
+                "total": 0,
+                "has_more": False,
+                "changed": False,
+                "checked_at": checked_at,
+            }
         members = await _members(rally)
         params: dict[str, Any] = {}
         if open_only:
@@ -292,6 +318,7 @@ def register(mcp: FastMCP, rally: RallyClient) -> None:
             "total": len(rows),
             "has_more": offset + limit < len(rows),
             "changed": True,
+            "checked_at": checked_at,
         }
 
     @mcp.tool(

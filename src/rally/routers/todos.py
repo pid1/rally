@@ -48,7 +48,7 @@ def list_todos(
     sort: str = Query(
         "newest",
         pattern="^(newest|due)$",
-        description="newest: newest first. due: by due date, the latest first, undated last",
+        description="newest: newest first. due: by due date, most overdue first, undated last",
     ),
     db: Session = Depends(get_db),
 ):
@@ -290,16 +290,15 @@ def _next_occurrence(db: Session, done: Todo) -> NextOccurrence | None:
     yet reports only the date it next would, with no id.
     """
     process_recurring_todos(db)
-    following = (
-        db.query(Todo)
-        .filter(
-            Todo.recurring_todo_id == done.recurring_todo_id,
-            Todo.completed == False,  # noqa: E712
-            Todo.id != done.id,
-        )
-        .order_by(nullslast(Todo.due_date.asc()), Todo.id.desc())
-        .first()
+    query = db.query(Todo).filter(
+        Todo.recurring_todo_id == done.recurring_todo_id,
+        Todo.completed == False,  # noqa: E712
+        Todo.id != done.id,
     )
+    if done.due_date is not None:
+        # The one after this one, not an older instance still left open.
+        query = query.filter((Todo.due_date.is_(None)) | (Todo.due_date > done.due_date))
+    following = query.order_by(nullslast(Todo.due_date.asc()), Todo.id.desc()).first()
     if following is not None:
         return NextOccurrence(id=following.id, due_date=following.due_date)
     series = db.query(RecurringTodo).filter(RecurringTodo.id == done.recurring_todo_id).first()

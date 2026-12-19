@@ -37,6 +37,9 @@ class TodoList(TypedDict):
     # False only when ``since`` was given and nothing changed: ``todos`` is then
     # empty and the caller's copy is still current.
     changed: bool
+    # Rally's clock when this read began: pass it back as ``since`` next time,
+    # so a phone's own clock never decides what counts as changed.
+    checked_at: str
 
 
 class NextTodo(TypedDict):
@@ -50,8 +53,10 @@ class CompletedTodo(TodoRow, total=False):
 
 
 class EventRow(TypedDict, total=False):
-    # A Rally event's id, or an external event's UID.
+    # A Rally event's id, or an external event's UID: shared by every
+    # occurrence of a recurring event. ``key`` is unique per occurrence.
     id: str
+    key: str
     event_id: int | None
     source: str
     # Always present. For an external event (``external: true``) it is
@@ -89,6 +94,7 @@ class EventList(TypedDict):
 
 class WidgetEvent(TypedDict):
     id: str
+    key: str
     event_id: int | None
     title: str
     who: str
