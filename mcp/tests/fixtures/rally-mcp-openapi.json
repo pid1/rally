@@ -155,6 +155,92 @@
     "title": "AlertSettings",
     "type": "object"
    },
+   "AllergenWarning": {
+    "description": "A word in a meal, recipe or item that signals a member's allergen.",
+    "properties": {
+     "allergen": {
+      "title": "Allergen",
+      "type": "string"
+     },
+     "criticality": {
+      "title": "Criticality",
+      "type": "string"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "matched": {
+      "title": "Matched",
+      "type": "string"
+     },
+     "member": {
+      "title": "Member",
+      "type": "string"
+     },
+     "member_id": {
+      "title": "Member Id",
+      "type": "integer"
+     },
+     "verified": {
+      "title": "Verified",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "member_id",
+     "member",
+     "allergen",
+     "label",
+     "criticality",
+     "verified",
+     "matched"
+    ],
+    "title": "AllergenWarning",
+    "type": "object"
+   },
+   "AllergyItem": {
+    "description": "One food allergy of a family member.",
+    "properties": {
+     "allergen": {
+      "description": "A key of the allergen vocabulary, e.g. milk, cashew.",
+      "title": "Allergen",
+      "type": "string"
+     },
+     "criticality": {
+      "default": "unknown",
+      "enum": [
+       "high",
+       "low",
+       "unknown"
+      ],
+      "title": "Criticality",
+      "type": "string"
+     },
+     "notes": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Notes"
+     },
+     "verified": {
+      "default": false,
+      "description": "Confirmed by testing, not just suspected.",
+      "title": "Verified",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "allergen"
+    ],
+    "title": "AllergyItem",
+    "type": "object"
+   },
    "ArchivePage_MealPlanResponse_": {
     "properties": {
      "has_more": {
@@ -1818,12 +1904,93 @@
     "title": "EventUpdate",
     "type": "object"
    },
+   "FamilyContext": {
+    "description": "The household context the daily briefing reads, for any client to read too.",
+    "properties": {
+     "allergies": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/HouseholdAllergies"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "changed_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Changed At"
+     },
+     "history_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "History Id"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Text"
+     }
+    },
+    "required": [
+     "text",
+     "history_id",
+     "changed_at"
+    ],
+    "title": "FamilyContext",
+    "type": "object"
+   },
    "FamilyMemberCreate": {
     "properties": {
+     "allergies": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/AllergyItem"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Allergies"
+     },
      "color": {
       "default": "#315277",
       "title": "Color",
       "type": "string"
+     },
+     "dietary_notes": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dietary Notes"
      },
      "email": {
       "anyOf": [
@@ -1885,6 +2052,14 @@
    },
    "FamilyMemberResponse": {
     "properties": {
+     "allergies": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/AllergyItem"
+      },
+      "title": "Allergies",
+      "type": "array"
+     },
      "color": {
       "default": "#315277",
       "title": "Color",
@@ -1894,6 +2069,17 @@
       "format": "date-time",
       "title": "Created At",
       "type": "string"
+     },
+     "dietary_notes": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dietary Notes"
      },
      "email": {
       "anyOf": [
@@ -1961,6 +2147,20 @@
    },
    "FamilyMemberUpdate": {
     "properties": {
+     "allergies": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/AllergyItem"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Allergies"
+     },
      "color": {
       "anyOf": [
        {
@@ -1971,6 +2171,17 @@
        }
       ],
       "title": "Color"
+     },
+     "dietary_notes": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dietary Notes"
      },
      "email": {
       "anyOf": [
@@ -2321,6 +2532,65 @@
     "title": "HTTPValidationError",
     "type": "object"
    },
+   "HouseholdAllergies": {
+    "description": "Every member's allergies and dietary notes, for checking food against.",
+    "properties": {
+     "members": {
+      "items": {
+       "$ref": "#/components/schemas/HouseholdMemberDiet"
+      },
+      "title": "Members",
+      "type": "array"
+     },
+     "note": {
+      "title": "Note",
+      "type": "string"
+     }
+    },
+    "required": [
+     "members",
+     "note"
+    ],
+    "title": "HouseholdAllergies",
+    "type": "object"
+   },
+   "HouseholdMemberDiet": {
+    "properties": {
+     "allergies": {
+      "items": {
+       "$ref": "#/components/schemas/AllergyItem"
+      },
+      "title": "Allergies",
+      "type": "array"
+     },
+     "dietary_notes": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dietary Notes"
+     },
+     "member": {
+      "title": "Member",
+      "type": "string"
+     },
+     "member_id": {
+      "title": "Member Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "member_id",
+     "member",
+     "allergies"
+    ],
+    "title": "HouseholdMemberDiet",
+    "type": "object"
+   },
    "IngredientGroup": {
     "properties": {
      "heading": {
@@ -2576,6 +2846,31 @@
    },
    "MealPlanResponse": {
     "properties": {
+     "allergen_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Allergen Note"
+     },
+     "allergen_warnings": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/AllergenWarning"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Allergen Warnings"
+     },
      "attendee_ids": {
       "anyOf": [
        {
@@ -2807,6 +3102,37 @@
      }
     },
     "title": "MealPlanUpdate",
+    "type": "object"
+   },
+   "MemberDietUpdate": {
+    "properties": {
+     "allergies": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/AllergyItem"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Allergies"
+     },
+     "dietary_notes": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dietary Notes"
+     }
+    },
+    "title": "MemberDietUpdate",
     "type": "object"
    },
    "MemberPreferencesResponse": {
@@ -5863,6 +6189,31 @@
    },
    "RecipeResponse": {
     "properties": {
+     "allergen_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Allergen Note"
+     },
+     "allergen_warnings": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/AllergenWarning"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Allergen Warnings"
+     },
      "course": {
       "anyOf": [
        {
@@ -5984,6 +6335,31 @@
    },
    "RecipeSummary": {
     "properties": {
+     "allergen_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Allergen Note"
+     },
+     "allergen_warnings": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/AllergenWarning"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Allergen Warnings"
+     },
      "course": {
       "anyOf": [
        {
@@ -6826,6 +7202,31 @@
    },
    "ShoppingItemResponse": {
     "properties": {
+     "allergen_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Allergen Note"
+     },
+     "allergen_warnings": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/AllergenWarning"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Allergen Warnings"
+     },
      "completed": {
       "title": "Completed",
       "type": "boolean"
@@ -8306,6 +8707,133 @@
       "readOnlyHint": true
      },
      "scope": "family:read",
+     "untrusted": false
+    }
+   }
+  },
+  "/api/family-allergies": {
+   "get": {
+    "description": "Household allergies: List Family Allergies.\n\nEvery family member's food allergies and dietary notes.\n\nCheck meals, recipes and shopping items against this. Each allergy has a\ncriticality (high, low, unknown) and ``verified`` (confirmed by testing,\nnot just suspected). Rally's own allergen warnings come from a word list:\nno warning does not mean a food is safe.",
+    "operationId": "list_family_allergies",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HouseholdAllergies"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Family Allergies",
+    "tags": [
+     "household"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "scope": "family_allergies:read",
+     "untrusted": false
+    }
+   }
+  },
+  "/api/family-allergies/{member_id}": {
+   "put": {
+    "description": "Household allergies: Set Family Allergies.\n\nSet one family member's food allergies and dietary notes.\n\n``allergies`` is the whole list: what is left out is removed, and an empty\nlist clears them. Each allergen is a key of the vocabulary (milk, egg,\npeanut, almond, cashew, walnut, pecan, pistachio, hazelnut, tree_nut,\nwheat, soy, fish, shellfish, sesame), with a criticality (high, low,\nunknown) and ``verified`` when testing confirmed it. Leave a field out to\nkeep it. Find the member's id with list_family_members.",
+    "operationId": "set_family_allergies",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "member_id",
+      "required": true,
+      "schema": {
+       "title": "Member Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MemberDietUpdate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HouseholdMemberDiet"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Set Family Allergies",
+    "tags": [
+     "household"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+     },
+     "scope": "family_allergies:write",
+     "untrusted": false
+    }
+   }
+  },
+  "/api/family-context": {
+   "get": {
+    "description": "Household context: Get Family Context.\n\nThe household's own description of itself: who lives here, routines, health facts.\n\nRead this before planning meals, building a shopping list or choosing a\nrecipe, or whenever the household context is not already in view. It is\nthe same text the daily briefing reads (the ``family_context`` AI setting),\nwith its version (``history_id``) and when it last changed. When this\nconnection may also read allergies, ``allergies`` lists each member's.",
+    "operationId": "get_family_context",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FamilyContext"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Family Context",
+    "tags": [
+     "household"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "scope": "family_context:read",
      "untrusted": false
     }
    }
@@ -12878,6 +13406,24 @@
        "title": "Offset",
        "type": "integer"
       }
+     },
+     {
+      "description": "Check each recipe against this family member's food allergies (their name or id), or 'everyone' for the whole household. Matches come back as allergen_warnings.",
+      "in": "query",
+      "name": "for_member",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Check each recipe against this family member's food allergies (their name or id), or 'everyone' for the whole household. Matches come back as allergen_warnings.",
+       "title": "For Member"
+      }
      }
     ],
     "responses": {
@@ -12930,6 +13476,24 @@
       "schema": {
        "title": "Recipe Id",
        "type": "integer"
+      }
+     },
+     {
+      "description": "Check each recipe against this family member's food allergies (their name or id), or 'everyone' for the whole household. Matches come back as allergen_warnings.",
+      "in": "query",
+      "name": "for_member",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Check each recipe against this family member's food allergies (their name or id), or 'everyone' for the whole household. Matches come back as allergen_warnings.",
+       "title": "For Member"
       }
      }
     ],

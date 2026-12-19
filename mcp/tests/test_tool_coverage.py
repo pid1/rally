@@ -148,6 +148,14 @@ def test_every_tool_call_is_attributed(server, rally, name):
     assert not body["result"].get("isError"), body["result"]
     sent = [r for r in rally.requests if not r.url.path.startswith("/api/mcp/")]
     assert sent, f"{name} made no Rally request"
+    # A food tool also reads the household's allergies, as that tool (rally_mcp.household).
+    household = [
+        r for r in sent if r.url.path == "/api/family-allergies" and name != "list_family_allergies"
+    ]
+    for request in household:
+        assert request.headers["X-Rally-Mcp-Tool"] == "list_family_allergies"
+    sent = [r for r in sent if r not in household]
+    assert sent, f"{name} made no Rally request of its own"
     for request in sent:
         assert request.headers["X-Rally-Service-Token"] == "svc-secret"
         assert request.headers["X-Rally-Mcp-Tool"] == name

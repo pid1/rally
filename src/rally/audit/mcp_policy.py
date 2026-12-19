@@ -108,6 +108,17 @@ HAND_WRITTEN_TOOLS: dict[str, str] = {
     "book_appointment": BUSY_SCOPE,
 }
 
+# Private household data a connection gets only on Full access or by a custom
+# list that names the tool, never through the Read-only preset: the household
+# context the briefing reads (``get_family_context``) and members' food
+# allergies (``list_family_allergies``). Allergies are health data, so they are
+# a permission of their own, separate from the context.
+FAMILY_CONTEXT_TOOL = "get_family_context"
+ALLERGIES_TOOL = "list_family_allergies"
+OPT_IN_SCOPES = frozenset(
+    {"family_context:read", "family_allergies:read", "family_allergies:write"}
+)
+
 # Routes whose scope is not ``<area>:read|write``. Everything under
 # ``/api/busy`` is the busy-only surface.
 ROUTE_SCOPES = ((re.compile(r"/api/busy(/.*)?"), BUSY_SCOPE),)
@@ -195,6 +206,8 @@ AREAS = {
     "notifications": "notifications",
     "preferences": "preferences",
     "family": "family",
+    "family-context": "family_context",
+    "family-allergies": "family_allergies",
 }
 
 
@@ -216,6 +229,8 @@ AREA_LABELS = {
     "notifications": "Notifications",
     "preferences": "Personal defaults",
     "family": "Family members",
+    "family_context": "Household context",
+    "family_allergies": "Household allergies",
     "widget": "Home Screen widgets",
 }
 
@@ -373,6 +388,8 @@ SCOPE_LABELS = {
     "notifications": "Notifications",
     "preferences": "Personal defaults",
     "family": "Family members",
+    "family_context": "Household context",
+    "family_allergies": "Household allergies",
     "widget": "Home Screen widgets",
 }
 

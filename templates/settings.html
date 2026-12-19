@@ -488,6 +488,36 @@
                     <small>The address this person signs in to Claude&rsquo;s Rally connector with (their GitHub primary email) and their Tailscale login. It is how the Audit Log knows an MCP call or a tailnet request was theirs &mdash; leave it blank and nothing is attributed to them by name.</small>
                 </div>
                 <div class="form-group">
+                    <label id="member-allergies-label">Food allergies</label>
+                    <div id="member-allergies" class="allergy-options" role="group" aria-labelledby="member-allergies-label">
+                        {% for entry in allergen_vocabulary %}
+                        <div class="allergy-option" data-allergen="{{ entry.key }}">
+                            <label class="checkbox-label">
+                                <input type="checkbox" class="allergy-cb" value="{{ entry.key }}">
+                                <span>{{ entry.label }}</span>
+                            </label>
+                            <span class="allergy-detail" hidden>
+                                <label class="sr-only" for="allergy-crit-{{ entry.key }}">How serious, {{ entry.label }}</label>
+                                <select id="allergy-crit-{{ entry.key }}" class="allergy-crit">
+                                    <option value="high">Serious</option>
+                                    <option value="low">Mild</option>
+                                    <option value="unknown">Not sure</option>
+                                </select>
+                                <label class="checkbox-label">
+                                    <input type="checkbox" class="allergy-verified">
+                                    <span>Confirmed by testing</span>
+                                </label>
+                            </span>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    <small>Rally warns when a meal, recipe or shopping item likely contains one. A warning is a prompt to check labels, not a guarantee. Claude sees allergies only through a connection given them.</small>
+                </div>
+                <div class="form-group">
+                    <label for="member-dietary-notes">Dietary notes (optional)</label>
+                    <input type="text" id="member-dietary-notes" placeholder="e.g. Vegetarian">
+                </div>
+                <div class="form-group">
                     <label id="member-notify-label">Notify about</label>
                     <div id="member-notify-options"></div>
                     <small id="member-notify-help"></small>
@@ -775,6 +805,40 @@
             throw error;
         }
 
+        const ALLERGEN_LABELS = Object.fromEntries(
+            {{ allergen_vocabulary | tojson }}.map(entry => [entry.key, entry.label]));
+
+        // One row per allergen: ticking it shows how serious it is and whether
+        // testing confirmed it.
+        function setMemberAllergies(allergies) {
+            const byKey = Object.fromEntries((allergies || []).map(a => [a.allergen, a]));
+            document.querySelectorAll('#member-allergies .allergy-option').forEach(row => {
+                const found = byKey[row.dataset.allergen];
+                row.querySelector('.allergy-cb').checked = !!found;
+                row.querySelector('.allergy-crit').value = found ? found.criticality : 'high';
+                row.querySelector('.allergy-verified').checked = !!(found && found.verified);
+                row.dataset.notes = (found && found.notes) || '';
+                row.querySelector('.allergy-detail').hidden = !found;
+            });
+        }
+
+        function collectMemberAllergies() {
+            return [...document.querySelectorAll('#member-allergies .allergy-option')]
+                .filter(row => row.querySelector('.allergy-cb').checked)
+                .map(row => ({
+                    allergen: row.dataset.allergen,
+                    criticality: row.querySelector('.allergy-crit').value,
+                    verified: row.querySelector('.allergy-verified').checked,
+                    notes: row.dataset.notes || null,
+                }));
+        }
+
+        document.querySelectorAll('#member-allergies .allergy-cb').forEach(box => {
+            box.addEventListener('change', () => {
+                box.closest('.allergy-option').querySelector('.allergy-detail').hidden = !box.checked;
+            });
+        });
+
         function renderMembers() {
             const container = document.getElementById('family-list');
 
@@ -788,6 +852,7 @@
                     <div class="editable-item-content">
                         <div class="editable-item-title"><span class="calendar-dot" style="background:${escapeHtml(member.color)}"></span>${escapeHtml(member.name)}</div>
                         <div class="assignee-label">${member.pushover_user_key ? 'Push notifications on' : 'No Pushover key'}</div>
+                        ${(member.allergies || []).length ? `<div class="assignee-label">Allergies: ${escapeHtml(member.allergies.map(a => ALLERGEN_LABELS[a.allergen] || a.allergen).join(', '))}</div>` : ''}
                     </div>
                     <div class="editable-item-actions">
                         <button class="btn btn--sm" onclick="openEditMemberModal(${member.id})">Edit</button>
@@ -1234,6 +1299,7 @@
             // form.reset() does not clear aria-pressed, so the selection is set
             // explicitly rather than left showing the last member edited.
             selectMemberColor(firstUnusedMemberColor(null));
+            setMemberAllergies([]);
             renderMemberNotifyOptions(null);
             clearFormMessages('member-modal-overlay');
             showModalOverlay('member-modal-overlay');
@@ -1253,6 +1319,8 @@
             document.getElementById('btn-test-member-pushover').style.display =
                 member.pushover_user_key ? '' : 'none';
             selectMemberColor(member.color);
+            setMemberAllergies(member.allergies);
+            document.getElementById('member-dietary-notes').value = member.dietary_notes || '';
             renderMemberNotifyOptions(member);
             clearFormMessages('member-modal-overlay');
             showModalOverlay('member-modal-overlay');
@@ -2237,6 +2305,8 @@
                 pushover_user_key: document.getElementById('member-pushover-key').value.trim() || null,
                 pushover_device: document.getElementById('member-pushover-device').value.trim() || null,
                 email: document.getElementById('member-email').value.trim() || null,
+                dietary_notes: document.getElementById('member-dietary-notes').value.trim() || null,
+                allergies: collectMemberAllergies(),
                 notifications: collectMemberNotifications()
             };
 

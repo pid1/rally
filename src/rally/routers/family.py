@@ -7,8 +7,9 @@ from sqlalchemy.orm import Session
 
 from rally import connections, member_colors, member_removal, notification_prefs, packing_lists
 from rally.audit import context as audit_context
+from rally.audit import mcp_policy
 from rally.database import get_db
-from rally.models import Calendar, FamilyMember
+from rally.models import Calendar, FamilyMember, MemberAllergy
 from rally.schemas import UNSET, FamilyMemberCreate, FamilyMemberResponse, FamilyMemberUpdate
 from rally.utils.settings import local_timezone_name
 from rally.utils.timezone import today_local
@@ -36,7 +37,40 @@ def _response(db: Session, member: FamilyMember) -> FamilyMemberResponse:
         # push to a family member's phone.
         body.pushover_user_key = None
         body.pushover_device = None
+    if not connections.may_use(db, mcp_policy.ALLERGIES_TOOL):
+        # Allergies are health data: a connection sees them only when it was
+        # given the household allergies permission.
+        body.allergies = []
+        body.dietary_notes = None
     return body
+
+
+def _set_allergies(db: Session, member: FamilyMember, items) -> None:
+    """Make the member's allergies exactly ``items``, keeping rows that stay.
+
+    Edited in place rather than replaced, so the audit log shows one change
+    per allergy that changed rather than every row deleted and re-added.
+    """
+    wanted = {item.allergen: item for item in items or []}
+    for row in list(member.allergies):
+        if row.allergen not in wanted:
+            member.allergies.remove(row)
+            if row.id is not None:
+                # Deleted by name, not only orphaned, so the audit hooks see it.
+                db.delete(row)
+    have = {row.allergen: row for row in member.allergies}
+    for key, item in wanted.items():
+        row = have.get(key)
+        if row is None:
+            row = MemberAllergy(allergen=key)
+            member.allergies.append(row)
+        row.criticality = item.criticality
+        row.verified = item.verified
+        row.notes = (item.notes or "").strip() or None
+
+
+def _clean_notes(value: str | None) -> str | None:
+    return (value or "").strip() or None
 
 
 @router.get("", response_model=list[FamilyMemberResponse])
@@ -68,7 +102,9 @@ def create_family_member(member: FamilyMemberCreate, db: Session = Depends(get_d
         pushover_user_key=(member.pushover_user_key or None),
         pushover_device=(member.pushover_device or None),
         email=_clean_email(member.email),
+        dietary_notes=_clean_notes(member.dietary_notes),
     )
+    _set_allergies(db, db_member, member.allergies)
     db.add(db_member)
     db.commit()
     db.refresh(db_member)
@@ -127,6 +163,10 @@ def update_family_member(
         db_member.pushover_device = (member.pushover_device or "").strip() or None
     if member.email is not UNSET:
         db_member.email = _clean_email(member.email)
+    if member.dietary_notes is not UNSET:
+        db_member.dietary_notes = _clean_notes(member.dietary_notes)
+    if member.allergies is not UNSET:
+        _set_allergies(db, db_member, member.allergies)
 
     db.commit()
     db.refresh(db_member)

@@ -1,0 +1,385 @@
+"""Food allergies: the vocabulary, the words that signal each allergen, and the check.
+
+The vocabulary is the FDA's nine major allergens (milk, eggs, fish, crustacean
+shellfish, tree nuts, peanuts, wheat, soybeans, sesame), with tree nuts split
+by nut: someone allergic to one tree nut is not necessarily allergic to
+every tree nut, and "tree nut" as one category would warn about the wrong
+things. ``tree_nut`` stays as "any tree nut".
+
+The check is deliberately plain: a word list per allergen, matched as whole
+words, with "-free" and "no ..." read as the opposite. It warns, never blocks,
+and finding nothing is not a safety claim (``NOTE``). The connected Claude can
+reason about hidden allergens on top; Rally's own answer stays deterministic.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass
+
+# Key -> label, in the order the family page lists them.
+ALLERGENS: dict[str, str] = {
+    "milk": "Milk",
+    "egg": "Egg",
+    "peanut": "Peanut",
+    "almond": "Almond",
+    "cashew": "Cashew",
+    "walnut": "Walnut",
+    "pecan": "Pecan",
+    "pistachio": "Pistachio",
+    "hazelnut": "Hazelnut",
+    "tree_nut": "Tree nut (any)",
+    "wheat": "Wheat",
+    "soy": "Soy",
+    "fish": "Fish",
+    "shellfish": "Shellfish",
+    "sesame": "Sesame",
+}
+
+# FHIR AllergyIntolerance's criticality, with "unknown" for unable-to-assess.
+CRITICALITIES = ("high", "low", "unknown")
+
+NOTE = (
+    "Allergen warnings come from a word list and are a prompt to check labels, not a "
+    "guarantee. No warning does not mean a food is safe."
+)
+
+_TREE_NUTS = ("almond", "cashew", "walnut", "pecan", "pistachio", "hazelnut")
+
+# Words that usually signal each allergen, singular; a plural "s"/"es" also
+# matches. Multi-word entries match as a phrase.
+KEYWORDS: dict[str, tuple[str, ...]] = {
+    "milk": (
+        "milk",
+        "milkshake",
+        "dairy",
+        "cheesy",
+        "cheeseburger",
+        "creamy",
+        "buttery",
+        "pizza",
+        "quesadilla",
+        "lasagna",
+        "french toast",
+        "pancake",
+        "waffle",
+        "cake",
+        "cupcake",
+        "cookie",
+        "brownie",
+        "muffin",
+        "frosting",
+        "chocolate",
+        "buttermilk",
+        "butter",
+        "cheese",
+        "cream",
+        "creamer",
+        "whey",
+        "casein",
+        "caseinate",
+        "ghee",
+        "yogurt",
+        "yoghurt",
+        "kefir",
+        "ranch",
+        "alfredo",
+        "queso",
+        "parmesan",
+        "parmigiano",
+        "mozzarella",
+        "cheddar",
+        "ricotta",
+        "mascarpone",
+        "brie",
+        "feta",
+        "gouda",
+        "provolone",
+        "gruyere",
+        "custard",
+        "pudding",
+        "lactose",
+        "half and half",
+        "ice cream",
+        "bechamel",
+        "paneer",
+        "burrata",
+        "sour cream",
+        "tzatziki",
+        "nougat",
+    ),
+    "egg": (
+        "egg",
+        "pancake",
+        "waffle",
+        "french toast",
+        "cake",
+        "cupcake",
+        "cookie",
+        "brownie",
+        "muffin",
+        "meatball",
+        "meatloaf",
+        "fried rice",
+        "yolk",
+        "albumen",
+        "albumin",
+        "mayonnaise",
+        "mayo",
+        "aioli",
+        "meringue",
+        "hollandaise",
+        "bearnaise",
+        "custard",
+        "frittata",
+        "omelet",
+        "omelette",
+        "quiche",
+        "eggnog",
+        "souffle",
+        "carbonara",
+        "brioche",
+        "challah",
+    ),
+    "peanut": ("peanut", "groundnut", "goober", "satay", "arachis"),
+    "almond": ("almond", "marzipan", "frangipane", "amaretti", "orgeat", "praline"),
+    "cashew": ("cashew",),
+    "walnut": ("walnut",),
+    "pecan": ("pecan", "praline"),
+    "pistachio": ("pistachio",),
+    "hazelnut": ("hazelnut", "filbert", "nutella", "gianduja", "praline"),
+    "tree_nut": (
+        "tree nut",
+        "nut butter",
+        "mixed nuts",
+        "pesto",
+        "marzipan",
+        "nougat",
+        "macadamia",
+        "brazil nut",
+        "pine nut",
+        "praline",
+        "baklava",
+    ),
+    "wheat": (
+        "wheat",
+        "flour",
+        "bread",
+        "breadcrumb",
+        "panko",
+        "pasta",
+        "spaghetti",
+        "noodle",
+        "macaroni",
+        "couscous",
+        "semolina",
+        "bulgur",
+        "farro",
+        "seitan",
+        "cracker",
+        "tortilla",
+        "pita",
+        "bagel",
+        "croissant",
+        "pancake",
+        "waffle",
+        "biscuit",
+        "dumpling",
+        "lasagna",
+        "ravioli",
+        "penne",
+        "fettuccine",
+        "linguine",
+        "orzo",
+        "udon",
+        "ramen",
+        "roux",
+    ),
+    "soy": ("soy", "soya", "soybean", "tofu", "edamame", "miso", "tempeh", "tamari", "shoyu"),
+    "fish": (
+        "fish",
+        "anchovies",
+        "salmon",
+        "tuna",
+        "cod",
+        "tilapia",
+        "halibut",
+        "trout",
+        "anchovy",
+        "sardine",
+        "mackerel",
+        "haddock",
+        "pollock",
+        "catfish",
+        "snapper",
+        "bass",
+        "swordfish",
+        "worcestershire",
+        "caesar",
+    ),
+    "shellfish": (
+        "shellfish",
+        "shrimp",
+        "prawn",
+        "crab",
+        "lobster",
+        "crawfish",
+        "crayfish",
+        "langoustine",
+        "scampi",
+    ),
+    "sesame": ("sesame", "tahini", "hummus", "halva", "halvah", "benne", "za'atar", "zaatar"),
+}
+
+# Every tree nut's words also signal "any tree nut".
+KEYWORDS["tree_nut"] = tuple(
+    dict.fromkeys(KEYWORDS["tree_nut"] + tuple(w for n in _TREE_NUTS for w in KEYWORDS[n]))
+)
+
+# Words that contain an allergen word but are not that food.
+NOT_FOOD = {
+    "butternut",
+    "butterscotch",
+    "butterfly",
+    "buttercup",
+    "coconut milk",
+    "oat milk",
+    "almond milk",
+    "soy milk",
+    "rice milk",
+    "cream of tartar",
+    "peanut-free",
+    "nutmeg",
+    "eggplant",
+    "butter bean",
+    "butter lettuce",
+}
+# Not dairy, though they say milk, butter or cream: a plant milk is its
+# plant's allergen ("almond milk" is almond), a nut butter its nut's.
+_DAIRY_EXCEPTIONS = (
+    "coconut milk",
+    "oat milk",
+    "almond milk",
+    "soy milk",
+    "rice milk",
+    "cashew milk",
+    "coconut cream",
+    "peanut butter",
+    "almond butter",
+    "cashew butter",
+    "nut butter",
+    "sunflower butter",
+    "seed butter",
+    "apple butter",
+    "cocoa butter",
+    "shea butter",
+)
+
+_NEGATED = re.compile(r"\b(?:no|without|free of|hold the|minus)\s+$")
+
+
+def _fold(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return text.lower().replace("’", "'")
+
+
+def _pattern(word: str) -> re.Pattern:
+    """``word`` as a whole word, also in a compound ("thai-peanut") or inflected
+    ("eggs", "buttered"), but not as "<word>-free"."""
+    body = r"[\s-]+".join(re.escape(part) for part in word.split())
+    return re.compile(rf"(?<![\w']){body}(?:e?s|ed)?(?![\w'])(?!-free)")
+
+
+_PATTERNS = {key: [(w, _pattern(w)) for w in words] for key, words in KEYWORDS.items()}
+
+
+def _mask(text: str) -> str:
+    """Blank out phrases that look like an allergen but aren't one."""
+    for phrase in sorted(NOT_FOOD, key=len, reverse=True):
+        if phrase in _DAIRY_EXCEPTIONS:
+            continue
+        text = re.sub(rf"\b{re.escape(phrase)}\w*", lambda m: " " * len(m[0]), text)
+    return text
+
+
+# "<these>-free" in a text says that allergen is left out of it ("egg-free mayo").
+FREE_OF = {
+    "milk": ("milk", "dairy", "lactose"),
+    "egg": ("egg",),
+    "peanut": ("peanut", "nut"),
+    "tree_nut": ("nut", "tree nut"),
+    "wheat": ("wheat", "gluten"),
+    "soy": ("soy",),
+    "sesame": ("sesame",),
+}
+
+
+def find(text: str | None, allergen: str) -> str | None:
+    """The first word in ``text`` that signals ``allergen``, or None."""
+    if not text:
+        return None
+    folded = _mask(_fold(text))
+    free = FREE_OF.get(allergen, (allergen.replace("_", " "), "nut", "tree nut"))
+    for w in free:
+        # "egg-free", or "without eggs": the text says this allergen is left out.
+        said = re.escape(w)
+        if re.search(rf"\b{said}s?[\s-]free\b|\b(?:no|without|free of)\s+{said}(?:e?s)?\b", folded):
+            return None
+    if allergen == "milk" and re.search(r"\bnon-?dairy\b", folded):
+        return None
+    if allergen == "milk":
+        for phrase in _DAIRY_EXCEPTIONS:
+            folded = folded.replace(phrase, " " * len(phrase))
+    for word, pattern in _PATTERNS.get(allergen, ()):
+        for match in pattern.finditer(folded):
+            if _NEGATED.search(folded[: match.start()]):
+                continue
+            return word
+    return None
+
+
+@dataclass(frozen=True)
+class Allergy:
+    member_id: int
+    member: str
+    allergen: str
+    criticality: str
+    verified: bool
+
+
+def household(db) -> list[Allergy]:
+    """Every member's allergies, by member name then the vocabulary's order."""
+    from rally.models import FamilyMember, MemberAllergy
+
+    order = {key: i for i, key in enumerate(ALLERGENS)}
+    rows = (
+        db.query(MemberAllergy, FamilyMember)
+        .join(FamilyMember, FamilyMember.id == MemberAllergy.member_id)
+        .all()
+    )
+    found = [Allergy(m.id, m.name, a.allergen, a.criticality, bool(a.verified)) for a, m in rows]
+    return sorted(found, key=lambda a: (a.member.lower(), order.get(a.allergen, 99)))
+
+
+def check(texts: list[str | None], allergies: list[Allergy]) -> list[dict]:
+    """One warning per (member, allergen) that a word in ``texts`` signals."""
+    warnings = []
+    for allergy in allergies:
+        for text in texts:
+            word = find(text, allergy.allergen)
+            if word:
+                warnings.append(
+                    {
+                        "member_id": allergy.member_id,
+                        "member": allergy.member,
+                        "allergen": allergy.allergen,
+                        "label": ALLERGENS.get(allergy.allergen, allergy.allergen),
+                        "criticality": allergy.criticality,
+                        "verified": allergy.verified,
+                        "matched": word,
+                    }
+                )
+                break
+    return warnings

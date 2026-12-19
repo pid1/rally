@@ -28,11 +28,11 @@ from collections.abc import Callable
 
 import anyio
 from fastmcp import FastMCP
-from fastmcp.exceptions import ToolError
+from fastmcp.exceptions import ResourceError, ToolError
 from fastmcp.server.middleware import Middleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from rally_mcp import busy_tools, generated, tools
+from rally_mcp import busy_tools, generated, household, tools
 from rally_mcp.access import JWT_HEADER, AccessDenied, AccessVerifier, client_name
 from rally_mcp.config import Settings
 from rally_mcp.rally import CallContext, ConnectionInfo, RallyClient, current_call
@@ -296,6 +296,24 @@ class ConnectionFilter(Middleware):
         listed = await call_next(context)
         return [t for t in listed if self.allowed(t.name)]
 
+    # The household context resource is the same read as get_family_context,
+    # so it goes with that tool's permission.
+    async def on_list_resources(self, context, call_next):
+        listed = await call_next(context)
+        if self.allowed(household.FAMILY_CONTEXT_TOOL):
+            return listed
+        return [r for r in listed if str(r.uri) != household.RESOURCE_URI]
+
+    async def on_list_resource_templates(self, context, call_next):
+        return await call_next(context)
+
+    async def on_read_resource(self, context, call_next):
+        if str(context.message.uri) == household.RESOURCE_URI and not self.allowed(
+            household.FAMILY_CONTEXT_TOOL
+        ):
+            raise ResourceError("This resource is not available on this connection")
+        return await call_next(context)
+
     async def on_call_tool(self, context, call_next):
         name = context.message.name
         if not self.allowed(name):
@@ -349,8 +367,11 @@ def build(
     scopes = dict(SCOPES)
     if spec is not None:
         scopes.update(generated.tool_scopes(spec))
+    household.register_resource(mcp, rally)
     # First, so a refused tool is refused before anything else runs.
     mcp.add_middleware(ConnectionFilter(rally, scopes))
+    generated_names = set(generated.tool_scopes(spec)) if spec is not None else set()
+    mcp.add_middleware(household.HouseholdContext(rally, scopes, generated_names))
     if spec is not None:
         client = generated.build_client(
             settings.rally_url, settings.service_token, transport=generated_transport

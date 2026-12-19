@@ -6,7 +6,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from rally import member_prefs, member_removal, notification_prefs, packing_lists
+from rally import connections, member_prefs, member_removal, notification_prefs, packing_lists
+from rally.audit import mcp_policy
 from rally.database import get_db
 from rally.models import AISettingsHistory, Calendar, FollowedTeam, LLMSettingsHistory, Setting
 from rally.schemas import (
@@ -108,6 +109,26 @@ def _validate_ai_field(field_name: str) -> None:
         raise HTTPException(status_code=404, detail=f"Unknown AI settings field: {field_name}")
 
 
+def _context_hidden(db: Session, field_name: str) -> bool:
+    """Whether ``field_name`` is the family context and the caller may not read it.
+
+    The family context is private household data with its own permission
+    (``get_family_context``); a connection with only the briefing tools must
+    not read it here instead.
+    """
+    return field_name == "family_context" and not connections.may_use(
+        db, mcp_policy.FAMILY_CONTEXT_TOOL
+    )
+
+
+def _refuse_hidden_context(db: Session, field_name: str) -> None:
+    if _context_hidden(db, field_name):
+        raise HTTPException(
+            status_code=403,
+            detail="The family context needs the get_family_context permission on this connection",
+        )
+
+
 def _get_current_ai_snapshot(db: Session, field_name: str) -> AISettingsHistory | None:
     """Resolve the active history row for a field via its settings pointer."""
     pointer = db.query(Setting).filter(Setting.key == _ai_pointer_key(field_name)).first()
@@ -135,6 +156,8 @@ def get_ai_settings(db: Session = Depends(get_db)):
     """Get the currently active value for each AI settings field."""
     result = {}
     for field_name in AI_SETTINGS_FIELDS:
+        if _context_hidden(db, field_name):
+            continue
         row = _get_current_ai_snapshot(db, field_name)
         result[field_name] = AISettingState(
             field_name=field_name,
@@ -148,6 +171,7 @@ def get_ai_settings(db: Session = Depends(get_db)):
 def save_ai_setting(field_name: str, payload: AISettingValueUpdate, db: Session = Depends(get_db)):
     """Explicitly save an AI settings field — inserts a new history snapshot."""
     _validate_ai_field(field_name)
+    _refuse_hidden_context(db, field_name)
     now = now_utc()  # Single timestamp so created_at == last_used_at on insert
     row = AISettingsHistory(
         field_name=field_name, value=payload.value, created_at=now, last_used_at=now
@@ -164,6 +188,7 @@ def save_ai_setting(field_name: str, payload: AISettingValueUpdate, db: Session 
 def get_ai_setting_history(field_name: str, db: Session = Depends(get_db)):
     """List all snapshots for a field, newest first."""
     _validate_ai_field(field_name)
+    _refuse_hidden_context(db, field_name)
     rows = (
         db.query(AISettingsHistory)
         .filter(AISettingsHistory.field_name == field_name)
@@ -182,6 +207,7 @@ def get_ai_setting_history(field_name: str, db: Session = Depends(get_db)):
 def rollback_ai_setting(field_name: str, payload: AISettingRollback, db: Session = Depends(get_db)):
     """Make an existing snapshot the active version — no new history row."""
     _validate_ai_field(field_name)
+    _refuse_hidden_context(db, field_name)
     row = db.get(AISettingsHistory, payload.history_id)
     if not row or row.field_name != field_name:
         raise HTTPException(status_code=404, detail="History entry not found")

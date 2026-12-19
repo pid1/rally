@@ -224,6 +224,21 @@ GENERATED_ANSWERS = {
 }
 
 
+FAMILY_CONTEXT_TEXT = "Kit is allergic to milk and walnuts; dinner is at six."
+HOUSEHOLD_ALLERGIES = {
+    "members": [
+        {
+            "member_id": 3,
+            "member": "Kit",
+            "allergies": [
+                {"allergen": "milk", "criticality": "high", "verified": True, "notes": None},
+                {"allergen": "walnut", "criticality": "high", "verified": True, "notes": None},
+            ],
+            "dietary_notes": None,
+        }
+    ],
+    "note": "Allergen warnings come from a word list and are a prompt to check labels.",
+}
 TOKEN = "rly_test-token-0123456789"
 ANTHROPIC = ["160.79.104.0/21", "153.61.208.0/20"]
 
@@ -348,6 +363,14 @@ class FakeRally:
     busy_errors: dict = field(default_factory=dict)
     # What GET /api/todos answers, and whether /api/todos/changes says changed.
     todos: list = field(default_factory=lambda: list(TODOS))
+    family_context: dict = field(
+        default_factory=lambda: {
+            "text": FAMILY_CONTEXT_TEXT,
+            "history_id": 29,
+            "changed_at": "2026-12-10T15:00:00",
+            "allergies": HOUSEHOLD_ALLERGIES,
+        }
+    )
     todos_changed: bool = True
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -368,6 +391,10 @@ class FakeRally:
                 return httpx.Response(201 if path.endswith("/appointments") else 200, json=answer)
         if path == "/api/family":
             return httpx.Response(200, json=MEMBERS)
+        if path == "/api/family-allergies":
+            return httpx.Response(200, json=HOUSEHOLD_ALLERGIES)
+        if path == "/api/family-context":
+            return httpx.Response(200, json=self.family_context)
         if path == "/api/todos" and method == "GET":
             return httpx.Response(200, json=self.todos)
         if path == "/api/todos/changes" and method == "GET":

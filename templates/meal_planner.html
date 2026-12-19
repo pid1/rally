@@ -182,14 +182,24 @@
         // One meal inside a day box. The date is the box's to state and the
         // meal type its course heading's, so the row is the meal's name and
         // what goes with it.
+        // A name, and when they have food allergies, a badge that says so;
+        // its title lists them.
+        function attendeeHtml(member) {
+            if (!member) return '?';
+            const allergies = member.allergies || [];
+            if (!allergies.length) return escapeHtml(member.name);
+            const list = allergies.map(a => a.allergen.replace('_', ' ')).join(', ');
+            return `${escapeHtml(member.name)}<span class="allergy-badge" title="Allergic to ${escapeHtml(list)}">Allergies<span class="sr-only">: ${escapeHtml(list)}</span></span>`;
+        }
+
         function renderMeal(plan) {
             const notesHtml = plan.notes
                 ? `<div class="editable-item-description">${escapeHtml(plan.notes)}</div>` : '';
 
             const parts = [];
             if (plan.attendee_ids && plan.attendee_ids.length > 0) {
-                const names = plan.attendee_ids.map(id => getMemberById(id)?.name || '?').join(', ');
-                parts.push(`Eating: ${escapeHtml(names)}`);
+                const names = plan.attendee_ids.map(id => attendeeHtml(getMemberById(id))).join(', ');
+                parts.push(`Eating: ${names}`);
             }
             if (plan.cook_id) {
                 const cook = getMemberById(plan.cook_id);

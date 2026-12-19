@@ -451,7 +451,7 @@ def create_item(item: ShoppingItemCreate, response: Response, db: Session = Depe
     )
     if existing:
         response.status_code = 200
-        return _with_store_name(db, existing)
+        return _with_allergens(db, _with_store_name(db, existing))
 
     db_item = ShoppingItem(
         name=name,
@@ -465,7 +465,16 @@ def create_item(item: ShoppingItemCreate, response: Response, db: Session = Depe
     db.refresh(db_item)
 
     record_item_history(db, name, store_id)
-    return _with_store_name(db, db_item)
+    return _with_allergens(db, _with_store_name(db, db_item))
+
+
+def _with_allergens(db: Session, body):
+    """The new item checked against every member's allergies, when the caller may see them."""
+    from rally.routers.meal_planner import allergen_fields
+
+    for key, value in allergen_fields(db, [body.name, body.note]).items():
+        setattr(body, key, value)
+    return body
 
 
 @router.put("/items/{item_id}", response_model=ShoppingItemResponse)

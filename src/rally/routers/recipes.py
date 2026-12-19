@@ -1,13 +1,15 @@
 """Recipe book router for Rally. Read-only: recipes arrive through ``rally.recipe_import``."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import nullslast
+from sqlalchemy import func, nullslast
 from sqlalchemy.orm import Session
 
+from rally import allergens, connections
 from rally import recipes as recipe_text
+from rally.audit import mcp_policy
 from rally.database import get_db
-from rally.models import Recipe
-from rally.schemas import CourseCount, RecipePage, RecipeResponse, RecipeSummary
+from rally.models import FamilyMember, Recipe
+from rally.schemas import AllergenWarning, CourseCount, RecipePage, RecipeResponse, RecipeSummary
 
 router = APIRouter(prefix="/api/recipes", tags=["recipes"])
 
@@ -24,6 +26,44 @@ def _summary_fields(recipe: Recipe) -> dict:
         "ingredient_count": len(recipe_text.ingredient_lines(recipe)),
         "step_count": len(recipe.steps or []),
         "plan_ahead": recipe_text.plan_ahead(recipe),
+    }
+
+
+FOR_MEMBER = Query(
+    None,
+    description="Check each recipe against this family member's food allergies (their name or "
+    "id), or 'everyone' for the whole household. Matches come back as allergen_warnings.",
+)
+
+
+def _allergies_for(db: Session, for_member: str | None) -> list[allergens.Allergy] | None:
+    """The allergies to check against, or None for no check (none asked, or not allowed)."""
+    if for_member is None or not connections.may_use(db, mcp_policy.ALLERGIES_TOOL):
+        return None
+    wanted = for_member.strip()
+    found = allergens.household(db)
+    if wanted.lower() in ("everyone", "all", "household"):
+        return found
+    member = None
+    if wanted.isdigit():
+        member = db.get(FamilyMember, int(wanted))
+    if member is None:
+        # Compared exactly (any case), so "%" is a name nobody has, not a pattern.
+        member = (
+            db.query(FamilyMember).filter(func.lower(FamilyMember.name) == wanted.lower()).first()
+        )
+    if member is None:
+        raise HTTPException(status_code=422, detail=f"No family member named {for_member!r}")
+    return [a for a in found if a.member_id == member.id]
+
+
+def _check(recipe: Recipe, allergies: list[allergens.Allergy] | None) -> dict:
+    if allergies is None:
+        return {}
+    texts = [recipe.name, recipe.description, *recipe_text.ingredient_lines(recipe)]
+    return {
+        "allergen_warnings": [AllergenWarning(**w) for w in allergens.check(texts, allergies)],
+        "allergen_note": allergens.NOTE,
     }
 
 
@@ -52,6 +92,7 @@ def list_recipes(
     ),
     limit: int = Query(100, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    for_member: str | None = FOR_MEMBER,
     db: Session = Depends(get_db),
 ):
     """List or search the family's own recipes, in the order of their recipe book.
@@ -78,8 +119,12 @@ def list_recipes(
         if (not wanted or recipe_text.fold(recipe.course or "") in wanted)
         and (not search or recipe_text.matches(recipe, search))
     ]
+    allergies = _allergies_for(db, for_member)
     return RecipePage(
-        items=[RecipeSummary(**_summary_fields(r)) for r in found[offset : offset + limit]],
+        items=[
+            RecipeSummary(**_summary_fields(r), **_check(r, allergies))
+            for r in found[offset : offset + limit]
+        ],
         has_more=len(found) > offset + limit,
         total=len(found),
         courses=[CourseCount(name=name, count=count) for name, count in counts.items()],
@@ -87,7 +132,7 @@ def list_recipes(
 
 
 @router.get("/{recipe_id}", response_model=RecipeResponse)
-def get_recipe(recipe_id: int, db: Session = Depends(get_db)):
+def get_recipe(recipe_id: int, for_member: str | None = FOR_MEMBER, db: Session = Depends(get_db)):
     """Get one recipe in full: ingredients, steps, notes and what has to start early.
 
     Find its id with list_recipes.
@@ -95,4 +140,7 @@ def get_recipe(recipe_id: int, db: Session = Depends(get_db)):
     recipe = db.query(Recipe).filter(Recipe.id == recipe_id).first()
     if not recipe:
         raise HTTPException(status_code=404, detail="Recipe not found")
-    return to_response(recipe)
+    body = to_response(recipe)
+    for key, value in _check(recipe, _allergies_for(db, for_member)).items():
+        setattr(body, key, value)
+    return body
