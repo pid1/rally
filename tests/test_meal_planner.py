@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from rally.models import MealPlan
+from rally.models import MealPlan, Recipe
 
 
 def _create(client, date="2026-05-01", **fields):
@@ -171,6 +171,106 @@ def test_previous_search_matches_notes_text(client, make_meal_plan, frozen_now):
 
     assert [p["plan"] for p in page["items"]] == ["Brinner"]
     assert page["total"] == 1
+
+
+# --- Meals from the recipe book ----------------------------------------------------
+
+
+@pytest.fixture
+def chili(db_session):
+    recipe = Recipe(
+        slug="white-bean-chili",
+        name="White Bean Chili",
+        ingredients=[{"heading": None, "items": ["2 cans beans"]}],
+        steps=["Cook on LOW for 8 hours."],
+    )
+    db_session.add(recipe)
+    db_session.commit()
+    return recipe
+
+
+def _ref(recipe):
+    return {"id": recipe.id, "slug": recipe.slug, "name": recipe.name}
+
+
+def test_a_free_text_meal_has_no_recipe(client):
+    body = _create(client, plan="Tacos")
+    assert (body["plan"], body["recipe_id"], body["recipe"]) == ("Tacos", None, None)
+
+
+def test_a_meal_from_a_recipe_takes_its_name(client, chili):
+    response = client.post(
+        "/api/meal-planner", json={"date": "2026-05-01", "recipe_id": chili.id, "notes": "Mild"}
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert (body["plan"], body["notes"], body["meal_type"]) == (
+        "White Bean Chili",
+        "Mild",
+        "Dinner",
+    )
+    assert (body["recipe_id"], body["recipe"]) == (chili.id, _ref(chili))
+
+
+def test_a_meal_from_a_recipe_keeps_the_name_it_is_given(client, chili):
+    body = _create(client, plan="Chili night", recipe_id=chili.id)
+    assert (body["plan"], body["recipe"]) == ("Chili night", _ref(chili))
+
+
+def test_create_refuses_an_unknown_recipe_and_a_meal_with_nothing(client, db_session):
+    for payload in ({"plan": "Chili", "recipe_id": 999}, {"recipe_id": 999}, {}, {"plan": None}):
+        response = client.post("/api/meal-planner", json={"date": "2026-05-01", **payload})
+        assert response.status_code == 422, payload
+    assert db_session.query(MealPlan).count() == 0
+
+
+def test_update_links_and_unlinks_a_recipe(client, chili):
+    url = f"/api/meal-planner/{_create(client, plan='Chili night')['id']}"
+
+    body = client.put(url, json={"recipe_id": chili.id}).json()
+    assert (body["plan"], body["recipe"]) == ("Chili night", _ref(chili))
+
+    # Omitted -> left alone.
+    body = client.put(url, json={"plan": "Chili"}).json()
+    assert (body["plan"], body["recipe"]) == ("Chili", _ref(chili))
+
+    # Explicit null -> unlinked, and the meal keeps its name.
+    body = client.put(url, json={"recipe_id": None}).json()
+    assert (body["plan"], body["recipe_id"], body["recipe"]) == ("Chili", None, None)
+
+
+def test_update_refuses_an_unknown_recipe_and_changes_nothing(client, chili):
+    plan = _create(client, plan="Chili night", recipe_id=chili.id)
+    url = f"/api/meal-planner/{plan['id']}"
+    response = client.put(url, json={"plan": "Soup", "recipe_id": 999})
+    assert response.status_code == 422
+    assert "999" in response.json()["detail"]
+    db_body = client.get(url).json()
+    assert (db_body["plan"], db_body["recipe_id"]) == ("Chili night", chili.id)
+
+
+def test_a_meal_outlives_its_recipe(client, db_session, chili):
+    plan = _create(client, recipe_id=chili.id, plan="Chili night")
+    gone = chili.id
+    db_session.delete(chili)
+    db_session.commit()
+    db_session.expire_all()
+    url = f"/api/meal-planner/{plan['id']}"
+
+    body = client.get(url).json()
+    assert (body["plan"], body["recipe_id"], body["recipe"]) == ("Chili night", gone, None)
+    # The edit form sends back every field, the old id among them.
+    response = client.put(url, json={"plan": "Soup", "recipe_id": gone})
+    assert response.status_code == 200, response.text
+    assert response.json()["plan"] == "Soup"
+
+
+def test_every_list_of_meals_carries_the_recipe(client, make_meal_plan, frozen_now, chili):
+    make_meal_plan("2020-01-01", plan="Chili night", recipe_id=chili.id)
+    ref = _ref(chili)
+    assert client.get("/api/meal-planner").json()[0]["recipe"] == ref
+    assert client.get("/api/meal-planner/date/2020-01-01").json()[0]["recipe"] == ref
+    assert client.get("/api/meal-planner/previous").json()["items"][0]["recipe"] == ref
 
 
 # --- Reviews -------------------------------------------------------------------

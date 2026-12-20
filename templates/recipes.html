@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% set nav_active = "recipes" %}
+{% block title %}Recipes{% endblock %}
+{% block subtitle %}Recipes{% endblock %}
+
+{% block content %}
+    <div class="page stack">
+        <header class="page-header">
+            <div class="page-header-row">
+                <h2>Recipes</h2>
+            </div>
+        </header>
+
+        {% if not has_recipes %}
+        <div class="list-container">
+            <div class="container-empty-state">The recipe book is empty. Recipes are added on the server from a Markdown cookbook: python -m rally.recipe_import recipes.md</div>
+        </div>
+        {% else %}
+        <!-- The archives' toolbar, except that typing searches (ArchiveList's
+             `live`), so there is no Search button. -->
+        <div class="toolbar">
+            <div class="toolbar-group" id="course-group" hidden>
+                <span class="toolbar-label" id="course-label">Course</span>
+                <div class="filter-chips" id="course-filters" role="group" aria-labelledby="course-label"></div>
+            </div>
+            <div class="toolbar-search">
+                <label class="toolbar-label" for="search-input">Search</label>
+                <div class="toolbar-search-controls">
+                    <input type="text" id="search-input" class="search-input"
+                           placeholder="Search by name or ingredient" autocomplete="off">
+                </div>
+            </div>
+            <div class="search-results-count" id="search-results-count" role="status" hidden></div>
+            <div class="toolbar-reset">
+                <button type="button" class="btn btn--quiet" id="filter-clear">Clear Filters</button>
+            </div>
+        </div>
+
+        <div class="list-container" id="list-container">
+            <div class="container-loading-state">Loading recipes...</div>
+        </div>
+
+        <div class="load-more-container" id="load-more-container" style="display:none;">
+            <button type="button" class="btn" id="btn-load-more">Load more</button>
+        </div>
+        {% endif %}
+    </div>
+
+    {% if has_recipes %}
+    <script src="{{ static_url('list_group.js') }}"></script>
+    <script src="{{ static_url('archive_list.js') }}"></script>
+    <script>
+        // The search and courses live in the address, so Back from a recipe
+        // returns to the list as it was left.
+        const address = new URLSearchParams(window.location.search);
+        const selectedCourses = new Set(address.getAll('course'));
+        let courses = [];  // [{name, count}], every course in the book, in its order
+
+        function saveToAddress() {
+            const params = new URLSearchParams();
+            if (archive.searchTerm) params.set('search', archive.searchTerm);
+            selectedCourses.forEach(name => params.append('course', name));
+            const query = params.toString();
+            history.replaceState(null, '', query ? `/recipes?${query}` : '/recipes');
+        }
+
+        function renderCourseChips() {
+            document.getElementById('course-group').hidden = courses.length === 0;
+            document.getElementById('course-filters').innerHTML = courses.map(({ name }) => {
+                const on = selectedCourses.has(name);
+                return `<button type="button" class="filter-chip${on ? ' active' : ''}"
+                                data-course="${escapeHtml(name)}" aria-pressed="${on}">${escapeHtml(name)}</button>`;
+            }).join('');
+        }
+
+        // A row is one line of plain text, so a description's _emphasis_ is
+        // dropped here and drawn on the recipe's own page.
+        function plainText(text) {
+            return text.replace(/(^|[^\w*])(\*\*|__|\*|_)(?=\S)(.+?)\2(?![\w*])/g, '$1$3');
+        }
+
+        function recipeRowHtml(recipe) {
+            const description = recipe.description
+                ? `<div class="editable-item-description">${escapeHtml(plainText(recipe.description))}</div>` : '';
+            const facts = [];
+            if (recipe.yield_text) facts.push(escapeHtml(plainText(recipe.yield_text)));
+            if (recipe.plan_ahead.length > 0) facts.push('Start ahead');
+            const meta = facts.length > 0
+                ? `<div class="editable-item-meta">${facts.join(' · ')}</div>` : '';
+            return `
+                <a class="editable-item" href="/recipes/${encodeURIComponent(recipe.slug)}">
+                    <div class="editable-item-content">
+                        <div class="editable-item-title">${escapeHtml(recipe.name)}</div>
+                        ${description}
+                        ${meta}
+                    </div>
+                </a>
+            `;
+        }
+
+        // Under course headings, in book order, searching or not. The count is
+        // the whole course's, so it is left out when a search shows part of it.
+        function recipesHtml(recipes) {
+            const groups = new Map();
+            recipes.forEach(recipe => {
+                const course = recipe.course || '';
+                if (!groups.has(course)) groups.set(course, []);
+                groups.get(course).push(recipe);
+            });
+            if (groups.size === 1 && groups.has('')) return recipes.map(recipeRowHtml).join('');
+            return Array.from(groups, ([course, rows]) => {
+                const count = archive.searchTerm ? null : courses.find(c => c.name === course)?.count;
+                return listGroupHtml({
+                    key: course,
+                    name: course || 'Other',
+                    countLabel: count ? `${count} ${count === 1 ? 'recipe' : 'recipes'}` : '',
+                    rowsHtml: rows.map(recipeRowHtml).join(''),
+                });
+            }).join('');
+        }
+
+        const archive = new ArchiveList({
+            endpoint: '/api/recipes',
+            container: 'list-container',
+            noun: ['recipe', 'recipes'],
+            live: true,
+            countAlways: true,
+            countText: (total, term) => `${total} ${total === 1 ? 'recipe' : 'recipes'}`
+                + (term ? ` for “${term}”` : '') + (selectedCourses.size > 0 ? ' (filtered)' : ''),
+            render: recipesHtml,
+            emptyMessage: () => archive.searchTerm
+                ? (selectedCourses.size > 0
+                    ? 'No recipes match the current search and filters.'
+                    : 'No recipes match the current search.')
+                : 'No recipes match the current filters.',
+            loadingText: 'Loading recipes...',
+            errorText: 'Could not load recipes. Please try again.',
+            params: (params) => selectedCourses.forEach(name => params.append('course', name)),
+            onSearch: saveToAddress,
+            onPage: (page) => {
+                // Redrawing the chips would take the focus off one just pressed.
+                if (courses.length > 0) return;
+                courses = page.courses;
+                renderCourseChips();
+            },
+        });
+
+        // Course: multi-select (any of the selected courses).
+        document.getElementById('course-filters').addEventListener('click', (e) => {
+            const chip = e.target.closest('.filter-chip');
+            if (!chip) return;
+            const name = chip.dataset.course;
+            const on = !selectedCourses.has(name);
+            if (on) selectedCourses.add(name); else selectedCourses.delete(name);
+            chip.classList.toggle('active', on);
+            chip.setAttribute('aria-pressed', String(on));
+            saveToAddress();
+            archive.refresh();
+        });
+
+        // Clear Filters leaves the search in place, as on the archives.
+        document.getElementById('filter-clear').addEventListener('click', () => {
+            selectedCourses.clear();
+            renderCourseChips();
+            saveToAddress();
+            archive.refresh();
+        });
+
+        archive.useSearch((address.get('search') || '').trim());
+        archive.reload();
+    </script>
+    {% endif %}
+{% endblock %}

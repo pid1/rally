@@ -12,7 +12,7 @@ import pytest
 
 from rally.audit import mcp_policy
 from rally.main import app
-from rally.models import Connection, Setting
+from rally.models import Connection, Recipe, Setting
 from rally.utils.settings import today_local_str
 
 SERVICE_TOKEN = "test-service-token-0123456789"
@@ -64,6 +64,8 @@ def test_household_features_are_all_allowed():
         ("GET", "/api/notes"),
         ("POST", "/api/notes"),
         ("GET", "/api/meal-planner"),
+        ("GET", "/api/recipes"),
+        ("GET", "/api/recipes/{recipe_id}"),
         ("GET", "/api/packing-list-days"),
         ("POST", "/api/recurring-todos"),
         ("PUT", "/api/events/{event_id}"),
@@ -124,6 +126,49 @@ def test_annotations_and_untrusted_flags(client, mcp_on):
     assert ops["/api/notes"]["get"]["x-rally-mcp"]["untrusted"] is False
     notify = ops["/api/events/{event_id}/notify"]["post"]["x-rally-mcp"]["annotations"]
     assert notify["openWorldHint"] is True
+
+
+def test_the_recipe_tools_are_read_only_and_lead_to_the_meal_planner(client, mcp_on):
+    spec = client.get("/api/mcp/openapi", headers=service()).json()
+    recipes = {p: ops for p, ops in spec["paths"].items() if p.startswith("/api/recipes")}
+    assert {op["operationId"] for ops in recipes.values() for op in ops.values()} == {
+        "list_recipes",
+        "get_recipe",
+    }
+    for ops in recipes.values():
+        meta = ops["get"]["x-rally-mcp"]
+        assert (meta["scope"], meta["untrusted"]) == ("recipes:read", False)
+        assert meta["annotations"]["readOnlyHint"] is True
+    found = spec["paths"]["/api/recipes"]["get"]["description"]
+    assert "create_meal_plan" in found and "recipe_id" in found
+
+    create = spec["paths"]["/api/meal-planner"]["post"]
+    assert create["operationId"] == "create_meal_plan"
+    assert create["x-rally-mcp"]["scope"] == "meals:write"
+    schemas = spec["components"]["schemas"]
+    assert schemas["MealPlanCreate"]["required"] == ["date"]
+    # Omitted and null mean different things on an update, and a schema can
+    # only say so in words.
+    link = schemas["MealPlanUpdate"]["properties"]["recipe_id"]
+    assert {"type": "null"} in link["anyOf"]
+    assert "Null unlinks" in link["description"] and "leave it out" in link["description"]
+
+
+def test_mcp_plans_a_meal_from_a_recipe(client, db_session, mcp_on):
+    db_session.add(Recipe(slug="chili", name="Chili", course="Mains", steps=["Cook."]))
+    db_session.commit()
+    [found] = client.get(
+        "/api/recipes", params={"search": "chili"}, headers=as_mcp("list_recipes")
+    ).json()["items"]
+    created = client.post(
+        "/api/meal-planner",
+        json={"date": today_local_str(db_session), "recipe_id": found["id"]},
+        headers=as_mcp("create_meal_plan"),
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["plan"] == "Chili"
+    # Each generated tool reaches its own route only.
+    assert client.get("/api/recipes", headers=as_mcp("create_meal_plan")).status_code == 403
 
 
 def test_the_spec_needs_the_service_credential(client, mcp_on):

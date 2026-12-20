@@ -100,6 +100,7 @@
     <!-- Shared meal add/edit modal (see templates/_meal_edit_modal.html) -->
     {% include "_meal_edit_modal.html" %}
 
+    <script src="{{ static_url('autocomplete.js') }}"></script>
     <script src="{{ static_url('meal_edit_modal.js') }}"></script>
     <script src="{{ static_url('archive_list.js') }}"></script>
     <script>
@@ -220,6 +221,7 @@
                     ${renderStars(plan.rating)}
                     <button class="btn btn--sm" onclick="openReviewModal(${plan.id})">${plan.rating ? 'Edit Review' : 'Add Review'}</button>
                     <button class="btn btn--sm" onclick="openEditModal(${plan.id})">Edit</button>
+                    ${mealRecipeLinkHtml(plan)}
                 </div>`;
 
                 return `

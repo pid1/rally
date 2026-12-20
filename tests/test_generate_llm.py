@@ -563,6 +563,7 @@ def _summary_gen(response_text, *, provider="anthropic"):
     gen.load_family_members = lambda: {}
     gen.load_todos = lambda: "No todos currently active."
     gen.load_meal_plans = lambda: "No meal plans for the next 7 days."
+    gen.load_meal_recipes = lambda: ""
     return gen
 
 

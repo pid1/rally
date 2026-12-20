@@ -8,6 +8,7 @@ rules.
 """
 
 import json
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
@@ -15,8 +16,16 @@ from sqlalchemy.exc import DatabaseError
 
 from rally import notifications
 from rally.audit import context as audit_context
-from rally.audit import identity
-from rally.models import AuditEvent, Calendar, Connection, McpConnection, Setting, Todo
+from rally.audit import identity, recorder
+from rally.models import (
+    AuditEvent,
+    Calendar,
+    CalendarCache,
+    Connection,
+    McpConnection,
+    Setting,
+    Todo,
+)
 
 SERVICE_TOKEN = "test-service-token-0123456789"
 JON = "jon@example.com"
@@ -220,6 +229,183 @@ def test_job_reads_are_written_when_the_session_closes(db_session):
         job_session.close()
     [read] = events(db_session, action="todo.read")
     assert read.actor_id == "rally.notifications"
+
+
+@pytest.fixture
+def job_pass(db_session):
+    """Run ``work(session)`` as one pass of a job, in a session of its own."""
+    from sqlalchemy.orm import sessionmaker
+
+    from rally.database import AuditedSession
+
+    factory = sessionmaker(bind=db_session.get_bind(), class_=AuditedSession)
+
+    def run(work, name="rally.notifications"):
+        session = factory()
+        with audit_context.job_context(name):
+            work(session)
+            session.close()
+
+    return run
+
+
+def _read_todos(session):
+    session.query(Todo).all()
+
+
+def test_a_jobs_repeated_read_is_recorded_once_a_day(db_session, make_todo, job_pass, monkeypatch):
+    make_todo("one")
+    start = datetime(2026, 3, 4, 12, 0, tzinfo=UTC)
+    for minute in range(5):
+        monkeypatch.setattr(recorder, "now_utc", lambda m=minute: start + timedelta(minutes=m))
+        job_pass(_read_todos)
+    assert len(events(db_session, action="todo.read")) == 1
+
+    monkeypatch.setattr(recorder, "now_utc", lambda: start + timedelta(days=1))
+    job_pass(_read_todos)
+    job_pass(_read_todos)
+    assert len(events(db_session, action="todo.read")) == 2
+
+
+def test_a_job_read_that_returns_other_rows_is_recorded(db_session, make_todo, job_pass):
+    first = make_todo("one")
+    job_pass(_read_todos)
+    second = make_todo("two")
+    job_pass(_read_todos)
+    job_pass(_read_todos)
+    reads = events(db_session, action="todo.read", actor_id="rally.notifications")
+    assert [set(e.after["ids"]) for e in reads] == [
+        {str(first.id)},
+        {str(first.id), str(second.id)},
+    ]
+
+
+def test_each_job_has_its_own_reads_recorded(db_session, make_todo, job_pass):
+    make_todo("one")
+    job_pass(_read_todos, "rally.notifications")
+    job_pass(_read_todos, "rally.generator")
+    assert {e.actor_id for e in events(db_session, action="todo.read")} == {
+        "rally.notifications",
+        "rally.generator",
+    }
+
+
+def test_a_jobs_repeated_reads_never_drop_its_writes(db_session, job_pass):
+    def read_and_write(session):
+        session.query(Setting).all()
+        session.add(Todo(title="from a job"))
+        session.commit()
+
+    for _ in range(3):
+        job_pass(read_and_write)
+    assert len(events(db_session, action="todo.create")) == 3
+    assert len(events(db_session, action="setting.read")) == 1
+
+
+def test_repeated_reads_by_people_and_mcp_are_all_recorded(
+    client, db_session, mcp_ready, make_todo, job_pass
+):
+    make_todo("one", completed=False, completed_at=None)
+    job_pass(_read_todos)
+    for _ in range(3):
+        assert client.get("/api/todos").status_code == 200
+        assert client.get("/api/todos", headers=mcp_headers()).status_code == 200
+    reads = events(db_session, action="todo.read")
+    sources = [e.source for e in reads]
+    assert (sources.count("api"), sources.count("mcp")) == (3, 3)
+    assert len([e for e in reads if e.actor_id == "rally.notifications"]) == 1
+
+
+def test_looking_for_a_jobs_earlier_reads_scans_only_today(db_session):
+    plan = db_session.execute(
+        text(f"EXPLAIN QUERY PLAN {recorder._JOB_READS_SINCE.text}"),
+        {"since": "2026-03-04", "source": "job", "actor_id": "rally.notifications"},
+    ).all()
+    assert "ix_audit_events_occurred_at" in plan[0][-1]
+
+
+# --- Cached calendars --------------------------------------------------------------
+
+
+def _occurrence(n, title="Practice"):
+    return {"uid": f"uid-{n}", "title": title, "start": "2026-03-04T17:00:00+00:00"}
+
+
+@pytest.fixture
+def cached_calendar(db_session):
+    row = CalendarCache(
+        calendar_id=1,
+        occurrences=[_occurrence(n) for n in range(100)],
+        window_start="2026-01-01",
+        window_end="2027-01-01",
+    )
+    db_session.add(row)
+    db_session.commit()
+    db_session.refresh(row)
+    return row
+
+
+def test_a_calendar_sync_records_only_the_occurrences_that_changed(db_session, cached_calendar):
+    kept = [_occurrence(n) for n in range(2, 100)]
+    cached_calendar.occurrences = [_occurrence(1, "Game"), *kept, _occurrence(100)]
+    db_session.commit()
+
+    [update] = events(db_session, action="calendar_cache.update")
+    assert update.before["occurrences"] == {
+        "count": 100,
+        "changed_count": 2,
+        "changed": [_occurrence(0), _occurrence(1)],
+        "truncated": False,
+    }
+    assert update.after["occurrences"] == {
+        "count": 100,
+        "changed_count": 2,
+        "changed": [_occurrence(1, "Game"), _occurrence(100)],
+        "truncated": False,
+    }
+
+
+def test_a_sync_that_changes_no_occurrence_still_leaves_an_event(db_session, cached_calendar):
+    cached_calendar.occurrences = list(reversed(cached_calendar.occurrences))
+    cached_calendar.content_hash = "new"
+    db_session.commit()
+
+    [update] = events(db_session, action="calendar_cache.update")
+    assert update.after["content_hash"] == "new"
+    for side in (update.before, update.after):
+        assert side["occurrences"] == {
+            "count": 100,
+            "changed_count": 0,
+            "changed": [],
+            "truncated": False,
+        }
+
+
+def test_an_unloaded_old_calendar_is_recorded_as_unknown(db_session, cached_calendar):
+    db_session.expire(cached_calendar)
+    cached_calendar.occurrences = [_occurrence(1)]
+    db_session.commit()
+
+    [update] = events(db_session, action="calendar_cache.update")
+    assert update.before["occurrences"] is None
+    assert update.after["occurrences"] == {
+        "count": 1,
+        "changed_count": None,
+        "changed": [],
+        "truncated": False,
+    }
+
+
+def test_a_large_calendar_change_is_capped_and_says_so(db_session, cached_calendar):
+    db_session.delete(cached_calendar)
+    db_session.commit()
+
+    [create] = events(db_session, action="calendar_cache.create")
+    [delete] = events(db_session, action="calendar_cache.delete")
+    for summary in (create.after["occurrences"], delete.before["occurrences"]):
+        assert (summary["count"], summary["changed_count"]) == (100, 100)
+        assert len(summary["changed"]) == recorder.MAX_CHANGED_ITEMS
+        assert summary["truncated"] is True
 
 
 # --- Tailnet identity -------------------------------------------------------------

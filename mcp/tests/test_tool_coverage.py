@@ -112,6 +112,8 @@ def test_generated_tools_cover_rally_beyond_todos_and_events(server):
         "prep_list_items",
         "list_notes",
         "create_meal_plan",
+        "list_recipes",
+        "get_recipe",
         "packing_list_days",
     ]:
         assert expected in names

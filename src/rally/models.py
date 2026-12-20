@@ -13,7 +13,7 @@ from sqlalchemy import (
     Text,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from rally import member_colors
 from rally.database import Base
@@ -741,6 +741,9 @@ class MealPlan(Base):
     notes: Mapped[str | None] = mapped_column(
         Text, nullable=True
     )  # Optional detail on the meal (who wants what, substitutions); plan is the name
+    recipe_id: Mapped[int | None] = mapped_column(
+        Integer, nullable=True
+    )  # recipes.id when the meal came from the recipe book; NULL for a free-text meal
     created_at: Mapped[datetime] = mapped_column(default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(default=now_utc, onupdate=now_utc)
 
@@ -749,6 +752,46 @@ class MealPlan(Base):
             "rating IS NULL OR (rating >= 1 AND rating <= 5)", name="ck_dinner_plan_rating"
         ),
     )
+
+    # No database foreign key, the convention of cook_id: an id whose recipe is
+    # gone reads as None here, and the meal keeps its own name.
+    recipe: Mapped[Recipe | None] = relationship(
+        "Recipe",
+        primaryjoin="foreign(MealPlan.recipe_id) == Recipe.id",
+        viewonly=True,
+        lazy="selectin",
+    )
+
+
+class Recipe(Base):
+    """One recipe in the recipe book, kept as it was written.
+
+    ``ingredients`` is a JSON list of groups, ``{"heading": str | None,
+    "items": [str]}``, and ``steps`` a JSON list of strings. Lines are the
+    cook's own words, not parsed into amounts and units: an edit form can put
+    back exactly what it was given. What a recipe needs ahead of time is worked
+    out from the steps when asked for (``rally.recipes.plan_ahead``), never
+    stored.
+    """
+
+    __tablename__ = "recipes"
+    # AUTOINCREMENT, so a meal left pointing at a deleted recipe can never turn
+    # into a link to a different one.
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(200), unique=True)  # its address, /recipes/<slug>
+    name: Mapped[str] = mapped_column(String(200))
+    course: Mapped[str | None] = mapped_column(String(100), nullable=True)  # e.g. "Mains"
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)  # The words under its name
+    yield_text: Mapped[str | None] = mapped_column(String(200), nullable=True)  # "Makes 8 tacos"
+    ingredients: Mapped[list] = mapped_column(JSON, default=list)
+    steps: Mapped[list] = mapped_column(JSON, default=list)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)  # Special equipment and the like
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    position: Mapped[int | None] = mapped_column(Integer, nullable=True)  # Order in the book
+    created_at: Mapped[datetime] = mapped_column(default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(default=now_utc, onupdate=now_utc)
 
 
 class Note(Base):

@@ -20,7 +20,7 @@
 
 ## What is Rally?
 
-Rally is the family command center you host yourself. It keeps one calendar, one task list, one shopping list, tonight's dinner, the packing lists and the emergency kit for the whole household. Every morning it turns all of that, plus the weather, into a short plain-language briefing.
+Rally is the family command center you host yourself. It keeps one calendar, one task list, one shopping list, tonight's dinner, the family's recipes, the packing lists and the emergency kit for the whole household. Every morning it turns all of that, plus the weather, into a short plain-language briefing.
 
 It runs on your own hardware, and your family's schedule stays in the house. Ask Claude about your day and it answers from Rally, under your own sign-in, and every call is on the record.
 
@@ -41,6 +41,7 @@ It runs on your own hardware, and your family's schedule stays in the house. Ask
 - **Notifies only the people involved**, by Pushover. Assignees hear about their tasks, attendees about their events.
 - **Runs the shopping list**, grouped by shop, autocompleted from what you've bought before, and addable by voice.
 - **Plans dinners** and remembers how they went.
+- **Keeps your recipes**, searchable by ingredient, with what to start early called out and a link from the meal planner.
 - **Packs for you**: templates, bags inside bags, items per person, and lists that ride along with calendar events.
 - **Tracks the emergency kit**: what's where, what expires when, a daily digest, and a printable go list.
 - **Works with Claude** through a remote MCP connector behind Cloudflare Access, so the whole household can use Rally from claude.ai and Claude Code.
