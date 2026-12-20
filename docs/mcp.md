@@ -45,7 +45,7 @@ Claude ──HTTPS──▶ Cloudflare edge ──▶ Cloudflare Access (Managed
 
 Claude can do almost anything in Rally that a person can in the web UI: about
 120 tools across to-dos and recurring to-dos, the calendar, daily notes, the
-meal planner, the shopping list, packing lists, emergency preparedness,
+meal planner, the recipe book, the shopping list, packing lists, emergency preparedness,
 followed teams, the AI briefing's settings and the dashboard.
 
 **Hand-written tools** cover the everyday requests, tuned for Claude: names
@@ -77,7 +77,7 @@ See [Busy-only tools](#busy-only-tools) below.
 **Generated tools** cover everything else, one per API operation, for example
 `shopping_list_items`, `shopping_create_item`, `prep_list_items`,
 `prep_refresh_item`, `create_note`, `create_meal_plan`, `packing_list_days`,
-`packing_check_all`, `update_event`. Rally decides the list
+`packing_check_all`, `update_event`, `list_recipes`. Rally decides the list
 (`src/rally/audit/mcp_policy.py`) and serves it to rally-mcp as an OpenAPI
 document at start-up, so a new Rally feature becomes a Claude tool without
 touching rally-mcp. Restart rally-mcp after upgrading Rally to pick them up.
@@ -85,6 +85,14 @@ Every `GET` is read-only and every delete is marked destructive, as are
 packing-list resets and removals. Tools that send pushes or call out (notify
 attendees, run the preparedness digest or review, regenerate the dashboard,
 sync calendars) are marked as reaching the outside world.
+
+**Recipes and the meal planner.** `list_recipes` searches the family's
+[recipe book](installation.md#importing-a-cookbook) by name or ingredient and
+says what each recipe needs ahead of time, `get_recipe` returns one in full
+(both `recipes:read`), and `create_meal_plan` and `update_meal_plan`
+(`meals:write`) take a `recipe_id`. So "what can we make with chicken this
+week? Put two of them on the planner" works, and the planned meals link to
+their recipes. Claude can read recipes but not add or change them.
 
 **What Claude cannot reach**, by design:
 
@@ -132,7 +140,7 @@ stays off by default as before: nothing works until both are on.
 ### Permissions and scopes
 
 Every tool touches one **scope**: `<area>:read` or `<area>:write` for each
-area (`todos`, `calendar`, `notes`, `meals`, `shopping`, `packing`,
+area (`todos`, `calendar`, `notes`, `meals`, `recipes`, `shopping`, `packing`,
 `preparedness`, `sports`, `dashboard`, `briefing`, `notifications`,
 `preferences`, `family`), plus `calendar:busy` for the busy-only tools, which
 answer free/busy and book pending appointments but never reveal what is on
@@ -570,6 +578,12 @@ signed in to it.
   connection goes to Dad, and a busy check that names nobody asks about Dad.
   Set a shared connection to Everyone on the Connections page to keep the
   old behavior.
+- **Upgrading to the recipe book:** restart rally-mcp after Rally, or it
+  keeps serving the tools it read at start-up, without `list_recipes` and
+  `get_recipe`. Connections with **Full access** or **Read-only** then have
+  them. A **Custom** connection has exactly the tools ticked: edit it on the
+  Connections page and tick both under **Recipes**. Claude may need the
+  connector reconnected, or a new chat, to see them.
 - **Updating:** a push to `main` publishes both images. On Unraid, rally-mcp
   and its tunnel are templates like Rally, so CA Auto Update keeps all three
   current: tick `rally`, `rally-mcp` and `rally-mcp-cloudflared` under

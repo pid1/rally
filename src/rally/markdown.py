@@ -38,6 +38,17 @@ _RENDERER = MarkdownIt("zero", {"html": False, "breaks": True}).enable(
 )
 
 
+def render_inline(text: str | None) -> str:
+    """Render one line's emphasis, with no block around it.
+
+    For text that is a line of something else: a recipe's ingredient or step.
+    Block rendering would turn a line that happens to start with ``+`` or
+    ``2.`` into a list; this leaves every line a line. The same renderer, so
+    tags are escaped here too.
+    """
+    return _RENDERER.renderInline(text) if text else ""
+
+
 def render(text: str | None) -> str:
     """Render a note's markdown source to HTML.
 

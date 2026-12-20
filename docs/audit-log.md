@@ -3,7 +3,8 @@
 Rally records every read and every write of its data, from every source — the
 web UI, the API, Claude through the MCP server, and the background jobs — in
 its own database (`audit_events`). All household data is treated as
-sensitive, so reads are logged too.
+sensitive, so reads are logged too. Two things are [recorded in
+brief](#recorded-in-brief): a job's repeated reads, and cached calendars.
 
 Open it from the sidebar: **Audit Log**, under Settings.
 
@@ -12,7 +13,7 @@ Open it from the sidebar: **Audit Log**, under Settings.
 | Event | When |
 |---|---|
 | `<entity>.create` / `.update` / `.delete` | A row changed. `before`/`after` hold the changed fields only. |
-| `<entity>.read` | A request (or job) read rows of a table. One event per table per request, with the ids returned. |
+| `<entity>.read` | A request (or job) read rows of a table. One event per table per request, with the ids returned. A job's repeat of a read it already made that day is not recorded again. |
 | `http.request` | Every request: method, path, route, status and `result_bytes` (the response's size), plus `result_items` when the route reports how many items it returned (`audit_context.note_result_size()`). A failed or refused request is `failure`/`denied` with the error. |
 | `mcp.enabled` / `mcp.disabled` | Someone switched the MCP server on or off. |
 | `mcp.connection_authorized` | A household member signed in to an MCP connection from a client for the first time. |
@@ -25,6 +26,7 @@ Open it from the sidebar: **Audit Log**, under Settings.
 | `mcp.service_auth_failed`, `mcp.identity_unresolved`, `mcp.route_not_allowed`, `mcp.disabled`, `mcp.token_validation_failed` | An MCP request was refused, at Rally or at rally-mcp. |
 | `alert.sent` / `alert.failed` / `alert.skipped` | An alert was delivered, or could not be. |
 | `audit.export` | The log was exported (format, filters, row count). |
+| `audit.compacted` | An old log was [compacted](#compacting-an-old-log), with how many events it held, removed and shortened. |
 | `busy.check_availability` / `busy.find_free_slots` | A busy-only tool answered (see [mcp.md](mcp.md#busy-only-tools)). `after.result_size` is how many blocks or slots it returned. |
 | `busy.book_appointment` | A booking was requested through a connection. `after.event_id` names the event; the booking itself is also an `event.create` (with `source`, the booking connection). |
 
@@ -32,6 +34,27 @@ Each event also carries who acted (`actor_type`, `actor_id`, `actor_name`),
 the `source` (`web`, `api`, `mcp`, `job`), a `request_id` shared by every
 event from one request or tool call, and `client_info`: source IP, user agent,
 path and method, plus whatever identity could be learned.
+
+### Recorded in brief
+
+Recording these in full grew the log by about 50 MB a day, nearly all of it
+repetition:
+
+- **A background job's reads** are recorded the first time each day (UTC) that
+  the job gets a given set of rows from a table. The notification loop reads
+  the same rows every minute; its repeats add no event, and a read that returns
+  different rows does. So the log says which rows a job read on a day, not
+  every minute it read them, and a job's write may have no read events beside
+  it. Reads by people, the API and MCP are always recorded, every time.
+- **Cached external calendars** (`calendar_cache.occurrences`) are rewritten
+  whole when a feed changes. Every write still leaves its event, but in place
+  of the full list `before` and `after` each hold `count`, `changed_count`,
+  `changed` (the occurrences the other side does not have: an added one is only
+  in `after`, a removed one only in `before`, an edited one in both) and
+  `truncated`, set when more than 50 changed and only the first 50 are kept.
+
+Events written before this rule keep their full form unless someone
+[compacts the old log](#compacting-an-old-log).
 
 ## Who acted
 
@@ -74,11 +97,58 @@ recorded as `unknown`, and flagged on the Audit Log page.
   audited. A change and its audit row commit together; a change that fails
   still leaves a `failure` event.
 - **Append-only.** Database triggers refuse `UPDATE` and `DELETE` on
-  `audit_events`; Rally has no code path that does either.
+  `audit_events`, and nothing Rally does while running tries. The one
+  exception is [compacting an old log](#compacting-an-old-log), which a person
+  runs by hand and which writes a new file rather than editing the log.
 - **No secrets.** Passwords, tokens, API keys, Access JWTs, Pushover keys and
   anything named like them are replaced with `[redacted]` before writing,
   including inside JSON values.
-- **Retention:** unbounded for now. With two users the table stays small.
+- **Retention:** unbounded. Nothing is pruned; [recording repeats in
+  brief](#recorded-in-brief) is what keeps the table small.
+
+## Compacting an old log
+
+A log from before [recording in brief](#recorded-in-brief) can hold over a
+gigabyte of repeats. `python -m rally.audit.compact SOURCE OUTPUT` writes a new
+database in which the old events follow the same two rules:
+
+- a job's read that repeats one it already made that UTC day is **removed**
+  (the first is kept);
+- a cached calendar's full before/after lists are **cut down** to the
+  occurrences that changed, 50 a side at most.
+
+Everything else is carried over as it was: every write, every read by a person,
+the API or MCP, every flagged, failed or denied event, and every other table.
+The command checks that against the source, along with the schema, the
+append-only triggers and SQLite's own integrity check, and deletes the new file
+if anything is off. The new log records what was done as an `audit.compacted`
+event with the counts. `SOURCE` is never changed.
+
+What was removed exists only in the old file afterwards, so once that file and
+any backups of it are gone, it cannot be recovered.
+
+On Unraid, with the paths of the [backup guide](backup.md). Stop Rally first,
+or whatever it writes meanwhile is missing from the new file:
+
+```bash
+cd /mnt/user/appdata/rally
+IMAGE=$(docker inspect rally --format '{{.Image}}')
+docker stop rally
+docker run --rm --entrypoint python -v "$PWD:/data" "$IMAGE" \
+    -m rally.audit.compact /data/rally.db /data/backups/rally-compacted.db
+```
+
+Only if it printed its counts and no warning, swap the files and start Rally:
+
+```bash
+mv -n rally.db backups/rally-before-compaction.db
+mv -n backups/rally-compacted.db rally.db
+docker start rally
+```
+
+`backups/` is left out of the offsite backup. To undo, stop Rally and move the
+old file back; anything written since the swap is lost. Delete the old file
+once the Audit Log page and the rest of Rally look right.
 
 ## Investigating
 

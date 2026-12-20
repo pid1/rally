@@ -30,6 +30,25 @@
         return (text || '').replace(/\r\n|\r|\n/g, ' ');
     }
 
+    const RECIPE_UNPICKED = 'Pick a recipe from the list, or clear this field.';
+
+    // As the server's search folds text (`rally.recipes.fold`): no case, no accents.
+    function fold(text) {
+        return text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+    }
+
+    // Recipes matching what was typed. The server also matches ingredients, so
+    // the ones named for it come first; otherwise they stay in book order.
+    async function findRecipes(query) {
+        const params = new URLSearchParams({ search: query, limit: 200 });
+        const response = await fetch(`/api/recipes?${params}`);
+        if (!response.ok) throw new Error('Failed to search recipes');
+        const { items } = await response.json();
+        const words = fold(query).split(/\s+/);
+        const named = (recipe) => words.every(word => fold(recipe.name).includes(word));
+        return items.filter(named).concat(items.filter(recipe => !named(recipe)));
+    }
+
     class MealEditModal {
         // opts:
         //   getFamilyMembers  () => [{id, name}]   (required)
@@ -53,10 +72,18 @@
             this.refuseBlankName = requireText('plan-text', 'plan-text-message', "A name can't be empty.");
             requireDate('plan-date', 'plan-date-message');
             this._bindEvents();
+            this.recipe = this._attachRecipeField();
             // Enter in Meal Name is Save & Add Another in add mode, so a week
             // of meals is entered as type, Enter, type, Enter. In edit mode
             // (always, on Previous Meals) it stays Save.
             enterSubmitsWith('plan-text', this.addAnotherBtn, { when: () => !this.editingId });
+            if (this.recipe) {
+                // After the autocomplete, so Enter on a highlighted recipe
+                // only picks it.
+                enterSubmitsWith('plan-recipe', this.addAnotherBtn, { when: () => !this.editingId });
+                clearFormMessagesOn('plan-recipe', 'modal-overlay', 'input');
+                clearFormMessagesOn('plan-recipe', 'modal-overlay');
+            }
             // The "scheduled for" message after Save & Add Another describes
             // the last save, so any change to the form clears it: a keystroke
             // in a text field, or a change to any other field
@@ -79,6 +106,48 @@
             this.overlay.addEventListener('click', (e) => {
                 if (e.target === this.overlay) this.close();
             });
+        }
+
+        // The optional link to the recipe book, or null when the book is empty
+        // and the page drew no field. A recipe is picked, never just typed;
+        // the pick shows as a chip, and its × unlinks it.
+        _attachRecipeField() {
+            const input = document.getElementById('plan-recipe');
+            if (!input) return null;
+            return attachAutocomplete({
+                input,
+                menu: document.getElementById('plan-recipe-suggestions'),
+                scrollBox: this.overlay.querySelector('.modal-body'),
+                source: async (query) => {
+                    const found = await findRecipes(query);
+                    if (found.length === 0 && input.value.trim() === query) {
+                        showFormMessage('plan-recipe-message', 'No recipes match.', 'status');
+                    }
+                    return found;
+                },
+                label: (recipe) => ({ name: recipe.name, detail: recipe.course }),
+                // The recipe names the meal, unless somebody already has.
+                onAccept: (recipe) => {
+                    const name = document.getElementById('plan-text');
+                    if (!name.value.trim()) name.value = recipe.name;
+                },
+                chip: {
+                    label: (recipe) => recipe.name,
+                    clearLabel: 'Clear recipe',
+                    // Enter on the chip is Enter in Meal Name.
+                    onEnter: () => this.form.requestSubmit(this.editingId ? null : this.addAnotherBtn),
+                },
+            });
+        }
+
+        // Text in the recipe field that nobody picked is refused rather than
+        // dropped, or the meal would save without the recipe it seems to have.
+        _refuseUnpickedRecipe() {
+            const input = document.getElementById('plan-recipe');
+            if (!this.recipe || this.recipe.chosen() || !input.value.trim()) return false;
+            showFormMessage('plan-recipe-message', RECIPE_UNPICKED, 'alert');
+            input.focus();
+            return true;
         }
 
         // --- Form population --------------------------------------------------
@@ -133,6 +202,7 @@
             document.getElementById('plan-meal-type').value = defaults.meal_type || this.getDefaultMealType();
             document.querySelectorAll('.attendee-cb').forEach(cb => cb.checked = false);
             document.getElementById('plan-cook').value = '';
+            if (this.recipe) this.recipe.clear();
             document.getElementById('btn-delete-plan').style.display = 'none';
             this.addAnotherBtn.style.display = '';
             showModalOverlay('modal-overlay');
@@ -159,6 +229,7 @@
                 cb.checked = plan.attendee_ids && plan.attendee_ids.includes(parseInt(cb.value));
             });
             document.getElementById('plan-cook').value = plan.cook_id || '';
+            if (this.recipe) this.recipe.choose(plan.recipe); // none clears it
             document.getElementById('btn-delete-plan').style.display = '';
             this.addAnotherBtn.style.display = 'none';
             showModalOverlay('modal-overlay');
@@ -180,12 +251,15 @@
         // text is usually the same from one to the next.
         async _submit(addAnother = false) {
             if (this.refuseBlankName()) return;
+            if (this._refuseUnpickedRecipe()) return;
             const date = document.getElementById('plan-date').value;
             const meal_type = document.getElementById('plan-meal-type').value;
             const plan = document.getElementById('plan-text').value;
             const notes = document.getElementById('plan-notes').value;
             const attendee_ids = this._getSelectedAttendeeIds();
             const cook_id = this._getSelectedCookId();
+            const meal = { date, meal_type, plan, notes, attendee_ids, cook_id };
+            if (this.recipe) meal.recipe_id = this.recipe.chosen()?.id ?? null;
 
             // Moving a rated meal onto the planner (today or later) discards its
             // rating and review. Warn and confirm before doing so, over the
@@ -203,11 +277,9 @@
 
             try {
                 if (this.editingId) {
-                    await this._request(`/api/meal-planner/${this.editingId}`, 'PUT',
-                        { date, meal_type, plan, notes, attendee_ids, cook_id });
+                    await this._request(`/api/meal-planner/${this.editingId}`, 'PUT', meal);
                 } else {
-                    await this._request('/api/meal-planner', 'POST',
-                        { date, meal_type, plan, notes, attendee_ids, cook_id });
+                    await this._request('/api/meal-planner', 'POST', meal);
                 }
                 clearFormMessages('modal-overlay');
                 if (addAnother) {
@@ -234,7 +306,7 @@
             }
         }
 
-        // Clear the meal name and notes, and nothing else: the date, meal
+        // Clear the meal name, recipe and notes, and nothing else: the date, meal
         // type, attendees and cook just entered are almost always right for
         // the next meal too, and re-entering them is the cost this button
         // exists to remove.
@@ -244,6 +316,7 @@
         _resetForNextEntry() {
             document.getElementById('plan-text').value = '';
             document.getElementById('plan-notes').value = '';
+            if (this.recipe) this.recipe.clear();
             // Back to the first field, as on every open, so the next meal is
             // entered by Tab from the top.
             document.getElementById('plan-date').focus();
@@ -280,5 +353,13 @@
         }
     }
 
+    // A meal's link to its recipe, or nothing for a free-text meal.
+    function mealRecipeLinkHtml(plan) {
+        if (!plan.recipe) return '';
+        return `<a class="link-quiet" href="/recipes/${encodeURIComponent(plan.recipe.slug)}"
+                   aria-label="View recipe: ${escapeHtml(plan.recipe.name)}">View recipe</a>`;
+    }
+
     global.MealEditModal = MealEditModal;
+    global.mealRecipeLinkHtml = mealRecipeLinkHtml;
 })(window);

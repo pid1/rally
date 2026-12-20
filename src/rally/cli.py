@@ -28,6 +28,7 @@ from rally.models import (
     PackingListTemplateSchedule,
     PrepItem,
     PrepLocation,
+    Recipe,
     RecurringTodo,
     Setting,
     ShoppingItem,
@@ -46,6 +47,7 @@ def seed():
     try:
         # Clear existing data
         db.query(MealPlan).delete()
+        db.query(Recipe).delete()
         db.query(Note).delete()
         for model in (
             EventPackingList,
@@ -607,6 +609,168 @@ def seed():
         for dp in past_meals:
             db.add(dp)
 
+        # The recipe book: one recipe per course and timing worth showing, so
+        # search, the course filter and what to start ahead all have something
+        # to act on.
+        recipes = [
+            Recipe(
+                slug="buttermilk-pancakes",
+                name="Buttermilk Pancakes",
+                course="Breakfast",
+                description="Good with blueberries stirred in.",
+                yield_text="Makes about 12 pancakes",
+                ingredients=[
+                    {
+                        "heading": None,
+                        "items": [
+                            "2 cups flour",
+                            "2 tablespoons sugar",
+                            "2 teaspoons baking powder",
+                            "1/2 teaspoon salt",
+                            "2 cups buttermilk",
+                            "2 eggs",
+                        ],
+                    }
+                ],
+                steps=[
+                    "Whisk the dry ingredients together.",
+                    "Stir in the buttermilk and eggs until just combined. Lumps are fine.",
+                    "Cook on a medium griddle for 2 minutes per side.",
+                ],
+                tags=["quick"],
+                position=1,
+            ),
+            Recipe(
+                slug="slow-cooker-white-bean-chili",
+                name="Slow Cooker White Bean Chili",
+                course="Mains",
+                description="Set it going before work and it is ready at dinner.",
+                yield_text="Serves 6",
+                ingredients=[
+                    {
+                        "heading": None,
+                        "items": [
+                            "1 1/2 pounds boneless chicken thighs",
+                            "2 cans white beans, drained",
+                            "1 cup thawed frozen corn",
+                            "1 can diced green chiles",
+                            "3 cups chicken broth",
+                            "2 teaspoons cumin",
+                        ],
+                    }
+                ],
+                steps=[
+                    "Put everything in the slow cooker and stir.",
+                    "Cover and cook on LOW for 8 hours.",
+                    "Shred the chicken with two forks and stir it back in.",
+                ],
+                notes="Special equipment: 6-quart slow cooker",
+                tags=["slow cooker"],
+                position=2,
+            ),
+            Recipe(
+                slug="lemon-herb-grilled-chicken",
+                name="Lemon Herb Grilled Chicken",
+                course="Mains",
+                yield_text="Serves 4",
+                ingredients=[
+                    {
+                        "heading": "For the marinade",
+                        "items": [
+                            "1/3 cup olive oil",
+                            "Juice of 2 lemons",
+                            "3 cloves garlic, minced",
+                            "1 tablespoon dried oregano",
+                        ],
+                    },
+                    {
+                        "heading": "For the chicken",
+                        "items": ["4 chicken breasts", "Salt and pepper"],
+                    },
+                ],
+                steps=[
+                    "Whisk the marinade together and pour it over the chicken in a dish.",
+                    "Cover and marinate in the fridge overnight.",
+                    "Grill over medium-high heat for 6 minutes per side.",
+                ],
+                tags=["grill"],
+                position=3,
+            ),
+            Recipe(
+                slug="ten-minute-tomato-pasta",
+                name="Ten-Minute Tomato Pasta",
+                course="Mains",
+                description="For a night when nobody planned anything.",
+                yield_text="Serves 4",
+                ingredients=[
+                    {
+                        "heading": None,
+                        "items": [
+                            "1 pound spaghetti",
+                            "1 can crushed tomatoes",
+                            "2 cloves garlic",
+                            "1/4 cup grated parmesan",
+                        ],
+                    }
+                ],
+                steps=[
+                    "Boil the spaghetti.",
+                    "Simmer the garlic and tomatoes for 8 minutes.",
+                    "Toss together and top with the parmesan.",
+                ],
+                tags=["quick", "vegetarian"],
+                position=4,
+            ),
+            Recipe(
+                slug="sauteed-green-beans",
+                name="Sautéed Green Beans",
+                course="Sides",
+                yield_text="Serves 4",
+                ingredients=[
+                    {
+                        "heading": None,
+                        "items": ["1 pound green beans", "1 tablespoon butter", "1 shallot"],
+                    }
+                ],
+                steps=[
+                    "Blanch the beans for 3 minutes, then drain.",
+                    "Cook the shallot in the butter until soft, add the beans and toss.",
+                ],
+                tags=["quick", "vegetarian"],
+                position=5,
+            ),
+            Recipe(
+                slug="oatmeal-raisin-cookies",
+                name="Oatmeal Raisin Cookies",
+                course="Desserts",
+                yield_text="Makes 24 cookies",
+                ingredients=[
+                    {
+                        "heading": None,
+                        "items": [
+                            "1 cup butter, softened",
+                            "1 cup brown sugar",
+                            "2 eggs",
+                            "1 1/2 cups flour",
+                            "3 cups rolled oats",
+                            "1 cup raisins",
+                        ],
+                    }
+                ],
+                steps=[
+                    "Cream the butter and sugar, then beat in the eggs.",
+                    "Stir in the flour, oats and raisins.",
+                    "Chill the dough for 1 hour.",
+                    "Bake at 350 degrees for 11 minutes.",
+                ],
+                tags=["baking"],
+                position=6,
+            ),
+        ]
+        db.add_all(recipes)
+        db.flush()  # The linked dinner below needs its recipe's id
+        chili = next(recipe for recipe in recipes if "chili" in recipe.slug)
+
         meal_plans = [
             # Today: breakfast and dinner for different groups
             MealPlan(
@@ -635,6 +799,14 @@ def seed():
                 date=(today_date + timedelta(days=1)).strftime("%Y-%m-%d"),
                 meal_type="Dinner",
                 plan="Spaghetti and meatballs with garlic bread",
+                cook_id=mom.id,
+            ),
+            # A dinner from the recipe book
+            MealPlan(
+                date=(today_date + timedelta(days=2)).strftime("%Y-%m-%d"),
+                meal_type="Dinner",
+                plan=chili.name,
+                recipe_id=chili.id,
                 cook_id=mom.id,
             ),
             # Day after: lunch and dinner
@@ -1011,6 +1183,7 @@ def seed():
         print(f"   - {len(notes)} daily notes")
         print(f"   - {len(shopping_items)} shopping items across 2 stores")
         print(f"   - {len(history)} shopping history entries")
+        print(f"   - {len(recipes)} recipes")
         print(f"   - {len(meal_plans)} upcoming meal plans")
         print(f"   - {len(past_meals)} past meal plans")
         print(f"   - {len(prep_items)} preparedness items across 3 locations")

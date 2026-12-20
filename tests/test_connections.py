@@ -311,6 +311,14 @@ def test_presets():
     assert connections.preset_tools("busy", catalog) == BUSY_TOOLS
 
 
+def test_the_connections_page_lists_the_recipe_tools_under_their_own_name(client):
+    catalog = client.get("/api/connections").json()["catalog"]
+    assert {t["name"]: t["label"] for t in catalog if t["scope"] == "recipes:read"} == {
+        "list_recipes": "Recipes",
+        "get_recipe": "Recipes",
+    }
+
+
 def test_every_tool_has_an_area_scope():
     for tool in mcp_policy.tool_catalog(app).values():
         area, kind = tool.scope.split(":")
@@ -326,6 +334,7 @@ def test_every_tool_has_an_area_scope():
         ("GET", "/api/events", "calendar:read"),
         ("PUT", "/api/events/{event_id}", "calendar:write"),
         ("GET", "/api/meal-planner", "meals:read"),
+        ("GET", "/api/recipes/{recipe_id}", "recipes:read"),
         ("POST", "/api/shopping/items", "shopping:write"),
         ("GET", "/api/preparedness/items", "preparedness:read"),
         ("GET", "/api/packing-list-days", "packing:read"),
