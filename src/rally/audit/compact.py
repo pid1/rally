@@ -189,7 +189,7 @@ def compact(source: Path, output: Path) -> dict:
         version = live.execute("PRAGMA data_version").fetchone()[0]
         copy = sqlite3.connect(reference)
         live.backup(copy, pages=BACKUP_PAGES, sleep=0.05)
-        copy.execute(f"VACUUM INTO '{str(output).replace(chr(39), chr(39) * 2)}'")
+        copy.execute("VACUUM INTO ?", (str(output),))
         copy.close()
 
         db = sqlite3.connect(output)
@@ -204,7 +204,7 @@ def compact(source: Path, output: Path) -> dict:
         triggers = [
             sql
             for (sql,) in db.execute(
-                f"SELECT sql FROM main.sqlite_master WHERE name IN ('{names[0]}', '{names[1]}')"
+                "SELECT sql FROM main.sqlite_master WHERE name IN (?, ?)", names
             )
         ]
         _check(db, len(triggers) == 2, "the append-only triggers are missing")
