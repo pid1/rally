@@ -38,7 +38,7 @@ Notes take a little formatting — **bold**, *italic* and lists — and the dash
 
 Plan the week's meals days ahead, say who is cooking and who is eating, and rate each one afterwards, so the hits come round again.
 
-Keep your own recipes beside them. The recipe book holds each one in your words, with its ingredients and steps, and finds them by name or by what's in the fridge. Put one on the planner and the meal links back to it. Rally points out what has to start early: the overnight marinade, the eight hours in the slow cooker, the corn to take out of the freezer. Recipes come in from a Markdown file: see **[Importing a cookbook](installation.md#importing-a-cookbook)**.
+Keep your own recipes beside them. The recipe book holds each one in your words, with its ingredients and steps, and finds them by name or by what's in the fridge. Put one on the planner and the meal links back to it. Rally points out what has to start early: the overnight marinade, the eight hours in the slow cooker, the corn to take out of the freezer. That list is yours to edit. Add and change them on the Recipes page, pasting in the ones you already have, or ask Claude to write one. A recipe Claude writes for a single dinner waits with the drafts until you save it to the book.
 
 ## Packing lists for the things you pack again and again
 

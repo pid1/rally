@@ -263,12 +263,56 @@ Workflow conventions:
   (`gh pr ready <n>`) only once CI is green.
 - Apply the appropriate label (`enhancement`, `bug`, `documentation`, …), assign
   the author, and set the milestone when the work belongs to one.
+- A user-facing feature is proposed only with its UI built and tried on desktop
+  and phone ([section 9](#9-a-user-facing-feature-ships-with-its-ui)).
 - Run the test suite before opening (see the testing note below); PR CI runs
   `pytest`, `ruff check`, and `ruff format --check` and must pass.
 
 > **Running the suite:** tests run under the project's Python 3.15 env, so use
 > `uv run pytest` (or `.devenv/state/venv/bin/pytest`) — a bare `pytest` may be
 > shadowed by another interpreter on your `PATH` and fail to import.
+
+### 9. A User-Facing Feature Ships With Its UI
+
+**Nothing a family member would use may be MCP-only.** If Claude can add,
+change, remove or see something through a tool, a person can do the same in the
+web app, in the same PR. A PR that adds the API or the tools and leaves the UI
+as a follow-up is not finished: keep working, or do not open it. (Recipes could
+once be written only by Claude, and allergen warnings were worked out and never
+shown; both had to be gone back to.)
+
+Before proposing the PR:
+
+- [ ] **Every action has a control**: list, add, view, edit, delete, and each
+      change of state (saving a draft to the book). What the server works out
+      for people (a warning, a count, a next date) is shown somewhere they
+      will see it.
+- [ ] **Every state is built**: empty (says what to do next), loading, a
+      refused form (every refusal at once, in `.form-message`), a failed
+      request (what was typed is kept), long text, and a delete that asks
+      first in the shared dialog.
+- [ ] **It is found from where people already are**: the sidebar or a button
+      on the parent page, never only a typed address.
+- [ ] **It was used, not only rendered.** Drive the whole flow in a real
+      browser on the demo instance at **desktop (1440px) and phone (390px,
+      touch)**, look at a screenshot of each screen and state at both, and
+      check there is no sideways scroll, no console error, a 44px target on
+      the phone and a sensible keyboard path. Read [Design System](#design-system)
+      first.
+- [ ] **Tests hold it**: the page is in `PAGES` in `tests/visual/conftest.py`,
+      which runs the design rules on it at every width, and the flow has a
+      browser test of its own at desktop and phone. Run
+      `uv run pytest tests/visual` locally; do not leave it to CI.
+- [ ] **The seed shows it**, so the demo and the screenshots have something in
+      them.
+- [ ] **The PR's Testing section says** what was driven, at which sizes, with
+      the screenshots.
+
+`tests/test_ui_coverage.py` fails when a write route Claude can call is used by
+no page. Its `NO_UI` list is for routes a person has no use for, each with its
+reason. It is not a place to park a UI that has not been built: ask Jon first.
+It checks that a page calls the route, not that the UI is any good; that is
+what the list above is for.
 
 ## Example Workflows
 
@@ -550,6 +594,7 @@ Rally uses a simple, file-based migration system. All migrations live in the `mi
 - `051_add_member_allergies` - Add `member_allergies` (one row per member and allergen from `rally.allergens.ALLERGENS`: `criticality` high/low/unknown, `verified`, `notes`; unique per member and allergen, deleted with the member) and `family_members.dietary_notes`. Purely additive and writes no rows: allergies are entered on Settings → Family. See [docs/mcp.md](docs/mcp.md#household-context-and-allergies) for who may read them
 - `052_add_recipe_drafts` - Add `recipes.status` (`book` | `draft`, NOT NULL, database default `book`, so the existing book backfills unchanged; `create_recipe` and a meal's inline `recipe` make `draft` unless asked for `book`), `saved_to_book_at` and `origin_meal_plan_id` (no foreign key). Writes no other rows
 - `053_add_other_allergies` - Add `member_allergies.name`, the name as typed of an allergy outside the vocabulary (typed under the allergy list on Settings → Family and added with **Add**, as a ticked row of its own). Such an allergy is stored with `allergen` `other:` plus its name folded (`allergens.other_key`), so 051's one-row-per-member-and-allergen constraint still holds without a rebuild, and reads through the API as `{"allergen": "other", "name": ...}`. Purely additive and writes no rows: every existing row is a vocabulary allergen with `name` NULL
+- `054_add_recipe_start_ahead` - Add `recipes.start_ahead` (JSON list of lines) and fill it on every existing recipe with the lines its Start ahead box showed, by `recipes.find_ahead()`. Fills only a NULL, so a list somebody edited or emptied is never touched. Imports `rally.recipes` from `src/`, unlike the others: the backfill has to be the box's own code
 
 ### Running Migrations
 
@@ -741,7 +786,7 @@ rally/
 │       ├── shopping.py      # Shopping list, store, and autocomplete-suggestion API
 │       ├── recurring_todos.py # Recurring todo template CRUD API
 │       ├── meal_planner.py  # Meal plan CRUD API, plus the paged previous-meals archive
-│       ├── recipes.py       # Recipe book list, search and get (read-only)
+│       ├── recipes.py       # Recipe book and drafts: list, search, get, write, save to book
 │       ├── notes.py        # Daily Note CRUD API plus the searchable previous-notes page
 │       ├── packing_lists.py   # Packing list templates and their items (/api/packing-list-templates), bags (/api/packing-list-bags), item suggestions (/api/packing-list-items), days with their checks, own changes and order (/api/packing-list-days) and template schedules (/api/packing-list-template-schedules)
 │       ├── family.py        # Family member CRUD API
@@ -760,6 +805,7 @@ rally/
 │   ├── drag_reorder.js      # Pointer-events drag-to-reorder for grouped lists, optionally fenced to a `scope`
 │   ├── list_group.js        # listGroupHtml(): the markup for one titled group of rows (.list-group), with optional lead rows (.list-group-lead)
 │   ├── packing_lists.js        # What the packing list pages share: pack-day and progress wording (dates through dates.js), grouping by owner or bag, a day box and its entries, a JSON fetch helper
+│   ├── allergy_note.js      # allergyNoteText(): "Allergies: Emma (egg)" from allergen_warnings
 │   ├── autocomplete.js      # attachAutocomplete(): a text field's suggestion menu (Shopping item names; packing list item names and bags; a meal's recipe)
 │   ├── recurrence_form.js   # The shared repeat controls (Daily/Weekly/Monthly/Custom): rule in, rule out, read-back line
 │   ├── device_member.js     # This browser's device token, who it belongs to, and its stored answers
@@ -783,6 +829,7 @@ rally/
 │   ├── meal_planner_previous.html # Previous meals: ratings, reviews, search and paging
 │   ├── recipes.html         # The recipe book: live search, Course chips, recipes under course headings, Load more
 │   ├── recipe.html          # One recipe, rendered on the server, to cook from or print
+│   ├── recipe_form.html     # Add or edit a recipe
 │   ├── notes.html           # Notes page: one Daily Note per day, today onward
 │   ├── notes_previous.html  # Read-only, searchable archive of past Daily Notes
 │   ├── _note_edit_modal.html # Shared note add/edit modal
@@ -840,6 +887,7 @@ rally/
 │   ├── migrate_049_add_connection_acts_for.py # Migration 049: who each connection acts for, and its calendar
 │   ├── migrate_050_add_recipes.py # Migration 050: the recipe book, and dinner_plans.recipe_id
 │   ├── migrate_053_add_other_allergies.py # Migration 053: member_allergies.name, for Other allergies
+│   ├── migrate_054_add_recipe_start_ahead.py # Migration 054: recipes.start_ahead, filled with what each box showed
 │   └── run_migrations.py              # Migration runner (executes all migrations in order)
 ├── tests/                # Pytest suite (in-memory DB per test)
 │   └── visual/           # Design-system regression suite; drives real Chromium
@@ -1117,16 +1165,19 @@ rally/
   - LLM generator annotates plans with attendee/cook names for smarter reminders, and with `[Notes: …]` right after the meal name when notes are set (line breaks collapsed to spaces)
   - **Linked recipes reach the daily summary as their own `RECIPES` section** (`generate.load_meal_recipes()`), right after `MEAL PLANS`, whose lines don't change. Today's meals and those up to `RECIPE_FULL_TEXT_DAYS` (2) days out send the yield, `plan_ahead()` lines, ingredients, steps and recipe notes; later meals in the 7 days send only their `plan_ahead()` lines, and nothing when there are none. A recipe planned twice is written out once and referred to after that. The section is omitted when no meal has a recipe, and a `recipe_id` whose recipe is gone is skipped
   - **What has to start today is a schedule entry with a clock time** (`MEAL_PREP_GUIDELINE`, guideline 7): worked backward from the serving time (the meal's notes or the family context, else Breakfast 8 AM, Lunch noon, Dinner 6 PM) over every step, moved earlier, never later, around the cook's events and 30 minutes of travel either side of one away from home. Prep for a later day's meal (a marinade, a thaw) is an entry today that names the meal and its day. A free-text meal's notes count the same way. What can't fit is said in the briefing. Only durations the recipe or notes give are used
+  - **One person's allergy steps stay on the meal planner.** The summary leaves out a plain portion set aside, a topping held back, separate utensils or a label to check, unless it changes the day's plan (an earlier start, something to buy first, a different family meal), and then says so in one sentence. The judge holds it to that and never marks a summary down for leaving them out. A line in the household's own `family_context` asking for them to be mentioned works against this
   - The guideline is static and always sent, with or without a `RECIPES` section, so the system prompt stays cacheable; the recipes are in the user prompt. The judge (`evaluate_summary`) gets the same section as ground truth and marks down a required start that is missing or clashes with an event
   - **A meal can link to a recipe**: `Recipe (optional)`, after Meal Name in the shared meal modal, searches the recipe book (recipes named for the words first, then ones that only use them). The pick shows as a `.field-chip` and fills Meal Name only if it is empty; its × unlinks (`recipe_id: null`). Text nobody picked is refused under the field rather than dropped. Enter in the field or on the chip is Enter in Meal Name. `Save & Add Another` clears the recipe with the name and notes. With an empty book the page draws no field (`has_recipes`) and the modal sends no `recipe_id`
   - A linked meal has a `View recipe` link on the Meal Planner and Previous Meals; any other meal looks as it did
   - A meal may come from the recipe book: `recipe_id` links it, and every response carries `recipe` (`{id, slug, name}`, or null for a free-text meal or a recipe that is gone). `plan` may be left out of a create with a `recipe_id` and takes the recipe's name; linking on an update renames nothing. `recipe_id` uses the `UNSET` sentinel: null unlinks, absent leaves it alone. An unknown id is a 422, except the one a meal already has
   - Luxury UI matching Rally aesthetic
 - ✅ Recipe book (`/recipes`, `/recipes/{slug}`) - The family's own recipes, searchable and linked from the meal planner
-  - Recipes are the cook's own words and Rally never rewrites them. `recipes.plan_ahead()` quotes the sentences that decide when to start: `overnight` (also "2 days ahead"), `long` (a step of 60 minutes or more, high end of a range) and `thaw` (an ingredient). It computes from the text on every read, skips how often to stir ("every 30 minutes") and how long leftovers keep, and never states a time the recipe does not
-  - **Rally is the source of truth.** The old Markdown importer (and the pid1/recipes repo it read) is gone; recipes are written through the MCP tools `create_recipe`, `update_recipe`, `delete_recipe` and `save_recipe_to_book`, or inline as `recipe` on `create_meal_plan` / `update_meal_plan`
-  - **Drafts** (`recipes.status`: `book` | `draft`, migration 052): a recipe written for a meal, stored like a book recipe but left out of `/recipes`, `list_recipes` (unless `status=draft|all`) and the meal modal's picker. Saving one (`POST /api/recipes/{id}/save-to-book`) changes its status, sets `saved_to_book_at` and puts it at the end of its course; it keeps its id and slug, so linked meals stay linked. One way: to take a recipe out of the book, delete it. Deleting a meal keeps its draft (clears `origin_meal_plan_id`); deleting a recipe keeps its meals and unlinks them. `/recipes/{slug}` still opens a draft, labelled as one
-  - **No family's cookbook goes in this repository**: it is public. `seed` has six invented recipes, one linked to an upcoming dinner
+  - Recipes are the cook's own words and Rally never rewrites them. **Start ahead is a field** (`recipes.start_ahead`, a list of lines): the box, the summary and `plan_ahead` in every response show those lines and nothing else, and an empty list is no box. `recipes.find_ahead()` only fills it for a recipe written without saying (through MCP) and offers lines on the form (`POST /api/recipes/start-ahead`, not a Claude tool). Changing the text without sending `start_ahead` brings the lines that quoted it up to date and keeps the rest (`carry_ahead()`). It quotes the sentences that decide when to start: `overnight` (also "2 days ahead"), `long` (a step of 60 minutes or more, high end of a range) and `thaw` (an ingredient). It skips how often to stir ("every 30 minutes") and how long leftovers keep, and never states a time the recipe does not
+  - **Rally is the source of truth.** The old Markdown importer (and the pid1/recipes repo it read) is gone; recipes are written on `/recipes/new` and `/recipes/{slug}/edit` (`templates/recipe_form.html`), through the MCP tools `create_recipe`, `update_recipe`, `delete_recipe` and `save_recipe_to_book`, or inline as `recipe` on `create_meal_plan` / `update_meal_plan`
+  - **Drafts** (`recipes.status`: `book` | `draft`, migration 052): a recipe written for a meal, stored like a book recipe but left out of the book on `/recipes` (its `Drafts` view lists them), `list_recipes` (unless `status=draft|all`) and the meal modal's picker. Saving one (`POST /api/recipes/{id}/save-to-book`) changes its status, sets `saved_to_book_at` and puts it at the end of its course; it keeps its id and slug, so linked meals stay linked. One way: to take a recipe out of the book, delete it. Deleting a meal keeps its draft (clears `origin_meal_plan_id`); deleting a recipe keeps its meals and unlinks them. `/recipes/{slug}` opens a draft, labelled as one, with `Save to Recipe Book`
+  - **The form sends only what changed**, so a field nobody touched stays exactly as it was written. Ingredients are one per line in groups with optional names; steps are one per line, or separated by blank lines when there are any. Pasted bullets come off, and step numbers when every step has one. `unique_slug()` never gives out `new`, which is the form's address
+  - **Food that matches somebody's allergies says so beside the food**, in one line (`Allergies: Emma (egg)`): under a meal on the Meal Planner (checked against who is eating, `GET /api/meal-planner?check_allergies=true`, today on), on a recipe's page (against everyone), and once, after adding an item, on Shopping. The words come from `allergens.note_text()` and its twin `static/allergy_note.js`. Never a badge, a dialog or a block
+  - **No family's cookbook goes in this repository**: it is public. `seed` has six invented recipes in the book and one draft, each kind linked to an upcoming dinner
 - ✅ Preparedness (`/preparedness`, `/go-list`) - Emergency stock with refresh schedules, a daily Pushover digest, and a printable go list
   - Items carry a name, free-text quantity, location and notes. Quantity is deliberately *not* parsed: with no par levels or low-stock alerts in scope, an integer would be structure bought for features that are not being built and paid for on every entry
   - Refresh is one of three modes — none, a fixed date, or every N months. Month arithmetic clamps (31 Aug + 6 months is 28 Feb), reusing `recurrence.py`'s helper
@@ -1498,8 +1549,9 @@ visual suite (above) before shipping a layout change.
 - `/packing-lists` - **Packing Lists**: a `View` toggle (`By owner` / `By bag`), a `Packing: Due now` filter (hides Coming Up) and an `Items: Not packed / Packed` filter; `Due Now` (packing lists whose packing day has come) and `Coming Up` (the rest), each one day box per date from today on, each packing list in it with its pack day, progress, Edit and its items under a collapsed `View more`; and `Packing List Templates` (`Add Packing List Template`, and per template `Schedule` (repeating only), `Pause`/`Resume`, `Edit` and its items under `View more`). `Add Packing List` is the header's button: a list with its own name that includes any number of templates kept in sync, blank or starting from a copy of a template's items, on one day, with no event needed (#281). `View previous packing lists` and `Manage bags` sit in the header's meta line
 - `/packing-lists/previous` - Read-only day boxes for days before today, newest first, with the `View` toggle, server-side search and paging. Reachable only via `View previous packing lists` on `/packing-lists`, not from the nav
 - `/meal-planner/previous` - **Previous Meals**: meals from days before today, with ratings and reviews, Meal Type and Rating chips, Sort, server-side search over the meal and its review, and paging. Reachable only via `View previous meals` on `/meal-planner`, not from the nav. The one archive you can edit, so a save reloads what is loaded rather than jumping back to the first page
-- `/recipes` - **Recipes**: the recipe book, read-only. Search runs on the server while typing (name, ingredients and the rest, accents ignored), with Course chips (any of the selected), recipes under course headings in book order, a results count, and `Load more`. A row links to its recipe and shows its description, yield, and `Start ahead` when `plan_ahead` has anything. The search and chips live in the address (`?search=&course=`), so Back from a recipe finds the list as it was. An empty book has no toolbar and says how recipes get there (through Claude). Drafts are never listed here
-- `/recipes/{slug}` - One recipe, rendered on the server: course, yield, description, tags, **Start ahead** (the recipe's own words, each with its step number or `Ingredient`), ingredient groups, numbered instructions, notes. One column on a phone; ingredients beside instructions from 768px and on paper. An unknown slug is a `404`. Its text goes through `rally.markdown`, never `| safe`
+- `/recipes` - **Recipes**: the recipe book, with `Add Recipe`. Search runs on the server while typing (name, ingredients and the rest, accents ignored), with Course chips (any of the selected), recipes under course headings in book order, a results count, and `Load more`. A row links to its recipe and shows its description, yield, and `Start ahead` when `plan_ahead` has anything. The search and chips live in the address (`?search=&course=`), so Back from a recipe finds the list as it was. An empty book has no toolbar and says how to write the first. When there are drafts, `View` chips switch to them (`?view=drafts`), most recently cooked first, each with the day it is planned for
+- `/recipes/{slug}` - One recipe, rendered on the server: course, yield, description, tags, **Start ahead** (the recipe's own words, each with its step number or `Ingredient`), ingredient groups, numbered instructions, notes. One column on a phone; ingredients beside instructions from 768px and on paper. An unknown slug is a `404`. Its text goes through `rally.markdown`, never `| safe`. `Edit`, and on a draft `Save to Recipe Book`, which asks for its course
+- `/recipes/new`, `/recipes/{slug}/edit` - The recipe form: name, course, yield, description, ingredient groups, instructions, notes, tags, and `Delete` when editing. A page, not a modal, because a recipe is long. Leaving with unsaved changes asks first
 - `/settings` - Settings, family member, calendar, and followed-team management page. **Personal Defaults** is the per-person, per-device behavioral section, and everything in it is scoped to the device it is being read on: a `This device` name, a `This device belongs to` control (the device→member binding, `localStorage` only, never sent anywhere), one dropdown per family member per setting in `member_prefs.CATALOG`, and **Devices Rally remembers** — every device, its answer count, when it was last seen, and a `Forget`. Saved on change; the `PUT` carries only the setting that moved. A section saved with its own Save button says so under it (`<form>-form-message`, `role="status"`, through `sectionSaved()`) until anything in that section changes; Weather, LLM, Notifications and the modals that connect to something report through the verification modal instead. Every delete asks in the shared dialog with the name in bold (deleting a Rally calendar says its events go with it, and adds `Keep all N packing lists` / `Remove all N packing lists` radios when its events would take a list off a day nobody else uses, #361), except deleting a family member who owns a calendar or is the only one on an upcoming event: that opens `#member-delete-modal-overlay` (#361), a row per calendar they own with a select (`Choose…`, `Delete it and its N events`, `Move its events to…` for a Rally calendar, `Give it to…`) and a second select for where it goes, then `Delete N events only <name> is on` (shown when N is above zero), then the read-only `#member-delete-connections` (#380: the connections they set up, those the delete disables first, then already-disabled OAuth and token ones) and `#member-delete-alerts` (shown when they are the last access-alert recipient), then, only when the answers would take a packing list off a day nobody else uses, a `Packing lists` keep-all or remove-all choice, then `#member-delete-acts-for` (#378, read-only: `Disables "X", which acts for <name>.` / `Disables N connections that act for <name>: …`, and `… act for <name>, and will act for Everyone.` for already-disabled ones). The acts-for names come from `GET /api/connections`, fetched when the modal opens, never from the delete question, which MCP can read; a connection they set up that also acts for them is listed once, in `#member-delete-connections`, marked `also acts for <name>`. Having connections, being the last alert recipient, or a connection acting for them opens the modal too. The counts follow the answers (`GET /api/family/{id}/delete-question`, newest reply wins), and Delete stays disabled until everything shown is answered and while a count is on its way. The Family Member, Calendar and Team modals refuse what is missing under the field: a name or label, the family member, an ICS feed's URL, a CalDAV calendar's email, and its password when adding (editing keeps the stored one); the API refuses the same (`422`), a team's key outside racing included
 - `/connections` - Connections page: the MCP clients set up in advance (name, endpoint `/mcp/c/<id>`, OAuth or token, permission preset and per-tool toggles, IP allowlist with provider presets, enable / disable / revoke, and each OAuth connection's sign-ins). A token connection whose creator was deleted reads `created by a deleted member` and has no `Enable` button (#380). Each row's details begin `Acts for <name> ·` or `Acts for Everyone ·`, with the calendar's label after the name where the modal would offer a choice (#378). The modal's `Acts for` (`Choose…`, `Everyone`, each member; required, refused under the field through `requireChoice()`) follows `Signs in with` for both kinds, and `Calendar` follows it, shown only with two or more Rally calendars to pick from (the member's own, or every one grouped by owner for Everyone), refilled when `Acts for` changes. A token is shown once, in a dialog after it is created. Refused to MCP callers
 - `/styleguide` - Design system reference: every component and state rendered from the real stylesheet. Unlinked from the nav, but it ships — a styleguide that exists only in development stops matching production
@@ -1612,7 +1664,8 @@ visual suite (above) before shipping a layout change.
   - `PUT /api/meal-planner/{id}` - Update plan
   - `PUT /api/meal-planner/{id}/review` - Set or clear a past meal's rating and review
   - `DELETE /api/meal-planner/{id}` - Delete plan
-- `/api/recipes` - The recipe book, read-only (recipes arrive through the importer)
+- `/api/recipes` - The recipe book and drafts
+  - `POST /api/recipes`, `PUT /api/recipes/{id}` (only the fields sent), `DELETE /api/recipes/{id}`, `POST /api/recipes/{id}/save-to-book`
   - `GET /api/recipes?search=&course=&limit=&offset=` - `{items, has_more, total, courses}` in book order (`position`). `search` needs every word, each anywhere in the name, course, description, notes, tags or ingredients, ignoring accents; repeatable `course` ignores case. `courses` is `[{name, count}]` for the whole book whatever is filtered. Items are summaries, with `plan_ahead`
   - `GET /api/recipes/{id}` - One recipe with its `ingredients`, `steps` and `notes`
 - `/api/family` - Family member CRUD endpoints. Every response carries `notifications: {kind: bool}` — **resolved** values with the defaults already filled in, so no client has to know what the defaults are. Behavioral preferences deliberately do *not* travel here: they belong to a person *on a device*, so a member record cannot carry one without carrying every device the household has ever used

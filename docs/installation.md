@@ -55,7 +55,7 @@ Migrations are idempotent and run automatically on startup, so an upgrade needs 
 
 ## Adding recipes
 
-Rally is the only home of the family's recipes. They are written through Claude: `create_recipe` adds one to the recipe book or as a draft, `create_meal_plan` with a `recipe` writes a draft for a meal, and `save_recipe_to_book` moves a draft into the book. See [docs/mcp.md](mcp.md#recipes-and-drafts).
+Rally is the only home of the family's recipes. Write them on the Recipes page with **Add Recipe**, or through Claude: `create_recipe` adds one to the recipe book or as a draft, `create_meal_plan` with a `recipe` writes a draft for a meal, and `save_recipe_to_book` moves a draft into the book. See [docs/mcp.md](mcp.md#recipes-and-drafts).
 
 ## What lives where
 

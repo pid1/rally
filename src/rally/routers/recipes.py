@@ -27,6 +27,7 @@ from rally.schemas import (
     RecipeSaveToBook,
     RecipeSummary,
     RecipeUpdate,
+    StartAheadText,
 )
 from rally.utils.timezone import now_utc
 
@@ -80,12 +81,18 @@ def _allergies_for(db: Session, for_member: str | None) -> list[allergens.Allerg
     return [a for a in found if a.member_id == member.id]
 
 
+def _texts(recipe: Recipe) -> list[str | None]:
+    """The parts of a recipe that say what is in it."""
+    return [recipe.name, recipe.description, *recipe_text.ingredient_lines(recipe)]
+
+
 def _check(recipe: Recipe, allergies: list[allergens.Allergy] | None) -> dict:
     if allergies is None:
         return {}
-    texts = [recipe.name, recipe.description, *recipe_text.ingredient_lines(recipe)]
     return {
-        "allergen_warnings": [AllergenWarning(**w) for w in allergens.check(texts, allergies)],
+        "allergen_warnings": [
+            AllergenWarning(**w) for w in allergens.check(_texts(recipe), allergies)
+        ],
         "allergen_note": allergens.NOTE,
     }
 
@@ -98,6 +105,22 @@ def _last_meal_dates(db: Session, recipe_id: int | None = None) -> dict[int, str
     if recipe_id is not None:
         query = query.filter(MealPlan.recipe_id == recipe_id)
     return dict(query.group_by(MealPlan.recipe_id).all())
+
+
+def allergy_note(db: Session, recipe: Recipe) -> str:
+    """What the recipe's own page says about the household's allergies."""
+    return allergens.note_text(allergens.check(_texts(recipe), allergens.household(db)))
+
+
+def course_names(db: Session) -> list[str]:
+    """Every course in the book, in its order."""
+    rows = (
+        db.query(Recipe.course)
+        .filter(Recipe.status == "book", Recipe.course.isnot(None))
+        .order_by(nullslast(Recipe.position.asc()), Recipe.name)
+        .all()
+    )
+    return list(dict.fromkeys(name for (name,) in rows))
 
 
 def to_response(recipe: Recipe, last_meal: dict[int, str] | None = None) -> RecipeResponse:
@@ -181,6 +204,12 @@ def list_recipes(
     )
 
 
+@router.post("/start-ahead", response_model=list[str])
+def suggest_start_ahead(body: StartAheadText):
+    """What Rally finds to start early in the text of a recipe being written."""
+    return recipe_text.find_ahead([{"items": body.ingredients}], body.steps)
+
+
 @router.get("/{recipe_id}", response_model=RecipeResponse)
 def get_recipe(recipe_id: int, for_member: str | None = FOR_MEMBER, db: Session = Depends(get_db)):
     """Get one recipe in full: ingredients, steps, notes and what has to start early.
@@ -204,8 +233,16 @@ def _tags(values: list[str] | None) -> list[str]:
     return list(dict.fromkeys(t.strip() for t in values or [] if t and t.strip()))
 
 
+def _lines(values: list[str]) -> list[str]:
+    return [line for line in map(recipe_text.one_line, values) if line]
+
+
 def unique_slug(db: Session, name: str) -> str:
-    """The recipe's address from its name, with -2, -3 ... when it is taken."""
+    """The recipe's address from its name, with -2, -3 ... when it is taken.
+
+    ``new`` is the Add Recipe page's address, so a recipe called that takes
+    ``new-2``.
+    """
     base = recipe_text.slugify(name) or "recipe"
     taken = {
         slug
@@ -213,7 +250,7 @@ def unique_slug(db: Session, name: str) -> str:
         .filter((Recipe.slug == base) | Recipe.slug.like(f"{base}-%"))
         .all()
     }
-    if base not in taken:
+    if base not in taken and base != "new":
         return base
     n = 2
     while f"{base}-{n}" in taken:
@@ -258,6 +295,8 @@ def new_recipe(db: Session, body: RecipeCreate, origin_meal_plan_id: int | None 
         yield_text=_clean(body.yield_text),
         ingredients=[g.model_dump() for g in body.ingredients],
         steps=list(body.steps),
+        # Left out, the model fills it from the text.
+        **({} if body.start_ahead is None else {"start_ahead": _lines(body.start_ahead)}),
         notes=_clean(body.notes),
         tags=_tags(body.tags),
         status=body.status,
@@ -298,16 +337,26 @@ def update_recipe(recipe_id: int, body: RecipeUpdate, db: Session = Depends(get_
     """Change a recipe, draft or in the book. Only the fields sent change.
 
     ``ingredients`` and ``steps`` replace the whole list; what has to start
-    early (``plan_ahead``) is worked out again from them. A recipe keeps its
+    early (``plan_ahead``) follows them unless ``start_ahead`` says. A recipe keeps its
     address when renamed, so links to it still work.
     """
     recipe = _find(db, recipe_id)
     if body.name is not None:
         recipe.name = body.name.strip()
-    if body.ingredients is not None:
-        recipe.ingredients = [g.model_dump() for g in body.ingredients]
-    if body.steps is not None:
-        recipe.steps = list(body.steps)
+    ingredients = (
+        recipe.ingredients
+        if body.ingredients is None
+        else [g.model_dump() for g in body.ingredients]
+    )
+    steps = recipe.steps if body.steps is None else list(body.steps)
+    if body.start_ahead is not None:
+        recipe.start_ahead = _lines(body.start_ahead)
+    else:
+        recipe.start_ahead = recipe_text.carry_ahead(
+            [item["text"] for item in recipe_text.plan_ahead(recipe)], recipe, ingredients, steps
+        )
+    recipe.ingredients = ingredients
+    recipe.steps = steps
     if body.tags is not None:
         recipe.tags = _tags(body.tags)
     for field in ("description", "yield_text", "notes"):

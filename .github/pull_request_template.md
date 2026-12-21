@@ -26,6 +26,9 @@ there is nothing to add.
 <!--
 How the change was verified: tests added/run, coverage delta, manual checks.
 State failures honestly — if something wasn't run or is still failing, say so.
+For anything a family member uses: what was driven in a browser, on desktop
+(1440px) and phone (390px), with screenshots. See AGENTS.md, "A User-Facing
+Feature Ships With Its UI".
 -->
 
 <!-- Link the issue this resolves so it auto-closes on merge (e.g. "Closes #12"). -->

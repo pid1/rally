@@ -85,10 +85,20 @@ def _checked(db: Session, plan: MealPlan) -> MealPlanResponse:
 
 
 @router.get("", response_model=list[MealPlanResponse])
-def list_meal_plans(db: Session = Depends(get_db)):
+def list_meal_plans(
+    check_allergies: bool = Query(
+        False,
+        description="Also check each meal from today on against its attendees' food allergies "
+        "(everyone's when it has none). Matches come back as allergen_warnings.",
+    ),
+    db: Session = Depends(get_db),
+):
     """List all meal plans ordered by date then meal type."""
     plans = db.query(MealPlan).order_by(MealPlan.date.asc(), _MEAL_TYPE_ORDER).all()
-    return plans
+    if not check_allergies:
+        return plans
+    today = today_local_str(db)
+    return [_checked(db, plan) if plan.date >= today else plan for plan in plans]
 
 
 @router.post("", response_model=MealPlanResponse, status_code=201)

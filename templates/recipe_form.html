@@ -1,0 +1,372 @@
+{% extends "base.html" %}
+{% set nav_active = "recipes" %}
+{% block title %}{{ "Edit " ~ recipe.name if recipe else "Add Recipe" }}{% endblock %}
+{% block subtitle %}Recipes{% endblock %}
+
+{#- Adds a recipe to the book, or edits one, in the book or a draft. A page
+    rather than a modal: a recipe is long, is often pasted in, and is written
+    with room to read it back. -#}
+{% block content %}
+    {%- set back = "/recipes/" ~ (recipe.slug | urlencode) if recipe else "/recipes" %}
+    <div class="page stack">
+        <header class="page-header">
+            <div class="page-header-row">
+                <h2>{{ "Edit Recipe" if recipe else "Add Recipe" }}</h2>
+            </div>
+            <div class="page-header-meta">
+                <a class="link-quiet" href="{{ back }}">Back to {{ "recipe" if recipe else "recipes" }}</a>
+            </div>
+        </header>
+
+        <form id="recipe-form" autocomplete="off">
+            <div class="form-group">
+                <label for="recipe-name">Name</label>
+                <input type="text" id="recipe-name" maxlength="200" required>
+                <div class="form-message" id="recipe-name-message" role="alert" hidden></div>
+            </div>
+            <div class="form-pair">
+                <div class="form-group">
+                    <label for="recipe-course">Course{{ " (optional)" if recipe and recipe.status == "draft" }}</label>
+                    <input type="text" id="recipe-course" placeholder="e.g. Mains">
+                    {% if courses %}<small>Your courses: {{ courses | join(", ") }}. Type a new name to start another.</small>{% endif %}
+                    <div class="form-message" id="recipe-course-message" role="alert" hidden></div>
+                </div>
+                <div class="form-group">
+                    <label for="recipe-yield">Makes (optional)</label>
+                    <input type="text" id="recipe-yield" placeholder="e.g. Serves 6">
+                </div>
+            </div>
+            <div class="form-group">
+                <label for="recipe-description">Description (optional)</label>
+                <textarea id="recipe-description" class="textarea--short" rows="2"></textarea>
+            </div>
+
+            <div class="form-group">
+                <label for="ingredients-0">Ingredients</label>
+                <div id="ingredient-groups"></div>
+                <button type="button" class="btn btn--sm" id="btn-add-group">Add a Group</button>
+                <small>One ingredient per line. A group is for a part of the recipe, like the sauce.</small>
+                <div class="form-message" id="ingredients-message" role="alert" hidden></div>
+            </div>
+
+            <div class="form-group">
+                <label for="recipe-steps">Instructions</label>
+                <textarea id="recipe-steps" rows="10" aria-describedby="steps-help steps-count"></textarea>
+                <span class="form-counter" id="steps-count"></span>
+                <small id="steps-help">One step per line, or a blank line between steps when a step runs over several lines. Rally adds the numbers.</small>
+                <div class="form-message" id="steps-message" role="alert" hidden></div>
+            </div>
+
+            <div class="form-group">
+                <label for="recipe-ahead">Start ahead (optional)</label>
+                <textarea id="recipe-ahead" class="textarea--short" rows="3" placeholder="e.g. Take the butter out an hour before" aria-describedby="ahead-help"></textarea>
+                <small id="ahead-help">What has to start early, one per line. Shown in a box on the recipe, and used by the daily summary.</small>
+                <div class="ahead-found" id="ahead-found" role="status" hidden>
+                    <span>Found in this recipe:</span>
+                    <ul id="ahead-found-list"></ul>
+                    <button type="button" class="btn btn--sm" id="btn-add-ahead">Add to Start Ahead</button>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="recipe-notes">Notes (optional)</label>
+                <textarea id="recipe-notes" class="textarea--short" rows="3" placeholder="Special equipment, swaps that work"></textarea>
+            </div>
+            <div class="form-group">
+                <label for="recipe-tags">Tags (optional)</label>
+                <input type="text" id="recipe-tags" placeholder="e.g. weeknight, freezes well">
+                <small>Separate tags with commas.</small>
+            </div>
+
+            <div class="modal-actions">
+                <button type="submit" class="btn btn--primary">Save</button>
+                <a class="btn" id="btn-cancel" href="{{ back }}">Cancel</a>
+                {% if recipe %}<button type="button" class="btn modal-delete" id="btn-delete">Delete</button>{% endif %}
+            </div>
+        </form>
+    </div>
+
+    <script>
+        const recipe = {{ recipe | tojson }};
+        const BACK = {{ back | tojson }};
+        const byId = (id) => document.getElementById(id);
+        const groupsEl = byId('ingredient-groups');
+        let nextGroup = 0;
+        let leaving = false;
+
+        const refuseBlankName = requireText('recipe-name', 'recipe-name-message', "A name can't be empty.");
+
+        // ── Text to lists ──
+
+        const lines = (text) => text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+
+        // A pasted list often brings its own bullets.
+        const ingredientLines = (text) => lines(text).map(line => line.replace(/^[-*•]\s+/, '')).filter(Boolean);
+
+        // Blank lines separate the steps when there are any; otherwise each
+        // line is one. Numbers come off only when every step has one, so a
+        // step that opens "350 g flour" keeps it.
+        function parseSteps(text) {
+            const blocks = text.trim().split(/\r?\n[ \t]*\r?\n/).map(block => block.trim()).filter(Boolean);
+            const steps = blocks.length > 1 ? blocks : lines(text);
+            const numbered = /^\d+[.)]\s+/;
+            return steps.length > 1 && steps.every(step => numbered.test(step))
+                ? steps.map(step => step.replace(numbered, '')) : steps;
+        }
+
+        function stepsText(steps) {
+            // A blank line inside one step would read back as two.
+            return steps.map(step => step.replace(/\n\s*\n/g, '\n')).join('\n\n');
+        }
+
+        // ── Ingredient groups ──
+        //
+        // A plain recipe is one box with no heading. Headings appear once
+        // there is a second group, or when the only one has a name.
+
+        function addGroup({ heading = null, items = [] } = {}) {
+            const n = nextGroup++;
+            const group = document.createElement('div');
+            group.className = 'ingredient-group';
+            group.innerHTML = `
+                <div class="ingredient-group-heading">
+                    <input type="text" id="heading-${n}" aria-label="Group name" placeholder="Group name, e.g. For the sauce">
+                    <button type="button" class="btn btn--sm btn--quiet" data-remove-group>Remove</button>
+                </div>
+                <textarea id="ingredients-${n}" rows="6" aria-label="Ingredients, one per line"></textarea>`;
+            group.querySelector('input').value = heading || '';
+            group.querySelector('textarea').value = items.map(item => item.replace(/\s*\n\s*/g, ' ')).join('\n');
+            groupsEl.append(group);
+            showHeadings();
+            return group;
+        }
+
+        function showHeadings() {
+            const groups = [...groupsEl.children];
+            groups.forEach(group => {
+                group.querySelector('.ingredient-group-heading').hidden =
+                    groups.length === 1 && !group.querySelector('input').value.trim();
+            });
+        }
+
+        function readGroups() {
+            return [...groupsEl.children].map(group => ({
+                heading: group.querySelector('input').value.trim() || null,
+                items: ingredientLines(group.querySelector('textarea').value),
+            })).filter(group => group.items.length > 0);
+        }
+
+        groupsEl.addEventListener('click', async (e) => {
+            const button = e.target.closest('[data-remove-group]');
+            if (!button) return;
+            const group = button.closest('.ingredient-group');
+            const count = ingredientLines(group.querySelector('textarea').value).length;
+            if (count > 0) {
+                const name = group.querySelector('input').value.trim() || 'this group';
+                const ok = await confirmModal({
+                    title: 'Remove group',
+                    messageHtml: `Remove <strong>${escapeHtml(name)}</strong> and its ${count} ${count === 1 ? 'ingredient' : 'ingredients'}?`,
+                    confirmLabel: 'Remove',
+                });
+                if (!ok) return;
+            }
+            group.remove();
+            suggestSoon();
+            if (groupsEl.children.length === 0) addGroup();
+            showHeadings();
+            byId('btn-add-group').focus();
+        });
+        byId('btn-add-group').addEventListener('click', () => {
+            const added = addGroup();
+            added.querySelector('input').focus();
+        });
+
+        // ── The form as a recipe ──
+
+        function read() {
+            return {
+                name: byId('recipe-name').value.trim(),
+                course: byId('recipe-course').value.trim() || null,
+                yield_text: byId('recipe-yield').value.trim() || null,
+                description: byId('recipe-description').value.trim() || null,
+                ingredients: readGroups(),
+                steps: parseSteps(byId('recipe-steps').value),
+                start_ahead: lines(byId('recipe-ahead').value),
+                notes: byId('recipe-notes').value.trim() || null,
+                tags: byId('recipe-tags').value.split(',').map(tag => tag.trim()).filter(Boolean),
+            };
+        }
+
+        function showStepCount() {
+            const count = parseSteps(byId('recipe-steps').value).length;
+            byId('steps-count').textContent = count === 0 ? '' : `${count} ${count === 1 ? 'step' : 'steps'}`;
+        }
+
+        if (recipe) {
+            byId('recipe-name').value = recipe.name;
+            byId('recipe-course').value = recipe.course || '';
+            byId('recipe-yield').value = recipe.yield_text || '';
+            byId('recipe-description').value = recipe.description || '';
+            byId('recipe-steps').value = stepsText(recipe.steps);
+            byId('recipe-ahead').value = recipe.plan_ahead.map(item => item.text).join('\n');
+            byId('recipe-notes').value = recipe.notes || '';
+            byId('recipe-tags').value = recipe.tags.join(', ');
+            recipe.ingredients.forEach(addGroup);
+        }
+        if (groupsEl.children.length === 0) addGroup();
+        showStepCount();
+        const before = read();
+
+        // Only what changed is sent, so a field nobody touched is kept exactly
+        // as it was written, whatever this form would have read it as.
+        function changes() {
+            const now = read();
+            const changed = Object.fromEntries(Object.entries(now)
+                .filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key])));
+            // Start ahead is on screen, so what it says goes along with new
+            // text; left out, Rally would bring it up to date by itself.
+            if (changed.ingredients || changed.steps) changed.start_ahead = now.start_ahead;
+            return changed;
+        }
+
+        // ── Start ahead ──
+        //
+        // The field is what gets saved. Under it, what Rally finds in the text
+        // and the field does not say yet, to add with one press.
+
+        let suggested = [];
+        let suggestTimer = null;
+        let suggestSequence = 0;
+
+        async function suggestAhead() {
+            const sequence = ++suggestSequence;
+            const { ingredients, steps } = read();
+            try {
+                const response = await fetch('/api/recipes/start-ahead', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ingredients: ingredients.flatMap(g => g.items), steps }),
+                });
+                if (!response.ok) return;
+                const found = await response.json();
+                if (sequence === suggestSequence) { suggested = found; showSuggested(); }
+            } catch (_) { /* Only a suggestion: the form works without it. */ }
+        }
+
+        function newSuggestions() {
+            const said = new Set(read().start_ahead);
+            return [...new Set(suggested)].filter(line => !said.has(line));
+        }
+
+        function showSuggested() {
+            const found = newSuggestions();
+            byId('ahead-found').hidden = found.length === 0;
+            byId('ahead-found-list').innerHTML = found.map(line => `<li>${escapeHtml(line)}</li>`).join('');
+        }
+
+        byId('btn-add-ahead').addEventListener('click', () => {
+            const field = byId('recipe-ahead');
+            field.value = [...read().start_ahead, ...newSuggestions()].join('\n');
+            showSuggested();
+            field.focus();
+        });
+        byId('recipe-ahead').addEventListener('input', showSuggested);
+        const suggestSoon = () => {
+            clearTimeout(suggestTimer);
+            suggestTimer = setTimeout(suggestAhead, 400);
+        };
+        byId('recipe-steps').addEventListener('input', suggestSoon);
+        groupsEl.addEventListener('input', suggestSoon);
+        suggestAhead();
+
+        byId('recipe-steps').addEventListener('input', () => {
+            showStepCount();
+            clearFormMessage('steps-message');
+        });
+        groupsEl.addEventListener('input', () => clearFormMessage('ingredients-message'));
+        byId('recipe-course').addEventListener('input', () => clearFormMessage('recipe-course-message'));
+
+        // Every refusal is said at once, and the cursor goes to the first.
+        function refuse(now) {
+            const refused = [];
+            if (refuseBlankName()) refused.push('recipe-name');
+            if (!now.course && (!recipe || recipe.status === 'book')) {
+                showFormMessage('recipe-course-message', 'A recipe in the book needs a course.');
+                refused.push('recipe-course');
+            }
+            if (now.ingredients.length === 0) {
+                showFormMessage('ingredients-message', 'Add at least one ingredient.');
+                refused.push(groupsEl.querySelector('textarea').id);
+            }
+            if (now.steps.length === 0) {
+                showFormMessage('steps-message', 'Add at least one step.');
+                refused.push('recipe-steps');
+            }
+            if (refused.length > 0) byId(refused[0]).focus();
+            return refused.length > 0;
+        }
+
+        // The browser's own check would stop at an empty name and leave the
+        // rest unsaid, so the form checks itself.
+        byId('recipe-form').noValidate = true;
+        byId('recipe-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const now = read();
+            if (refuse(now)) return;
+            const save = e.target.querySelector('[type="submit"]');
+            save.disabled = true;
+            try {
+                const response = await fetch(recipe ? `/api/recipes/${recipe.id}` : '/api/recipes', {
+                    method: recipe ? 'PUT' : 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(recipe ? changes() : { ...now, status: 'book' }),
+                });
+                if (!response.ok) throw new Error('Failed to save recipe');
+                const saved = await response.json();
+                leaving = true;
+                window.location.assign(`/recipes/${encodeURIComponent(saved.slug)}`);
+            } catch (error) {
+                console.error('Error saving recipe:', error);
+                save.disabled = false;
+                alertModal({ messageHtml: 'Could not save this recipe. Nothing you typed is lost: please try again.' });
+            }
+        });
+
+        // ── Leaving ──
+
+        byId('btn-cancel').addEventListener('click', async (e) => {
+            if (Object.keys(changes()).length === 0) return;
+            e.preventDefault();
+            const ok = await confirmModal({
+                title: 'Discard changes',
+                messageHtml: 'Leave without saving what you typed?',
+                confirmLabel: 'Discard',
+            });
+            if (!ok) return;
+            leaving = true;
+            window.location.assign(BACK);
+        });
+        // Closing the tab or following a link: only the browser can ask here.
+        window.addEventListener('beforeunload', (e) => {
+            if (!leaving && Object.keys(changes()).length > 0) e.preventDefault();
+        });
+
+        byId('btn-delete')?.addEventListener('click', async () => {
+            const ok = await confirmModal({
+                title: 'Delete recipe',
+                messageHtml: `Delete <strong>${escapeHtml(recipe.name)}</strong> for good? Meals that used it stay on the planner.`,
+                confirmLabel: 'Delete',
+            });
+            if (!ok) return;
+            try {
+                const response = await fetch(`/api/recipes/${recipe.id}`, { method: 'DELETE' });
+                if (!response.ok && response.status !== 404) throw new Error('Failed to delete recipe');
+                leaving = true;
+                window.location.assign(recipe.status === 'draft' ? '/recipes?view=drafts' : '/recipes');
+            } catch (error) {
+                console.error('Error deleting recipe:', error);
+                alertModal({ messageHtml: 'Could not delete this recipe. Please try again.' });
+            }
+        });
+    </script>
+{% endblock %}

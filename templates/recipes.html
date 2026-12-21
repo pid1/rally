@@ -8,17 +8,29 @@
         <header class="page-header">
             <div class="page-header-row">
                 <h2>Recipes</h2>
+                <div class="page-header-actions">
+                    <a class="btn" href="/recipes/new">Add Recipe</a>
+                </div>
             </div>
         </header>
 
-        {% if not has_recipes %}
+        {% if not has_recipes and not has_drafts %}
         <div class="list-container">
-            <div class="container-empty-state">The recipe book is empty. Ask Claude to write a recipe (create_recipe), or to save one written for a meal (save_recipe_to_book).</div>
+            <div class="container-empty-state">The recipe book is empty. Click "Add Recipe" to write the first one, or ask Claude to add one for you.</div>
         </div>
         {% else %}
         <!-- The archives' toolbar, except that typing searches (ArchiveList's
              `live`), so there is no Search button. -->
         <div class="toolbar">
+            {% if has_drafts %}
+            <div class="toolbar-group">
+                <span class="toolbar-label" id="view-label">View</span>
+                <div class="filter-chips" id="view-filters" role="group" aria-labelledby="view-label">
+                    <button type="button" class="filter-chip" data-view="book">Recipe book</button>
+                    <button type="button" class="filter-chip" data-view="drafts">Drafts</button>
+                </div>
+            </div>
+            {% endif %}
             <div class="toolbar-group" id="course-group" hidden>
                 <span class="toolbar-label" id="course-label">Course</span>
                 <div class="filter-chips" id="course-filters" role="group" aria-labelledby="course-label"></div>
@@ -46,7 +58,7 @@
         {% endif %}
     </div>
 
-    {% if has_recipes %}
+    {% if has_recipes or has_drafts %}
     <script src="{{ static_url('list_group.js') }}"></script>
     <script src="{{ static_url('archive_list.js') }}"></script>
     <script>
@@ -54,12 +66,15 @@
         // returns to the list as it was left.
         const address = new URLSearchParams(window.location.search);
         const selectedCourses = new Set(address.getAll('course'));
+        // Drafts are recipes written for a meal and not saved to the book.
+        let view = address.get('view') === 'drafts' ? 'drafts' : 'book';
         let courses = [];  // [{name, count}], every course in the book, in its order
 
         function saveToAddress() {
             const params = new URLSearchParams();
             if (archive.searchTerm) params.set('search', archive.searchTerm);
             selectedCourses.forEach(name => params.append('course', name));
+            if (view === 'drafts') params.set('view', 'drafts');
             const query = params.toString();
             history.replaceState(null, '', query ? `/recipes?${query}` : '/recipes');
         }
@@ -85,6 +100,12 @@
             const facts = [];
             if (recipe.yield_text) facts.push(escapeHtml(plainText(recipe.yield_text)));
             if (recipe.plan_ahead.length > 0) facts.push('Start ahead');
+            if (recipe.status === 'draft' && recipe.last_meal_date) {
+                const today = todayLocal({{ local_timezone | tojson }});
+                const when = formatDate(recipe.last_meal_date,
+                    { weekday: true, month: 'short', year: 'unlessThisYear', today });
+                facts.unshift(`${recipe.last_meal_date >= today ? 'Planned for' : 'Last planned for'} ${escapeHtml(when)}`);
+            }
             const meta = facts.length > 0
                 ? `<div class="editable-item-meta">${facts.join(' · ')}</div>` : '';
             return `
@@ -101,6 +122,8 @@
         // Under course headings, in book order, searching or not. The count is
         // the whole course's, so it is left out when a search shows part of it.
         function recipesHtml(recipes) {
+            // Drafts come most recently cooked first, which courses would undo.
+            if (view === 'drafts') return recipes.map(recipeRowHtml).join('');
             const groups = new Map();
             recipes.forEach(recipe => {
                 const course = recipe.course || '';
@@ -128,14 +151,21 @@
             countText: (total, term) => `${total} ${total === 1 ? 'recipe' : 'recipes'}`
                 + (term ? ` for “${term}”` : '') + (selectedCourses.size > 0 ? ' (filtered)' : ''),
             render: recipesHtml,
-            emptyMessage: () => archive.searchTerm
+            emptyMessage: () => !archive.searchTerm && selectedCourses.size === 0
+                ? (view === 'drafts'
+                    ? 'No drafts. A recipe Claude writes for a meal waits here until you save it to the book.'
+                    : 'The recipe book is empty. Add a recipe, or open a draft and save it to the book.')
+                : archive.searchTerm
                 ? (selectedCourses.size > 0
                     ? 'No recipes match the current search and filters.'
                     : 'No recipes match the current search.')
                 : 'No recipes match the current filters.',
             loadingText: 'Loading recipes...',
             errorText: 'Could not load recipes. Please try again.',
-            params: (params) => selectedCourses.forEach(name => params.append('course', name)),
+            params: (params) => {
+                if (view === 'drafts') params.set('status', 'draft');
+                selectedCourses.forEach(name => params.append('course', name));
+            },
             onSearch: saveToAddress,
             onPage: (page) => {
                 // Redrawing the chips would take the focus off one just pressed.
@@ -157,6 +187,28 @@
             saveToAddress();
             archive.refresh();
         });
+
+        // View: one or the other. The courses are the view's own, so they are
+        // read again with it.
+        function markView() {
+            document.querySelectorAll('#view-filters .filter-chip').forEach(chip => {
+                const on = chip.dataset.view === view;
+                chip.classList.toggle('active', on);
+                chip.setAttribute('aria-pressed', String(on));
+            });
+        }
+        document.getElementById('view-filters')?.addEventListener('click', (e) => {
+            const chip = e.target.closest('.filter-chip');
+            if (!chip || chip.dataset.view === view) return;
+            view = chip.dataset.view;
+            courses = [];
+            selectedCourses.clear();
+            renderCourseChips();
+            markView();
+            saveToAddress();
+            archive.refresh();
+        });
+        markView();
 
         // Clear Filters leaves the search in place, as on the archives.
         document.getElementById('filter-clear').addEventListener('click', () => {

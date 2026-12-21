@@ -267,3 +267,177 @@ def test_previous_meals_link_to_the_recipe_too(page, server):
     page.wait_for_selector("#modal-overlay", state="hidden")
     meal = _meal(server, "Old chili")
     assert meal["notes"] == "Doubled" and meal["recipe"]["slug"] == "bean-chili"
+
+
+# ── Writing recipes ──────────────────────────────────────────────────────────
+
+
+@pytest.fixture(params=["desktop", "mobile"])
+def sized(request, browser):
+    """The page at each size a person writes a recipe on, a phone with touch."""
+    width, height = VIEWPORTS[request.param]
+    phone = request.param == "mobile"
+    context = browser.new_context(
+        viewport={"width": width, "height": height}, is_mobile=phone, has_touch=phone
+    )
+    errors: list[str] = []
+    opened = context.new_page()
+    opened.on("pageerror", lambda error: errors.append(str(error)))
+    opened.size = request.param
+    yield opened
+    overflow = opened.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+    context.close()
+    assert not errors
+    assert not overflow
+
+
+def test_a_recipe_is_added_edited_and_deleted(sized, server):
+    page, name = sized, f"Toast {sized.size}"
+    page.goto(f"{server}/recipes", wait_until="networkidle")
+    page.click("text=Add Recipe")
+    page.wait_for_url("**/recipes/new")
+    page.fill("#recipe-name", name)
+    page.fill("#recipe-course", "breakfast")
+    page.fill("#ingredients-0", "- Bread\n\n* Butter")
+    page.click("#btn-add-group")
+    page.fill("#heading-1", "For the top")
+    page.fill("#ingredients-1", "Jam")
+    page.fill("#recipe-steps", "1. Toast.\n2. Spread.")
+    assert page.inner_text("#steps-count") == "2 steps"
+    page.click("#recipe-form [type=submit]")
+    page.wait_for_url(f"**/recipes/toast-{page.size}")
+
+    rid = _recipe_id(server, f"toast-{page.size}")
+    saved = _api(server, f"/api/recipes/{rid}")
+    assert saved["course"] == "Breakfast" and saved["status"] == "book"
+    assert saved["ingredients"] == [
+        {"heading": None, "items": ["Bread", "Butter"]},
+        {"heading": "For the top", "items": ["Jam"]},
+    ]
+    assert saved["steps"] == ["Toast.", "Spread."]
+
+    # Only what changed is sent.
+    page.click("a.btn >> text=Edit")
+    page.wait_for_url("**/edit")
+    page.fill("#recipe-notes", "Watch it")
+    with page.expect_request(lambda r: r.method == "PUT") as sent:
+        page.click("#recipe-form [type=submit]")
+    assert json.loads(sent.value.post_data) == {"notes": "Watch it"}
+    page.wait_for_url(f"**/recipes/toast-{page.size}")
+
+    page.click("a.btn >> text=Edit")
+    page.wait_for_url("**/edit")
+    page.click("#btn-delete")
+    assert name in page.inner_text("#dialog-modal-message")
+    page.click("#btn-dialog-modal-confirm")
+    page.wait_for_url("**/recipes")
+    assert not [r for r in _api(server, "/api/recipes?search=toast")["items"] if r["id"] == rid]
+
+
+def test_a_form_missing_everything_says_so_at_once(sized, server):
+    sized.goto(f"{server}/recipes/new", wait_until="networkidle")
+    sized.click("#recipe-form [type=submit]")
+    assert sized.locator(".form-message:visible").all_text_contents() == [
+        "A name can't be empty.",
+        "A recipe in the book needs a course.",
+        "Add at least one ingredient.",
+        "Add at least one step.",
+    ]
+    assert sized.evaluate("document.activeElement.id") == "recipe-name"
+
+
+def test_a_failed_save_keeps_what_was_typed_and_leaving_asks(sized, server):
+    page = sized
+    page.goto(f"{server}/recipes/bean-chili/edit", wait_until="networkidle")
+    page.fill("#recipe-notes", "Half typed")
+    page.route("**/api/recipes/*", lambda route: route.fulfill(status=500, body="{}"))
+    page.click("#recipe-form [type=submit]")
+    page.wait_for_selector("text=Could not save this recipe.")
+    page.click("#btn-dialog-modal-confirm")
+    assert page.input_value("#recipe-notes") == "Half typed"
+    assert page.locator("#recipe-form [type=submit]").is_enabled()
+
+    page.click("#btn-cancel")
+    page.click("#btn-dialog-modal-cancel")
+    assert page.url.endswith("/edit")
+    page.click("#btn-cancel")
+    page.click("#btn-dialog-modal-confirm")
+    page.wait_for_url("**/recipes/bean-chili")
+
+
+def test_a_draft_is_found_and_saved_to_the_book(sized, server):
+    page = sized
+    draft = {
+        "name": f"Friday Soup {page.size}",
+        "ingredients": [{"heading": None, "items": ["Water"]}],
+        "steps": ["Boil."],
+    }
+    meal = {"date": FUTURE, "plan": f"Soup {page.size}", "recipe": draft}
+    slug = _api(server, "/api/meal-planner", "POST", meal)["recipe"]["slug"]
+
+    page.goto(f"{server}/recipes", wait_until="networkidle")
+    page.click("#view-filters >> text=Drafts")
+    row = page.locator("a.editable-item", has_text=draft["name"])
+    row.wait_for()
+    assert "Planned for" in row.inner_text()
+    assert not page.locator("#course-group").is_visible()
+    row.click()
+    page.wait_for_url(f"**/recipes/{slug}")
+
+    page.click("#btn-save-to-book")
+    page.click("#book-form [type=submit]")
+    page.wait_for_selector("text=A recipe in the book needs a course.")
+    page.fill("#book-course", "mains")
+    page.click("#book-form [type=submit]")
+    page.locator("#btn-save-to-book").wait_for(state="detached")
+    [saved] = _api(server, f"/api/recipes?search=friday%20{page.size}")["items"]
+    assert saved["course"] == "Mains"
+
+
+def test_food_says_who_is_allergic_beside_it(sized, server):
+    page = sized
+    everyone = _api(server, "/api/family")
+    ada = next((m for m in everyone if m["name"] == "Ada"), None) or _api(
+        server, "/api/family", "POST", {"name": "Ada"}
+    )
+    _api(
+        server,
+        f"/api/family-allergies/{ada['id']}",
+        "PUT",
+        {"allergies": [{"allergen": "egg", "criticality": "high"}]},
+    )
+    name = f"Omelet {page.size}"
+    meal = _api(server, "/api/meal-planner", "POST", {"date": FUTURE, "plan": name})
+    page.goto(f"{server}/meal-planner", wait_until="networkidle")
+    row = page.locator(f".day-box-entry[data-id='{meal['id']}']")
+    assert row.locator(".meal-allergies").inner_text() == "Allergies: Ada (egg)"
+
+    page.goto(f"{server}/shopping", wait_until="networkidle")
+    page.click("#btn-add-item")
+    page.fill("#item-name", f"Egg noodles {page.size}")
+    page.click("#item-modal-overlay .btn--primary")
+    note = page.locator("#added-allergy-note")
+    note.wait_for(state="visible")
+    assert note.inner_text() == f"Added Egg noodles {page.size}. Allergies: Ada (egg)."
+
+
+def test_start_ahead_is_a_field_with_suggestions(sized, server):
+    page = sized
+    page.goto(f"{server}/recipes/new", wait_until="networkidle")
+    page.fill("#recipe-name", f"Rye {page.size}")
+    page.fill("#recipe-course", "Breakfast")
+    page.fill("#ingredients-0", "Flour")
+    page.fill("#recipe-steps", "Rise overnight.\nBake 30 minutes.")
+    page.fill("#recipe-ahead", "Feed the starter")
+    page.wait_for_selector("#ahead-found-list >> text=Rise overnight.")
+    page.click("#btn-add-ahead")
+    assert page.input_value("#recipe-ahead") == "Feed the starter\nRise overnight."
+    assert not page.locator("#ahead-found").is_visible()
+    page.click("#recipe-form [type=submit]")
+    page.wait_for_url(f"**/recipes/rye-{page.size}")
+    rows = [" ".join(t.split()) for t in page.locator(".recipe-ahead-item").all_inner_texts()]
+    assert rows == ["Feed the starter", "Step 1 Rise overnight."]
+    # The form opens with what the box says.
+    page.click("a.btn >> text=Edit")
+    page.wait_for_url("**/edit")
+    assert page.input_value("#recipe-ahead") == "Feed the starter\nRise overnight."

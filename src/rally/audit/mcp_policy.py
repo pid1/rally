@@ -50,6 +50,11 @@ DENIED = (
         WRITES,
         "family members carry Pushover keys and the sign-in emails MCP identity is resolved by",
     ),
+    Rule(
+        r"/api/recipes/start-ahead",
+        WRITES,
+        "a helper for the recipe form; create_recipe and update_recipe do the same for Claude",
+    ),
     Rule(r"/api/devices(/.*)?", None, "device ids are the browser's own identity tokens"),
     Rule(
         r"/api/connections(/.*)?",

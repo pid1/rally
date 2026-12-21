@@ -798,10 +798,31 @@ def seed():
                 tags=["baking"],
                 position=6,
             ),
+            # Written for one upcoming dinner and not saved to the book, so the
+            # Recipes page has a draft to show.
+            Recipe(
+                slug="grilled-burgers-and-corn-on-the-cob",
+                name="Grilled burgers and corn on the cob",
+                yield_text="Serves 4",
+                ingredients=[
+                    {
+                        "heading": None,
+                        "items": ["1 1/2 pounds ground beef", "4 burger buns", "4 ears corn"],
+                    }
+                ],
+                steps=[
+                    "Shape the beef into 4 patties and season them.",
+                    "Grill the corn for 10 minutes, turning it often.",
+                    "Grill the burgers for 4 minutes a side.",
+                ],
+                tags=[],
+                status="draft",
+            ),
         ]
         db.add_all(recipes)
         db.flush()  # The linked dinner below needs its recipe's id
         chili = next(recipe for recipe in recipes if "chili" in recipe.slug)
+        burgers = next(recipe for recipe in recipes if recipe.status == "draft")
 
         meal_plans = [
             # Today: breakfast and dinner for different groups
@@ -850,12 +871,15 @@ def seed():
             MealPlan(
                 date=(today_date + timedelta(days=3)).strftime("%Y-%m-%d"),
                 meal_type="Dinner",
-                plan="Grilled burgers and corn on the cob",
+                plan=burgers.name,
+                recipe_id=burgers.id,
                 cook_id=dad.id,
             ),
         ]
         for dp in meal_plans:
             db.add(dp)
+        db.flush()
+        burgers.origin_meal_plan_id = meal_plans[-1].id
 
         # Daily Notes. Today and one upcoming day so the Notes page and the
         # dashboard card both have something in them, plus a couple of weeks of

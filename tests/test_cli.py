@@ -55,7 +55,7 @@ EXPECTED_COUNTS = {
     "todos": 8,
     "recurring_todos": 3,
     "dinner": 17,  # 7 upcoming + 10 past
-    "recipes": 6,
+    "recipes": 7,  # 6 in the book + 1 draft
     "snapshots": 1,
     "stores": 2,
     "shopping_items": 7,
@@ -182,7 +182,10 @@ def test_seed_shows_every_kind_of_planning_ahead(cli_db):
     assert all(slugify(r.name) == r.slug for r in recipes)
 
     today = today_local(SEED_TZ).isoformat()
-    [linked] = cli_db.query(MealPlan).filter(MealPlan.recipe_id.is_not(None)).all()
+    planned = cli_db.query(MealPlan).filter(MealPlan.recipe_id.is_not(None)).all()
+    [linked] = [meal for meal in planned if meal.recipe.status == "book"]
+    [drafted] = [meal for meal in planned if meal.recipe.status == "draft"]
+    assert drafted.recipe.origin_meal_plan_id == drafted.id
     assert linked.date > today
     assert linked.plan == linked.recipe.name
     assert "on LOW for 8 hours" in " ".join(linked.recipe.steps)

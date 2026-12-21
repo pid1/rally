@@ -5348,13 +5348,14 @@
     "type": "object"
    },
    "PlanAheadItem": {
-    "description": "Something in a recipe that decides when to start, in the recipe's own words.",
+    "description": "A Start ahead line: something that decides when to start.",
     "properties": {
      "kind": {
       "enum": [
        "overnight",
        "long",
-       "thaw"
+       "thaw",
+       "note"
       ],
       "title": "Kind",
       "type": "string"
@@ -6215,6 +6216,21 @@
       "description": "Special equipment and the like: what holds every time it is made.",
       "title": "Notes"
      },
+     "start_ahead": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What has to start early, one short line each, for the Start ahead box and the daily summary: \"Marinate overnight.\", \"Thaw the shrimp the night before.\" Leave it out and Rally fills it from the text (overnight, an hour or more, something thawed); an empty list means nothing.",
+      "title": "Start Ahead"
+     },
      "status": {
       "default": "draft",
       "description": "draft (the default) keeps it out of the recipe book until saved with save_recipe_to_book; book needs a course.",
@@ -6785,6 +6801,21 @@
        }
       ],
       "title": "Notes"
+     },
+     "start_ahead": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The whole Start ahead list; an empty one clears it. Left out, it is kept, except that lines quoting text you change are brought up to date.",
+      "title": "Start Ahead"
      },
      "steps": {
       "anyOf": [
@@ -7880,6 +7911,29 @@
      "times_added"
     ],
     "title": "ShoppingSuggestion",
+    "type": "object"
+   },
+   "StartAheadText": {
+    "description": "The text on the recipe form that Start ahead suggestions are found in.",
+    "properties": {
+     "ingredients": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Ingredients",
+      "type": "array"
+     },
+     "steps": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Steps",
+      "type": "array"
+     }
+    },
+    "title": "StartAheadText",
     "type": "object"
    },
    "TimeBlock": {
@@ -9613,6 +9667,20 @@
    "get": {
     "description": "Meal planner: List Meal Plans.\n\nList all meal plans ordered by date then meal type.",
     "operationId": "list_meal_plans",
+    "parameters": [
+     {
+      "description": "Also check each meal from today on against its attendees' food allergies (everyone's when it has none). Matches come back as allergen_warnings.",
+      "in": "query",
+      "name": "check_allergies",
+      "required": false,
+      "schema": {
+       "default": false,
+       "description": "Also check each meal from today on against its attendees' food allergies (everyone's when it has none). Matches come back as allergen_warnings.",
+       "title": "Check Allergies",
+       "type": "boolean"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "content": {
@@ -9627,6 +9695,16 @@
        }
       },
       "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
      }
     },
     "summary": "List Meal Plans",
@@ -14035,7 +14113,7 @@
     }
    },
    "put": {
-    "description": "Recipes: Update Recipe.\n\nChange a recipe, draft or in the book. Only the fields sent change.\n\n``ingredients`` and ``steps`` replace the whole list; what has to start\nearly (``plan_ahead``) is worked out again from them. A recipe keeps its\naddress when renamed, so links to it still work.",
+    "description": "Recipes: Update Recipe.\n\nChange a recipe, draft or in the book. Only the fields sent change.\n\n``ingredients`` and ``steps`` replace the whole list; what has to start\nearly (``plan_ahead``) follows them unless ``start_ahead`` says. A recipe keeps its\naddress when renamed, so links to it still work.",
     "operationId": "update_recipe",
     "parameters": [
      {

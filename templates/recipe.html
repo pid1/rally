@@ -10,19 +10,24 @@
         <header class="page-header">
             <div class="page-header-row">
                 <h2 class="recipe-title">{{ recipe.name }}</h2>
+                <div class="page-header-actions">
+                    {% if recipe.status == "draft" %}<button type="button" class="btn" id="btn-save-to-book">Save to Recipe Book</button>{% endif %}
+                    <a class="btn" href="/recipes/{{ recipe.slug | urlencode }}/edit">Edit</a>
+                </div>
             </div>
             <div class="page-header-meta">
-                <a class="link-quiet" href="/recipes">Back to recipes</a>
+                <a class="link-quiet" href="/recipes{{ "?view=drafts" if recipe.status == "draft" }}">Back to {{ "drafts" if recipe.status == "draft" else "recipes" }}</a>
             </div>
         </header>
 
         {%- set facts = [recipe.course, recipe.yield_text] | select | list %}
-        {% if recipe.description or facts or recipe.tags or recipe.status == "draft" %}
+        {% if recipe.description or facts or recipe.tags or allergy_note or recipe.status == "draft" %}
         <div class="recipe-intro">
             {% if recipe.status == "draft" %}<div class="recipe-facts">Draft: written for a meal, not in the recipe book yet</div>{% endif %}
             {% if recipe.description %}<div class="rich-text">{{ rich(recipe.description) }}</div>{% endif %}
             {% if facts %}<div class="recipe-facts">{% for fact in facts %}{{ inline(fact) }}{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
             {% if recipe.tags %}<div class="recipe-facts">Tags: {{ recipe.tags | join(", ") }}</div>{% endif %}
+            {% if allergy_note %}<div class="recipe-facts" id="recipe-allergies">{{ allergy_note }}</div>{% endif %}
         </div>
         {% endif %}
 
@@ -32,7 +37,7 @@
             <ul role="list">
                 {% for item in recipe.plan_ahead %}
                 <li class="recipe-ahead-item">
-                    <span class="recipe-ahead-where">{{ "Step %d" % item.step if item.step else "Ingredient" }}</span>
+                    <span class="recipe-ahead-where">{{ "Step %d" % item.step if item.step else ("Ingredient" if item.kind == "thaw") }}</span>
                     <span class="recipe-ahead-text">{{ inline(item.text) }}</span>
                 </li>
                 {% endfor %}
@@ -73,4 +78,58 @@
         </section>
         {% endif %}
     </article>
+
+    {% if recipe.status == "draft" %}
+    <div class="modal-overlay" id="book-modal-overlay">
+        <div class="modal-content">
+            <h3>Save to Recipe Book</h3>
+            <div class="modal-scroll">
+            <div class="modal-body">
+            <form id="book-form">
+                <div class="form-group">
+                    <label for="book-course">Course</label>
+                    <input type="text" id="book-course" value="{{ recipe.course or '' }}" required autocomplete="off">
+                    {% if courses %}<small>Your courses: {{ courses | join(", ") }}. Type a new name to start another.</small>{% endif %}
+                    <div class="form-message" id="book-course-message" role="alert" hidden></div>
+                </div>
+                <div class="modal-actions">
+                    <button type="submit" class="btn btn--primary">Save</button>
+                    <button type="button" class="btn" id="btn-book-cancel">Cancel</button>
+                </div>
+            </form>
+            </div>
+            </div>
+        </div>
+    </div>
+    <script>
+        const refuseNoCourse = requireText('book-course', 'book-course-message', 'A recipe in the book needs a course.');
+        const bookOverlay = document.getElementById('book-modal-overlay');
+        const closeBook = () => hideModalOverlay('book-modal-overlay');
+
+        document.getElementById('btn-save-to-book').addEventListener('click', () => {
+            clearFormMessages('book-modal-overlay');
+            showModalOverlay('book-modal-overlay');
+            document.getElementById('book-course').focus();
+        });
+        document.getElementById('btn-book-cancel').addEventListener('click', closeBook);
+        bookOverlay.addEventListener('click', (e) => { if (e.target === bookOverlay) closeBook(); });
+        document.getElementById('book-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (refuseNoCourse()) return;
+            try {
+                const response = await fetch('/api/recipes/{{ recipe.id }}/save-to-book', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ course: document.getElementById('book-course').value }),
+                });
+                // 409: somebody else saved it first, which is what was wanted.
+                if (!response.ok && response.status !== 409) throw new Error('Failed to save to the book');
+                window.location.reload();
+            } catch (error) {
+                console.error('Error saving to the recipe book:', error);
+                alertModal({ messageHtml: 'Could not save this to the recipe book. Please try again.' });
+            }
+        });
+    </script>
+    {% endif %}
 {% endblock %}

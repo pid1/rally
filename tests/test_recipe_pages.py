@@ -36,10 +36,10 @@ def chili(db_session):
     return recipe
 
 
-def test_an_empty_book_says_how_recipes_get_there(client):
+def test_an_empty_book_says_how_to_start(client):
     html = client.get("/recipes").text
     assert "The recipe book is empty." in html
-    assert "save_recipe_to_book" in html
+    assert 'href="/recipes/new"' in html
     # Nothing to search or filter, so no controls that would do nothing.
     assert 'class="toolbar"' not in html
     assert "/static/archive_list.js" not in html
@@ -47,16 +47,16 @@ def test_an_empty_book_says_how_recipes_get_there(client):
 
 def test_the_list_page_searches_and_filters_on_the_server(client, chili):
     html = client.get("/recipes").text
-    assert "The recipe book is empty." not in html
+    assert 'class="container-empty-state"' not in html
     assert 'id="search-input"' in html and 'id="course-filters"' in html
     assert "endpoint: '/api/recipes'" in html
     assert 'id="btn-load-more"' in html
 
 
-def test_the_recipe_book_is_read_only(client, chili):
-    for path in ("/recipes", "/recipes/bean-chili"):
-        html = client.get(path).text
-        assert not re.search(r">\s*(?:Edit|Delete|Add Recipe|Save)\s*<", html), path
+def test_recipes_can_be_added_and_edited_from_where_they_are_read(client, chili):
+    assert 'href="/recipes/new">Add Recipe</a>' in client.get("/recipes").text
+    assert 'href="/recipes/bean-chili/edit">Edit</a>' in client.get("/recipes/bean-chili").text
+    assert 'id="btn-delete">Delete</button>' in client.get("/recipes/bean-chili/edit").text
 
 
 def test_a_recipe_page_holds_the_whole_recipe(client, chili):
