@@ -147,8 +147,8 @@ Raw grays stay as private primitives; everything else references a role. Every t
 --space-5: 1.5rem;   --space-6: 2rem;     --space-7: 3rem;     --space-8: 4rem;
 
 /* type — six steps, replacing 17 declared sizes */
---text-xs: 0.75rem;  --text-sm: 0.875rem; --text-base: 1rem;
---text-lg: 1.25rem;  --text-xl: 1.5rem;   --text-display: 3rem;
+--text-xs: 0.875rem; --text-sm: 1rem;     --text-base: 1.125rem;
+--text-lg: 1.375rem; --text-xl: 1.875rem; --text-display: 3rem;   /* xl is 1.5rem below 768px */
 
 /* color by role, not appearance */
 --ink: #1a1a1a;          /* primary text, strong rules   */
@@ -199,7 +199,7 @@ Headings are uppercase, with one exception (#334): a modal heading that is **ent
 
 The button family collapsed from nine ad hoc classes (`.btn-add`, `.btn-primary`, `.btn-save`, `.btn-cancel`, `.btn-edit`, `.btn-delete`, `.btn-ghost`, `.btn-load-more`, `.filter-clear`) to `.btn` plus three modifiers: `--primary`, `--quiet`, `--sm`. Save is now the same control everywhere it appears, including on Settings, where it used to be two different sizes on one page (D1).
 
-A button's role is named by its modifier, never by the absence of one (#272). Plain `.btn` is the outlined button every action uses: `--surface` with an `--ink` border at rest, `--surface-sunken` on hover. `.btn--primary` is filled (`--ink`, with `--inverse` text) and marks the one button that commits a form or a modal: every full-size `Save`, the modal commits `Resync`, `Update schedule`, `Change Version`, `Save Review` and the calendar's scope confirm, and the shared dialog's confirm and `OK`. Hovered, it keeps its fill and gains the ring the chosen member swatch wears (a 2px `--surface` gap, then a 1px `--ink` line), lighter than the `:focus-visible` ring so hover and focus stay distinguishable. Disabled, it keeps a faded `--ink-subtle` fill, white on which is still AA (4.54:1). The old `--secondary`, which would now look exactly like plain `.btn`, is retired. A compact `Save` in a Manage row is not the modal's commit and stays plain.
+A button's role is named by its modifier, never by the absence of one (#272). Plain `.btn` is the outlined button every action uses: `--surface` with an `--ink` border at rest, `--surface-sunken` on hover. `.btn--primary` is filled (`--ink`, with `--inverse` text) and marks the one button that commits a form or a modal: every full-size `Save`, the modal commits `Resync`, `Update schedule`, `Change Version`, `Save Review` and the calendar's scope confirm, and the shared dialog's confirm and `OK`. It is also the page's own Add button (`Add Meal`), one to a page, in its `.page-header`. Hovered, it keeps its fill and gains the ring the chosen member swatch wears (a 2px `--surface` gap, then a 1px `--ink` line), lighter than the `:focus-visible` ring so hover and focus stay distinguishable. Disabled, it keeps a faded `--ink-subtle` fill, white on which is still AA (4.54:1). The old `--secondary`, which would now look exactly like plain `.btn`, is retired. A compact `Save` in a Manage row is not the modal's commit and stays plain.
 
 Everything focusable shows a ring: one `:focus-visible` rule in the base layer, and no component may switch it off (E1). Hit areas are ≥44px wherever a finger is likely — keyed off `(pointer: coarse)` as well as width, because the wall tablet is a coarse pointer at desktop size (E2).
 
@@ -213,7 +213,7 @@ Several components are named for what they are rather than for the page that int
 
 `.list-row` is the `.editable-item` box for a row that cannot be acted on, with no hover, since nothing happens under the pointer: an audit event. It takes the `.editable-item-*` parts for its content. `.tag` (formerly both `.history-current-badge` and `.audit-badge`, the same rule under two names) is a word worth a second look in a bordered box: Version History's `Current`, a connection's status, an audit event's `failure`; `.tag--strong` is the same tag inverted, for a denial or a disabled connection (#372).
 
-`.day-box` (formerly `.meal-day`) is one day's plans read like a menu: each plan is a `.day-box-entry` (formerly `.meal-day-meal`) stacked inside it, and the date is stated once, as the box's `.date-label` footer. The Meal Planner's meals and the Packing Lists page's packing lists. `.day-box--divided` adds an inset hairline between entries; only Packing Lists uses it so far, and the Meal Planner could take it later. On the Meal Planner each meal type is stated once, as a course (#374): an `h4` with `.list-group-header--centered`, the group heading's name centered between two subtle hairlines, heads that type's entries, every course headed even when it has one meal, so the box reads like a prix fixe menu. `.item-mark` is a muted note on a row about how it differs, `(changed)` on a template item a packing list has edited for itself (a list's own items are its own, so they carry none), `.item-source` is a muted note after a template item's name saying which template it comes from, `⧉ Dad's Overnight Bag`, on a list that mixes templates or has items of its own (#281), and `.is-read-only` is a row that cannot be acted on: an archived day's items, grayed whether packed or not.
+`.day-box` (formerly `.meal-day`) is one day's plans read like a menu: each plan is a `.day-box-entry` (formerly `.meal-day-meal`) stacked inside it, and the date is stated once, as the box's heading (`h3.date-label.date-label--heading`). The Meal Planner's meals and the Packing Lists page's packing lists. `.day-box--divided` adds an inset hairline between entries; only Packing Lists uses it so far, and the Meal Planner could take it later. On the Meal Planner each meal type is stated once, as a course (#374): an `h4.course-heading` heads that type's entries, every course headed even when it has one meal, so the box reads like a prix fixe menu. `.day-box--menu` sets the course small in a column of its own beside its dishes, over them on a phone. `.item-mark` is a muted note on a row about how it differs, `(changed)` on a template item a packing list has edited for itself (a list's own items are its own, so they carry none), `.item-source` is a muted note after a template item's name saying which template it comes from, `⧉ Dad's Overnight Bag`, on a list that mixes templates or has items of its own (#281), and `.is-read-only` is a row that cannot be acted on: an archived day's items, grayed whether packed or not.
 
 `.disclosure` is part of a row kept folded away until asked for: a native `<details>` whose summary reads like `.link-quiet` at a full target height, with no underline, and `.disclosure-more` / `.disclosure-less` as the words it swaps when it opens. A packing list's day entry and its template row each hold their items in one. Inside it, each of the packing list's groups folds too: `listGroupHtml({ collapsible: true })` writes the `.list-group` as a `<details>` with the modifier `.list-group--collapsible`, whose `<summary>` is the `.list-group-header`, so the whole header row is the toggle, a full target tall, with the same caret. The count stays in the header, so a folded group still says how far along it is. A list's groups start folded, except a lone one: when only one group is drawn it is drawn open, since opening the list already said which group was wanted (`groupIsOpen()` in `static/packing_lists.js`). Rows that head a group without being part of its order — a person's bags, above their items — are `.list-group-lead`, written by `listGroupHtml({ leadHtml })` between the header and the `.list-container`. They cannot go in the list: `drag_reorder.js` holds dragged rows above the first row in a list it cannot drag, so a non-draggable row at the top would trap everything above it. The repeat controls shared by Recurring Tasks and packing list schedules are a partial, `templates/_recurrence_fields.html`, driven by `static/recurrence_form.js`. `Start from` (`Blank list` or a copy of a template, with the select of templates under it) is a second partial, `templates/_start_from_fields.html`, shared by Add Packing List and Add Packing List Template. A packing list's `Includes` (the templates it includes, kept in sync: a `.picked-list` of `.manage-row`s with a quiet `Remove`, then a select that includes whatever is picked) is a third, `templates/_includes_fields.html`, shared by Add and Edit Packing List.
 
@@ -233,7 +233,7 @@ The one deliberate shape change.
 
 - Label placement is explicit — **stacked below 768px, inline at and above it** — rather than emergent from flex wrapping. Chip count no longer affects layout (B1).
 - The toolbar is **one grid**, not one grid per group: `display: contents` promotes each group's label and control into it, so every label shares a column and every control starts at the same x.
-- **"Clear Filters" has a fixed slot**, rendered by the toolbar as its last block. It sits at an identical position on all six pages at every width (B2).
+- **"Clear Filters" has a fixed slot**, rendered by the toolbar as its last block. It sits at an identical position on every page at every width (B2), and shows only while there is something to clear.
 - **"Manage stores" moved out of the filter bar** to the page header, where its consequence matches its position (B3).
 - **A text or date field is the same box as a select** (`input.toolbar-control`): border, `--target-min` height, body font and size. Field styles otherwise live only in `.form-group`, so a toolbar field used to fall back to the browser's own (#372).
 - **A toolbar that filters on a button** puts it in `.toolbar-submit`, a row of its own above the reset slot, so the reset slot still holds `Clear Filters` alone. Only the Audit Log does, since each of its changes is a server query.
@@ -304,9 +304,28 @@ uv run pytest tests/visual -v
 | Modals missing the scroll chassis | 6 of 11 | 0 |
 | Duplicate rule blocks | 4 | 0, enforced |
 
+## The December 2026 pass
+
+A second pass, against [Impeccable](https://impeccable.style)'s guidance for product interfaces and the parts of [Taste](https://tasteskill.dev) that are about dashboards. The identity stayed: serif, monochrome, hairlines. What changed is hierarchy, legibility and what is in the way.
+
+| Was | Now | Why |
+|---|---|---|
+| Each page named itself three times: wordmark block, subtitle, `h2` | A slim wordmark line and the `h2` | One title per page; content starts higher |
+| Type from 12px, body 16px | Every step a size up, about 1.2 apart | Crimson Text has a small x-height and is read from across a kitchen |
+| A box around every row, often inside another box | Hairlines | Nested boxes; more rows to a screen |
+| An outlined `Edit` on every row, an outlined `Add` on the page | Row actions as underlined text, `Add` filled | One main action |
+| Descriptions in small muted italic | Upright, 70ch at most | Legibility and measure |
+| Dates under what they date | Dates over it, in the markup too | Read first, heard first |
+| Finished rows at 60% opacity, about 2.5:1 | Struck through in `--ink-subtle`, 4.54:1 | Contrast |
+| `Clear Filters` always there | There when a filter is on | No control that does nothing |
+| Settings: 17 open sections, over 10,000px | Three groups of folded rows, each saying what is in it | Find, then open |
+| Phone menu floating over the last rows | In a bar that stays at the top | It covered `Edit` |
+
+Not taken: load animations, photographs and page sections (both guides aim those at marketing sites), and any second typeface.
+
 ## Non-goals
 
-- **No redesign.** The serif, monochrome, editorial identity is the point of Rally and did not change. Every change here applies it consistently.
+- **No redesign.** (Of the first pass. The one above changed more.) The serif, monochrome, editorial identity is the point of Rally and did not change. Every change here applies it consistently.
 - **No CSS framework, no build step, no JS framework.** Plain CSS with custom properties, matching how the app is written.
 - **No dark mode.** Role-based tokens make it possible later; shipping it was not part of this.
 

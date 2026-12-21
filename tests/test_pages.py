@@ -120,7 +120,9 @@ def test_both_calendar_pages_offer_add_event_in_the_header(client, path):
     html = client.get(path).text
     actions = re.search(r'<div class="page-header-actions">(.*?)</div>', html, re.S)
     assert actions
-    assert '<button class="btn" id="btn-add-event">Add Event</button>' in actions.group(1)
+    assert (
+        '<button class="btn btn--primary" id="btn-add-event">Add Event</button>' in actions.group(1)
+    )
 
 
 def test_saved_event_message_is_shared_by_both_calendar_pages(client):

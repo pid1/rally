@@ -251,18 +251,18 @@ def test_a_days_packing_lists_share_one_box_dated_once(browser, live_server, pac
             "Browser test other ⧉",
             "Browser test trip ⧉",
         ]
-        # The date is the box's, stated once as its footer; each packing list
+        # The date is the box's, stated once as its heading; each packing list
         # says when to pack it instead.
         assert box.locator(":scope > .date-label").count() == 1
-        last = box.locator(":scope > *").last
-        assert last.evaluate("el => el.classList.contains('date-label')")
+        first = box.locator(":scope > *").first
+        assert first.evaluate("el => el.classList.contains('date-label')")
         packs = box.locator(
             ":scope > [data-day-card] .editable-item-meta"
             ":not(.packing-list-progress):not(.packing-list-bag-progress)"
         )
         assert set(packs.all_inner_texts()) == {"Pack the day of"}
         # A subtle hairline, inset to the entries' padding, sits between the
-        # two packing lists and above neither the first nor the footer.
+        # two packing lists and not above the first.
         lines = box.evaluate(
             """box => [...box.querySelectorAll(':scope > [data-day-card]')].map(entry => {
                 const line = getComputedStyle(entry, '::before');
@@ -745,8 +745,8 @@ def test_the_view_switch_groups_every_packing_list_by_owner_or_by_bag(
         # The day cards regroup with it.
         day = open_card(page, packing_list["days"][0]["id"])
         assert list(sections(day)) == [BAG, "No bag"]
-        # It is a view, not a filter: Clear Filters leaves it alone.
-        page.click("#filter-clear")
+        # It is a view, not a filter: there is nothing to clear.
+        assert not page.locator("#filter-clear").is_visible()
         assert page.get_attribute('#view-chips [data-view="bag"]', "aria-pressed") == "true"
     finally:
         context.close()
@@ -1797,7 +1797,8 @@ def test_the_archive_shows_what_was_packed_and_cannot_change_it(browser, live_se
         # its packed items are still muted row by row.
         assert first.evaluate("el => getComputedStyle(el).opacity") == "1"
         packed = first.locator(".list-group .editable-item.completed").first
-        assert packed.evaluate("el => getComputedStyle(el).opacity") == "0.6"
+        muted = "el => getComputedStyle(el.querySelector('.editable-item-title')).color"
+        assert packed.evaluate(muted) == "rgb(118, 118, 118)"  # --ink-subtle
 
         # An unpacked item there is grayed the same way: nothing on a past
         # day can be checked off, packed or not.
@@ -1805,7 +1806,7 @@ def test_the_archive_shows_what_was_packed_and_cannot_change_it(browser, live_se
         disclosure(beach).click()
         open_groups(beach)
         unpacked = beach.locator(".list-group .editable-item:not(.completed)").first
-        assert unpacked.evaluate("el => getComputedStyle(el).opacity") == "0.6"
+        assert unpacked.evaluate(muted) == "rgb(102, 102, 102)"  # --ink-muted
         assert unpacked.locator("input[type=checkbox]").is_disabled()
 
         page.fill("#search-input", "no such packing list")

@@ -41,13 +41,13 @@
     <script src="{{ static_url('action_menu.js') }}"></script>
     {% block head %}{% endblock %}
 </head>
-<body>
+{#- The Dashboard's masthead is its title; every other page names itself. -#}
+<body class="{{ 'is-dashboard' if nav_active == 'dashboard' else 'is-inner' }}">
     <header class="header">
         <h1>Rally</h1>
         {% block header_subtitle %}<div class="subtitle">{% block subtitle %}{% endblock %}</div>{% endblock %}
-        {#- One button, placed by the stylesheet: at the header's right edge on
-            768px and wider, floating in a box in the bottom-right corner below
-            that. -#}
+        {#- One button, placed by the stylesheet: at the header's right edge, which
+            on a phone is a bar that stays at the top. -#}
         <button type="button" class="menu-button" aria-label="Open menu"
                 aria-controls="site-sidebar" aria-expanded="false" data-sidebar-toggle>
             <svg class="menu-button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">

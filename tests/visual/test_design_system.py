@@ -1337,3 +1337,60 @@ def test_an_all_day_event_spans_every_column_it_covers(browser, live_server):
         assert not result["blocks"], "an all-day event must not enter the time axis"
     finally:
         context.close()
+
+
+def test_clear_filters_shows_only_with_something_to_clear(browser, live_server):
+    """A reset with nothing to reset is a control that does nothing."""
+    context, page = _open(browser, live_server, "/meal-planner")
+    try:
+        reset = page.locator("#filter-clear")
+        assert not reset.is_visible()
+        page.click("#meal-type-filters >> text=Dinner")
+        assert reset.is_visible()
+        reset.click()
+        assert not reset.is_visible()
+        # A View chip is always on, so it is not something to clear.
+        page.goto(f"{live_server}/packing-lists", wait_until="networkidle")
+        assert page.locator("#view-chips .active").count() == 1
+        assert not reset.is_visible()
+        # Preparedness clears its search too.
+        page.goto(f"{live_server}/preparedness", wait_until="networkidle")
+        page.fill("#search-input", "water")
+        assert reset.is_visible()
+    finally:
+        context.close()
+
+
+def test_settings_sections_fold_and_open_from_an_address(browser, live_server):
+    context, page = _open(browser, live_server, "/settings")
+    try:
+        opened = ".settings-section[open]"
+        assert page.locator(opened).count() == 0
+        page.click("#section-calendars > summary")
+        assert page.locator("#btn-add-calendar").is_visible()
+        assert page.url.endswith("#section-calendars")
+        page.reload(wait_until="networkidle")
+        assert page.locator(opened).count() == 1
+        page.click("#btn-open-all")
+        assert page.locator(opened).count() == page.locator(".settings-section").count()
+        assert page.inner_text("#btn-open-all") == "Close all"
+        page.click("#btn-open-all")
+        assert page.locator(opened).count() == 0
+    finally:
+        context.close()
+
+
+def test_the_phone_menu_never_covers_the_page(browser, live_server):
+    """It floated over the bottom-right corner, on top of a row's Edit."""
+    context = browser.new_context(
+        viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True
+    )
+    page = context.new_page()
+    try:
+        page.goto(f"{live_server}/todo", wait_until="networkidle")
+        page.evaluate("window.scrollTo(0, 600)")
+        button, header = page.locator(".menu-button"), page.locator(".header")
+        assert button.is_visible() and header.bounding_box()["y"] == 0
+        assert button.bounding_box()["y"] < header.bounding_box()["height"]
+    finally:
+        context.close()

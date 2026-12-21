@@ -32,7 +32,7 @@ def _context(browser, viewport: str):
 
 def _settings(context, live_server):
     page = context.new_page()
-    page.goto(live_server + "/settings", wait_until="networkidle")
+    page.goto(live_server + "/settings#all", wait_until="networkidle")
     page.wait_for_selector("#member-prefs-list .editable-item")
     return page
 

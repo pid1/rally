@@ -9,7 +9,7 @@
             <div class="page-header-row">
                 <h2>Meal Planner</h2>
                 <div class="page-header-actions">
-                    <button class="btn" id="btn-add-meal">Add Meal</button>
+                    <button class="btn btn--primary" id="btn-add-meal">Add Meal</button>
                 </div>
             </div>
             <div class="page-header-meta">
@@ -144,15 +144,15 @@
             });
 
             container.innerHTML = days.map(day => `
-                <section class="day-box">
+                <section class="day-box day-box--menu">
+                    <h3 class="date-label date-label--heading">${escapeHtml(mealDateLabel(day.date))}</h3>
                     ${renderCourses(day.meals)}
-                    <div class="date-label">${escapeHtml(mealDateLabel(day.date))}</div>
                 </section>
             `).join('');
         }
 
         // A day's meals as courses, the way a prix fixe menu reads (#374): each
-        // meal type is stated once, as a centered heading over its meals, and
+        // meal type is stated once, as a heading for its meals, and
         // every course is headed, even one with a single meal. Meals arrive
         // sorted by meal type, so one pass groups them, as days are grouped
         // above. A course filtered down to nothing is never started.
@@ -166,18 +166,10 @@
             }).join('');
         }
 
-        // The group heading from Packing Lists and Shopping, centered between
-        // two hairlines. A real heading, under the page's h2, so a screen
-        // reader can move from course to course; the hairlines are hidden from
-        // it, so it hears only the course.
+        // A course, small in a column of its own beside its dishes. A real
+        // heading, under the day's, so a screen reader can move between them.
         function courseHeadingHtml(type) {
-            return `
-                <h4 class="list-group-header list-group-header--centered">
-                    <span class="list-group-rule" aria-hidden="true"></span>
-                    <span class="list-group-name">${escapeHtml(type)}</span>
-                    <span class="list-group-rule" aria-hidden="true"></span>
-                </h4>
-            `;
+            return `<h4 class="course-heading">${escapeHtml(type)}</h4>`;
         }
 
         // One meal inside a day box. The date is the box's to state and the

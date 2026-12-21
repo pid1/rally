@@ -15,7 +15,7 @@ def test_the_bottom_fade_covers_the_whole_scroll_box(browser, live_server):
     context = browser.new_context(viewport=VIEWPORT)
     page = context.new_page()
     try:
-        page.goto(f"{live_server}/settings", wait_until="networkidle")
+        page.goto(f"{live_server}/settings#all", wait_until="networkidle")
         page.evaluate("() => openAddCalendarModal()")
         page.select_option("#calendar-type", "caldav_google")
         page.wait_for_selector("#calendar-modal-overlay .modal-scroll[data-overflow-bottom]")

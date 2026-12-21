@@ -812,7 +812,7 @@ SHOTS: tuple[Shot, ...] = (
     ),
     Shot(
         "packing-lists-settings",
-        "/settings",
+        "/settings#all",
         width=1440,
         scale=1,
         element="#packing-lists-form",
@@ -825,7 +825,7 @@ SHOTS: tuple[Shot, ...] = (
     Shot("preparedness-mobile", "/preparedness", width=390, height=844, scale=1),
     Shot(
         "preparedness-settings",
-        "/settings",
+        "/settings#all",
         width=1440,
         scale=1,
         element="#preparedness-form",
@@ -834,12 +834,12 @@ SHOTS: tuple[Shot, ...] = (
     # Modals and sections — cropped to the component.
     Shot(
         "settings-member-pushover",
-        "/settings",
+        "/settings#all",
         scale=1,
         element="#member-modal-overlay .modal-content",
         setup=_open_member_modal,
     ),
-    Shot("settings-notifications", "/settings", scale=1, element="#notification-overview"),
+    Shot("settings-notifications", "/settings#all", scale=1, element="#notification-overview"),
     # Per-device behavioral defaults: the editor, then the same person's
     # calendar on three of their devices. The laptop and the kitchen display
     # are both captured at 1440 on purpose — two devices of identical width
@@ -848,7 +848,7 @@ SHOTS: tuple[Shot, ...] = (
     # old behavior.
     Shot(
         "settings-personal-defaults",
-        "/settings",
+        "/settings#all",
         scale=1,
         element="#personal-defaults",
         device="laptop",

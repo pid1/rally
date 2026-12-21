@@ -26,11 +26,11 @@
     --space-8: 4rem;     /* 64px */
 
     /* Type — six steps. 1 / 1.25 / 1.5 carry the three heading levels. */
-    --text-xs: 0.75rem;
-    --text-sm: 0.875rem;
-    --text-base: 1rem;
-    --text-lg: 1.25rem;
-    --text-xl: 1.5rem;
+    --text-xs: 0.875rem;
+    --text-sm: 1rem;
+    --text-base: 1.125rem;
+    --text-lg: 1.375rem;
+    --text-xl: 1.875rem;
     --text-display: 3rem;
 
     --tracking-normal: 0.02em;
@@ -39,7 +39,7 @@
     --tracking-widest: 0.15em;
 
     --leading-tight: 1.3;
-    --leading-normal: 1.7;
+    --leading-normal: 1.55;
 
     /* Color by role. Grays stay private primitives below. */
     --ink: #1a1a1a;          /* primary text, strong rules          */
@@ -106,6 +106,7 @@
         --target-min: 2.75rem;
         --page-pad-x: var(--space-4);
         --page-pad-y: var(--space-5);
+        --text-xl: 1.5rem;
     }
 }
 
@@ -151,6 +152,16 @@ h1, h2, h3 {
 h1 { font-size: var(--text-display); font-weight: 400; }
 h2 { font-size: var(--text-xl); }
 h3 { font-size: var(--text-lg); }
+
+::selection {
+    background: var(--ink);
+    color: var(--inverse);
+}
+
+input,
+textarea {
+    caret-color: var(--ink);
+}
 
 /* One visible focus treatment for everything. Individual components must not
    set `outline: none` — an invisible focus state is the bug this replaces. */
@@ -203,6 +214,11 @@ h3 { font-size: var(--text-lg); }
     margin-top: var(--space-6);
 }
 
+/* Closer than the stack's own rhythm: the title and what it titles. */
+.stack > .page-header + * {
+    margin-top: var(--space-5);
+}
+
 /* Page title, its actions, and any secondary links, as one block with defined
    internal spacing. These used to be loose siblings, so the gap between the
    title rule and the toolbar came out at 32, 61 or 92px by accident. The block
@@ -214,7 +230,7 @@ h3 { font-size: var(--text-lg); }
     justify-content: space-between;
     align-items: center;
     gap: var(--space-3);
-    padding-bottom: var(--space-4);
+    padding-bottom: var(--space-3);
     border-bottom: 1px solid var(--ink);
 }
 
@@ -231,7 +247,7 @@ h3 { font-size: var(--text-lg); }
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--space-2) var(--space-4);
-    margin-top: var(--space-4);
+    margin-top: var(--space-2);
 }
 
 .page-note {
@@ -262,6 +278,40 @@ h3 { font-size: var(--text-lg); }
     color: var(--ink-muted);
     letter-spacing: var(--tracking-wide);
     font-style: italic;
+}
+
+/* Every page but the Dashboard says its own name in its h2, so the masthead
+   shrinks to the wordmark on a line of its own and the page's title is the
+   largest thing on it. */
+.is-inner {
+    padding-top: var(--space-5);
+}
+
+.is-inner .header {
+    display: flex;
+    align-items: center;
+    min-height: var(--target-min);
+    padding-bottom: 0;
+    margin-bottom: var(--space-5);
+    border-bottom: 0;
+    text-align: start;
+}
+
+.is-inner .header h1 {
+    margin: 0;
+    font-size: var(--text-base);
+}
+
+.is-inner .header .subtitle {
+    display: none;
+}
+
+.is-inner .menu-button {
+    height: auto;
+}
+
+.is-dashboard .header {
+    margin-bottom: var(--space-4);
 }
 
 /* Only the Dashboard has a footer: its `Last updated` line. */
@@ -612,9 +662,9 @@ footer {
    line once it stopped fitting, so three chips sat inline and four did not. */
 .toolbar {
     display: grid;
-    gap: var(--space-4) var(--space-3);
-    padding-bottom: var(--space-4);
-    border-bottom: 1px solid var(--rule);
+    gap: var(--space-3);
+    padding-bottom: 0;
+    border-bottom: 0;
 }
 
 .toolbar-group,
@@ -638,10 +688,10 @@ footer {
 }
 
 .toolbar-label {
-    font-family: var(--font-display);
-    font-size: var(--text-base);
+    font-family: var(--font-body);
+    font-size: var(--text-sm);
     font-weight: 400;
-    color: var(--ink);
+    color: var(--ink-muted);
     white-space: nowrap;
 }
 
@@ -659,6 +709,20 @@ footer {
     flex-wrap: wrap;
     gap: var(--space-2);
     justify-self: start;
+}
+
+/* Clear Filters is there when there is something to clear: a chip chosen (a
+   View chip is a choice of layout, always one on), or text in a search that
+   it clears too (`--with-search`, Preparedness). The Audit Log's filters are
+   fields and selects behind a button, so there it always shows. */
+.toolbar-reset {
+    display: none;
+}
+
+.toolbar:has(.filter-chips:not(.filter-chips--view) .filter-chip.active) .toolbar-reset,
+.toolbar:has(.search-input:not(:placeholder-shown)) .toolbar-reset--with-search,
+.toolbar:has(.toolbar-submit) .toolbar-reset {
+    display: flex;
 }
 
 /* One grid for the whole toolbar, not one per group: `display: contents`
@@ -693,13 +757,11 @@ footer {
         grid-column: 1 / -1;
     }
 
-    .toolbar-reset {
-        justify-self: end;
-    }
 }
 
 .toolbar-control {
     justify-self: start;
+    max-width: 100%;
 }
 
 /* A text or date field in a toolbar is the same box as the `.select` beside
@@ -808,27 +870,25 @@ input.toolbar-control:focus {
 }
 
 /* ---- Containers ---- */
-/* Settings' section chassis. It sits inside a `.stack`, so the space between
-   sections comes from the stack rather than a margin of its own. */
+/* A titled section of a page (Connections): its heading's rule is its edge. */
 .border-container {
-    padding: var(--space-6);
-    border: 1px solid var(--ink);
     background: var(--surface);
 }
 
 .list-container {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: 0;
 }
 
 .container-empty-state,
 .container-loading-state {
-    text-align: center;
-    padding: var(--space-7) var(--space-6);
+    text-align: start;
+    padding: var(--space-5) 0;
     color: var(--ink-muted);
-    font-style: italic;
-    border: 1px solid var(--rule);
+    font-style: normal;
+    border: 0;
+    border-block: 1px solid var(--rule-subtle);
 }
 
 .load-more-container {
@@ -863,7 +923,7 @@ input.toolbar-control:focus {
     color: var(--ink);
     width: 100%;
     padding: var(--space-3);
-    border: 1px solid var(--ink);
+    border: 1px solid var(--ink-subtle);
     border-radius: 0;
     background: var(--surface);
     font-family: var(--font-body);
@@ -942,7 +1002,8 @@ input.toolbar-control:focus {
     margin-top: var(--space-1);
     color: var(--ink-muted);
     font-size: var(--text-xs);
-    font-style: italic;
+    font-style: normal;
+    max-width: 65ch;
 }
 
 .form-group small a {
@@ -1314,15 +1375,46 @@ html.modal-open {
 .list-row {
     display: flex;
     gap: var(--space-4);
-    padding: var(--space-4);
-    border: 1px solid var(--rule);
+    padding: var(--space-3) 0;
+    border: 0;
     background: var(--surface);
     align-items: flex-start;
     transition: background 0.2s;
+    border-bottom: 1px solid var(--rule-subtle);
 }
 
 .editable-item:hover {
-    background: var(--surface-sunken);
+    background: none;
+}
+
+/* Rows are lines on ruled paper: a hairline under each, and a stronger one
+   over the first where no heading supplies it. */
+.list-container > .editable-item:first-child,
+.list-container > .list-row:first-child {
+    border-top: 1px solid var(--rule);
+}
+
+.list-group .list-container > .editable-item:first-child {
+    border-top: 0;
+}
+
+/* A row's own actions read as text, so the page's one filled button is what
+   stands out. Still `.btn`, still a full target. */
+.editable-item-actions .btn,
+.day-box-entry .btn {
+    padding-inline: var(--space-2);
+    border-color: transparent;
+    color: var(--ink-muted);
+    text-decoration: underline;
+    text-decoration-color: var(--rule);
+    text-underline-offset: 4px;
+}
+
+.editable-item-actions .btn:hover:not(:disabled),
+.day-box-entry .btn:hover:not(:disabled) {
+    background: none;
+    color: var(--ink);
+    text-decoration-color: var(--ink);
 }
 
 /* A whole row that is a link: a recipe in the recipe book. It reads as a row,
@@ -1330,6 +1422,11 @@ html.modal-open {
 a.editable-item {
     color: inherit;
     text-decoration: none;
+}
+
+a.editable-item:hover .editable-item-title {
+    text-decoration: underline;
+    text-underline-offset: 3px;
 }
 
 /* A row is top-aligned so that the controls beside a title line up with the
@@ -1356,14 +1453,15 @@ a.editable-item {
 /* `.is-read-only` is a row that cannot be acted on — an item on a past day's
    packing list, checked or not — and reads like a completed one, so that only
    its checkbox says which items were packed. */
-.editable-item.completed,
-.editable-item.is-read-only {
-    opacity: 0.6;
-}
-
 .editable-item.completed .editable-item-title,
 .editable-item.is-read-only .editable-item-title {
     color: var(--ink-muted);
+}
+
+/* Struck through as well as muted, never faded: a dimmed row fell to 2.5:1. */
+.editable-item.completed .editable-item-title {
+    color: var(--ink-subtle);
+    text-decoration: line-through;
 }
 
 .editable-item-content {
@@ -1374,21 +1472,22 @@ a.editable-item {
 .editable-item-title {
     font-size: var(--text-base);
     font-weight: 500;
-    margin-bottom: var(--space-1);
+    margin-bottom: 0;
     overflow-wrap: break-word;
 }
 
 .editable-item-actions {
     display: flex;
-    gap: var(--space-2);
+    gap: 0;
     flex-shrink: 0;
+    margin-inline-end: calc(-1 * var(--space-2));
 }
 
 .editable-item-description {
     font-size: var(--text-sm);
     color: var(--ink-muted);
     margin-bottom: var(--space-1);
-    font-style: italic;
+    font-style: normal;
     overflow-wrap: break-word;
 }
 
@@ -1478,7 +1577,7 @@ a.editable-item {
     font-size: var(--text-sm);
     color: var(--ink-muted);
     letter-spacing: var(--tracking-normal);
-    margin-top: var(--space-1);
+    margin-top: 0;
 }
 
 /* Block content that arrived as markup — paragraphs, emphasis, lists — rather
@@ -1542,15 +1641,25 @@ a.editable-item {
     text-transform: uppercase;
 }
 
-/* Notes' date trails the body instead of heading it (see the page-specific
-   note below), so it needs space above it that `.editable-item-title`
-   supplied as trailing space when it led. */
+/* A date that heads what it dates: a Notes row, a Meal Planner or Packing
+   Lists day. Read like a heading, in the words it was written in. */
+.date-label--heading {
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: var(--text-base);
+    font-weight: 600;
+    line-height: var(--leading-tight);
+    letter-spacing: 0;
+    text-transform: none;
+}
+
 .editable-item-content > .date-label {
-    margin-top: var(--space-2);
+    margin-top: 0;
+    margin-bottom: var(--space-1);
 }
 
 .assignee-label {
-    font-style: italic;
+    font-style: normal;
     font-size: var(--text-sm);
     color: var(--ink-muted);
     margin-left: var(--space-1);
@@ -1625,6 +1734,7 @@ a.editable-item {
     align-items: baseline;
     gap: var(--space-3);
     margin: var(--space-6) 0 var(--space-3);
+    margin-bottom: var(--space-1);
 }
 
 /* The header is now the first child of its own .list-group, so the reset
@@ -1640,7 +1750,7 @@ a.editable-item {
    shrink below its one-line width so the wrap can happen. */
 .list-group-name {
     font-family: var(--font-display);
-    font-size: var(--text-base);
+    font-size: var(--text-sm);
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: var(--tracking-wider);
@@ -1654,6 +1764,7 @@ a.editable-item {
     flex: 1;
     min-width: var(--space-6);
     border-bottom: 1px solid var(--rule);
+    border-color: var(--ink);
 }
 
 .list-group-count {
@@ -1661,20 +1772,6 @@ a.editable-item {
     letter-spacing: var(--tracking-wide);
     color: var(--ink-subtle);
     white-space: nowrap;
-}
-
-/* `--centered`: the name between two hairlines, like a course on a printed
-   menu — the Meal Planner's meal types inside a day box (#374). The rules sit
-   on the name's middle rather than its baseline and are drawn subtle, so they
-   frame it without reading as the underline a group's single rule is. Often
-   an h4, so the font is the name's to set, never a heading's. */
-.list-group-header--centered {
-    align-items: center;
-    font: inherit;
-}
-
-.list-group-header--centered > .list-group-rule {
-    border-bottom-color: var(--rule-subtle);
 }
 
 /* Rows that head a group without being part of its order: a person's bags
@@ -1834,8 +1931,8 @@ a.editable-item {
 .day-box {
     display: flex;
     flex-direction: column;
-    padding: var(--space-2) 0;
-    border: 1px solid var(--rule);
+    padding: 0;
+    border: 0;
     background: var(--surface);
 }
 
@@ -1846,12 +1943,12 @@ a.editable-item {
     display: flex;
     gap: var(--space-4);
     align-items: flex-start;
-    padding: var(--space-3) var(--space-4);
+    padding: var(--space-3) 0;
     transition: background 0.2s;
 }
 
 .day-box-entry:hover {
-    background: var(--surface-sunken);
+    background: none;
 }
 
 /* Same correction `.editable-item` makes for a row with no second line: with
@@ -1884,31 +1981,61 @@ a.editable-item {
     border-top: 1px solid var(--rule-subtle);
 }
 
-/* A course heading inside a day box (`.list-group-header--centered`), lined up
-   with the entries' own padding. It sits closer to the meals it heads than to
-   the course above, so each course reads as one block: the entry under a
-   heading gives up part of its top padding, and a heading after an entry
-   takes extra space above it. */
-.day-box > .list-group-header--centered {
-    margin: var(--space-3) var(--space-4) 0;
-}
-
-.day-box > .list-group-header--centered:first-child {
-    margin-top: var(--space-2);
-}
-
-.day-box > .day-box-entry + .list-group-header--centered {
-    margin-top: var(--space-4);
-}
-
-.day-box > .list-group-header--centered + .day-box-entry {
-    padding-top: var(--space-2);
-}
-
-/* The day, stated once, as the box's footer. Padding rather than margin so
-   it lines up horizontally with `.day-box-entry`'s own padding above it. */
+/* The day, stated once, over everything on it. */
 .day-box > .date-label {
-    padding: var(--space-2) var(--space-4) 0;
+    padding: 0 0 var(--space-2);
+    border-bottom: 1px solid var(--ink);
+    font-size: var(--text-lg);
+}
+
+.list-container > .day-box + .day-box {
+    margin-top: var(--space-6);
+}
+
+/* The Meal Planner's day, read like a menu: the course small in its own
+   column, the dish the largest thing in the row. On a phone the course sits
+   over its dishes. */
+.day-box--menu .editable-item-title {
+    font-size: var(--text-lg);
+    line-height: var(--leading-tight);
+}
+
+.course-heading {
+    margin-top: var(--space-4);
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+    font-weight: 400;
+    line-height: var(--leading-tight);
+}
+
+.day-box--menu > .day-box-entry + .course-heading {
+    margin-top: var(--space-3);
+}
+
+.day-box--menu > .day-box-entry {
+    border-bottom: 1px solid var(--rule-subtle);
+}
+
+@media (min-width: 600px) {
+    .day-box--menu {
+        display: grid;
+        grid-template-columns: 7rem minmax(0, 1fr);
+    }
+
+    .day-box--menu > .date-label {
+        grid-column: 1 / -1;
+    }
+
+    .course-heading,
+    .day-box--menu > .day-box-entry + .course-heading {
+        grid-column: 1;
+        margin: 0;
+        padding-top: var(--space-4);
+    }
+
+    .day-box--menu > .day-box-entry {
+        grid-column: 2;
+    }
 }
 
 /* A text field's suggestion menu (`static/autocomplete.js`): item names on
@@ -2156,8 +2283,8 @@ a.editable-item {
 /* ---- Cards ---- */
 .card {
     background: var(--surface);
-    border: 1px solid var(--ink);
-    padding: var(--space-5);
+    border: 0;
+    padding: 0;
     break-inside: avoid;
 }
 
@@ -2205,6 +2332,13 @@ a.editable-item {
     color: var(--ink-strong);
 }
 
+/* Prose keeps a readable measure however wide its column is. */
+.card-content > p,
+.editable-item-description,
+.page-note {
+    max-width: 70ch;
+}
+
 /* State pill — Preparedness. A chip that reports rather than filters, so it
    is deliberately not .filter-chip: it is not interactive and must not look
    it. */
@@ -2238,9 +2372,9 @@ a.editable-item {
 
 /* ---- Dashboard ---- */
 .greeting {
-    font-size: var(--text-base);
+    font-size: var(--text-lg);
     text-align: center;
-    margin-bottom: var(--space-5);
+    margin-bottom: var(--space-4);
     color: var(--ink-muted);
     font-style: italic;
 }
@@ -2249,11 +2383,12 @@ a.editable-item {
     background: var(--ink);
     color: var(--inverse);
     padding: var(--space-5) var(--space-6);
-    text-align: center;
-    font-size: var(--text-base);
+    text-align: start;
+    font-size: var(--text-lg);
     margin-bottom: var(--space-6);
     border: 1px solid var(--ink);
     letter-spacing: var(--tracking-normal);
+    line-height: var(--leading-normal);
 }
 
 .briefing-title {
@@ -2262,17 +2397,19 @@ a.editable-item {
     letter-spacing: var(--tracking-wider);
     margin-bottom: var(--space-2);
     font-size: var(--text-sm);
+    font-family: var(--font-display);
 }
 
 .dashboard-grid {
     display: flex;
     flex-direction: column;
-    gap: var(--space-5);
+    gap: var(--space-7);
 }
 
 .schedule-item {
-    padding: var(--space-4) 0;
+    padding: var(--space-3) 0;
     border-bottom: 1px solid var(--rule);
+    border-color: var(--rule-subtle);
 }
 
 .schedule-item:last-child {
@@ -2282,21 +2419,42 @@ a.editable-item {
 
 .schedule-time {
     font-weight: 600;
-    color: var(--ink-muted);
+    color: var(--ink);
     font-size: var(--text-sm);
     margin-bottom: var(--space-1);
+    font-variant-numeric: tabular-nums;
+    margin: 0;
+}
+
+.schedule-item:first-child {
+    padding-top: 0;
+}
+
+/* A timetable: the time in its own column, what happens beside it. */
+@media (min-width: 600px) {
+    .schedule-item {
+        display: grid;
+        grid-template-columns: 11rem minmax(0, 1fr);
+        column-gap: var(--space-4);
+        align-items: baseline;
+    }
+
+    .schedule-item > :not(.schedule-time) {
+        grid-column: 2;
+    }
 }
 
 .schedule-title {
     font-weight: 500;
     font-size: var(--text-base);
     margin-bottom: var(--space-1);
+    margin: 0;
 }
 
 .schedule-notes {
     color: var(--ink-muted);
     font-size: var(--text-sm);
-    font-style: italic;
+    font-style: normal;
 }
 
 .stem-field {
@@ -2523,6 +2681,7 @@ body.is-dragging {
     text-transform: uppercase;
     letter-spacing: var(--tracking-wider);
     line-height: var(--leading-tight);
+    margin-bottom: var(--space-2);
 }
 
 .calendar-grid {
@@ -2669,6 +2828,7 @@ body.is-dragging {
     border-radius: 50%;
     background: var(--ink-muted);
     align-self: center;
+    margin-inline-end: var(--space-2);
 }
 
 .calendar-more {
@@ -3240,6 +3400,74 @@ body.is-dragging {
 }
 
 /* ---- Settings ---- */
+/* Each section folds to one row that says what is in it, under a group
+   heading, so the page is a list to choose from rather than a scroll. */
+.settings-group {
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--ink);
+    font-size: var(--text-sm);
+}
+
+.stack > .settings-section,
+.stack > .settings-section + .settings-section {
+    margin-top: 0;
+}
+
+.settings-section {
+    border-bottom: 1px solid var(--rule);
+}
+
+.settings-section > summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-height: 3.5rem;
+    cursor: pointer;
+    list-style: none;
+}
+
+.settings-section > summary::-webkit-details-marker {
+    display: none;
+}
+
+.settings-section > summary::before {
+    content: '▸';
+    width: 1rem;
+    color: var(--ink-muted);
+}
+
+.settings-section[open] > summary::before {
+    content: '▾';
+}
+
+.settings-section > summary h3 {
+    flex: 0 0 13rem;
+    font-size: var(--text-lg);
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+.settings-section > summary:hover h3 {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+}
+
+.settings-about {
+    flex: 1;
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+    line-height: var(--leading-tight);
+}
+
+.settings-body {
+    padding: var(--space-2) 0 var(--space-6) var(--space-6);
+}
+
+.settings-body .page-header-row {
+    padding: 0;
+    border: 0;
+}
+
 .llm-fields-local,
 .llm-fields-anthropic {
     display: none;
@@ -3528,6 +3756,17 @@ code {
     margin-top: var(--space-2);
 }
 
+.recipe-intro + .card {
+    padding: var(--space-4) 0;
+    border-block: 1px solid var(--ink);
+}
+
+.recipe-intro + .card .card-header {
+    margin-bottom: 0;
+    border: 0;
+    font-size: var(--text-base);
+}
+
 .recipe-heading {
     padding-bottom: var(--space-2);
     margin-bottom: var(--space-3);
@@ -3608,6 +3847,10 @@ code {
 
 /* The recipe form (templates/recipe_form.html). Two short fields share a row
    where there is room for both. */
+#recipe-form {
+    max-width: 44rem;
+}
+
 @media (min-width: 768px) {
     .form-pair {
         display: grid;
@@ -3848,37 +4091,78 @@ code {
         width: 5rem;
     }
 
-    /* Density: the wordmark and a four-item stacked nav used to consume the
-       whole first screen, so no page showed content above the fold. The nav
-       row is gone now, and the menu lives in the corner box below. */
-    .header h1 {
-        font-size: var(--text-xl);
-        letter-spacing: var(--tracking-wider);
+    /* The masthead is a slim bar that stays put, with the menu in it. The
+       menu used to float in a box over the bottom-right corner, where it sat
+       on top of whichever row's Edit was there. */
+    .is-inner,
+    .is-dashboard {
+        padding-top: 0;
     }
 
-    .header {
-        padding-bottom: var(--space-4);
-        margin-bottom: var(--space-4);
-    }
-
-    /* The menu button leaves the header for a bordered box fixed to the
-       bottom-right corner, in reach of a thumb and the only way to the nav at
-       this width. An open sidebar covers it; tapping outside or Esc closes. */
-    .menu-button {
-        position: fixed;
-        top: auto;
-        right: var(--space-4);
-        bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
-        z-index: 940;
-        height: auto;
-        border: 1px solid var(--ink);
+    .header,
+    .is-inner .header {
+        position: sticky;
+        top: 0;
+        z-index: 900;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        min-height: 3.25rem;
+        padding: 0;
+        margin-bottom: var(--space-3);
+        border-bottom: 1px solid var(--rule);
         background: var(--surface);
     }
 
-    /* Room at the foot of every page for the box, so the last row's actions
-       can scroll clear of it rather than sit underneath. */
-    body {
-        padding-bottom: calc(var(--page-pad-y) + var(--target-min) + var(--space-4));
+    .header h1,
+    .is-inner .header h1 {
+        margin: 0;
+        font-size: var(--text-lg);
+        letter-spacing: var(--tracking-wider);
+    }
+
+    .is-dashboard .header .subtitle {
+        margin-inline: auto var(--space-3);
+        letter-spacing: 0;
+    }
+
+    .menu-button {
+        position: static;
+        height: auto;
+        margin-inline-end: calc(-1 * var(--space-2));
+    }
+
+    .toolbar-group {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    /* One line that scrolls, however many people or stores there are. */
+    .filter-chips {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        margin-inline: calc(-1 * var(--page-pad-x));
+        padding: var(--space-1) var(--page-pad-x);
+    }
+
+    .settings-section > summary {
+        flex-wrap: wrap;
+        align-content: center;
+        gap: 0 var(--space-2);
+        padding: var(--space-2) 0;
+    }
+
+    .settings-section > summary h3 {
+        flex: 1;
+    }
+
+    .settings-about {
+        flex: 0 0 100%;
+        padding-inline-start: var(--space-5);
+    }
+
+    .settings-body {
+        padding-inline-start: 0;
     }
 
     /* Capped so a strip of the page stays visible: tapping it is how a
@@ -3900,10 +4184,6 @@ code {
 
     .briefing {
         padding: var(--space-4) var(--space-5);
-    }
-
-    .card {
-        padding: var(--space-4);
     }
 
     .container-empty-state,

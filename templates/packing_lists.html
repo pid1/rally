@@ -13,7 +13,7 @@
             <div class="page-header-row">
                 <h2>Packing Lists</h2>
                 <div class="page-header-actions">
-                    <button class="btn" id="btn-add-day">Add Packing List</button>
+                    <button class="btn btn--primary" id="btn-add-day">Add Packing List</button>
                 </div>
             </div>
             <div class="page-header-meta">
@@ -35,7 +35,7 @@
                  a filter, so Clear Filters leaves it alone. -->
             <div class="toolbar-group">
                 <span class="toolbar-label" id="view-label">View</span>
-                <div class="filter-chips" id="view-chips" role="group" aria-labelledby="view-label">
+                <div class="filter-chips filter-chips--view" id="view-chips" role="group" aria-labelledby="view-label">
                     <button type="button" class="filter-chip active" data-view="owner" aria-pressed="true">By owner</button>
                     <button type="button" class="filter-chip" data-view="bag" aria-pressed="false">By bag</button>
                 </div>
@@ -546,6 +546,7 @@
                 const held = shown.filter(day => section.holds(day, today));
                 document.getElementById(`${section.id}-container`).innerHTML = held.length
                     ? dayBoxesHtml(held, {
+                        headingLevel: 4,
                         today,
                         isOpen: day => openDays.has(day.id),
                         isGroupOpen: key => openDayGroups.has(key),

@@ -64,7 +64,7 @@ MEASURE_JS = r"""
 
   // ---- the first row of real content, for the mobile fold check ----
   const firstContent = document.querySelector(
-    '.list-container, #groups-container, .dashboard-grid, .border-container, .recipe-body, #recipe-form');
+    '.list-container, #groups-container, .dashboard-grid, .settings-section, .recipe-body, #recipe-form');
   out.firstContent = box(firstContent);
 
   // ---- page header ----
@@ -101,6 +101,10 @@ MEASURE_JS = r"""
       });
     }
     const reset = toolbar.querySelector('.toolbar-reset .btn--quiet');
+    // Shown only with something to clear, so it is shown here to be measured.
+    const slot = toolbar.querySelector('.toolbar-reset');
+    out.resetShownAtRest = !!slot && getComputedStyle(slot).display !== 'none';
+    if (slot) slot.style.display = 'flex';
     out.toolbar = {
       box: box(toolbar),
       groups,

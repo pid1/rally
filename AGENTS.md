@@ -1161,7 +1161,7 @@ rally/
   - Optional attendees: select which family members are eating (defaults to everyone)
   - Optional cook assignment: who's preparing the meal
   - Next 7 days display with smart date formatting
-  - Each day box reads like a prix fixe menu (#374): a meal type is stated once, as a centered course heading (`courseHeadingHtml()`, `.list-group-header--centered`) over its meals, which show only their names. Every course is headed, even one with a single meal, and a meal with no type is a Dinner (`mealTypeOf()`) for the sort, the filter and the heading alike. Previous Meals keeps its `Lunch:` prefix: its cards are one meal each and sorted by rating, so a day's meals are rarely together
+  - Each day box reads like a prix fixe menu (#374): a meal type is stated once, as a course heading (`courseHeadingHtml()`, `.course-heading`) for its meals, which show only their names. Every course is headed, even one with a single meal, and a meal with no type is a Dinner (`mealTypeOf()`) for the sort, the filter and the heading alike. Previous Meals keeps its `Lunch:` prefix: its cards are one meal each and sorted by rating, so a day's meals are rarely together
   - LLM generator annotates plans with attendee/cook names for smarter reminders, and with `[Notes: …]` right after the meal name when notes are set (line breaks collapsed to spaces)
   - **Linked recipes reach the daily summary as their own `RECIPES` section** (`generate.load_meal_recipes()`), right after `MEAL PLANS`, whose lines don't change. Today's meals and those up to `RECIPE_FULL_TEXT_DAYS` (2) days out send the yield, `plan_ahead()` lines, ingredients, steps and recipe notes; later meals in the 7 days send only their `plan_ahead()` lines, and nothing when there are none. A recipe planned twice is written out once and referred to after that. The section is omitted when no meal has a recipe, and a `recipe_id` whose recipe is gone is skipped
   - **What has to start today is a schedule entry with a clock time** (`MEAL_PREP_GUIDELINE`, guideline 7): worked backward from the serving time (the meal's notes or the family context, else Breakfast 8 AM, Lunch noon, Dinner 6 PM) over every step, moved earlier, never later, around the cook's events and 30 minutes of travel either side of one away from home. Prep for a later day's meal (a marinade, a thaw) is an entry today that names the meal and its day. A free-text meal's notes count the same way. What can't fit is said in the briefing. Only durations the recipe or notes give are used
@@ -1256,8 +1256,10 @@ When touching the UI:
   `.btn` is the outlined button; `.btn--primary` (filled) marks the one
   button that commits a form or a modal — every full-size Save, the modal
   commits (`Resync`, `Update schedule`, `Change Version`, `Save Review`, the
-  calendar's scope confirm) and the dialog's confirm and `OK` — and nothing
-  else. `--secondary` is retired. A quiet
+  calendar's scope confirm) and the dialog's confirm and `OK` — and the page's own Add button (`Add Meal`), one to a page, in its `.page-header`.
+  Nothing else. A button in a row
+  (`.editable-item-actions`, `.day-box-entry`) is still `.btn`, drawn there as
+  underlined text, so the filled one is what stands out. `--secondary` is retired. A quiet
   button has no horizontal padding at any size (`.btn--sm.btn--quiet`), and
   two side by side get a `·` between them in a 16px space
   (`.btn--quiet + .btn--quiet`), drawn outside the hit area.
@@ -1379,7 +1381,21 @@ When touching the UI:
 - **Page structure is `.page.stack` > `.page-header` + `.toolbar` + content.**
   Spacing between blocks comes from `.stack`, not from component margins.
 - **Toolbars own their reset slot.** `Clear Filters` goes in `.toolbar-reset`
-  as the toolbar's last child, never inside a `.toolbar-group`.
+  as the toolbar's last child, never inside a `.toolbar-group`. CSS shows it
+  only while a chip is on. Chips that pick a layout and are never all off go in
+  `.filter-chips--view`, which don't count; a reset that clears the search too
+  is `.toolbar-reset--with-search`.
+- **Rows are ruled, not boxed.** A list is lines on ruled paper: a hairline
+  under each `.editable-item`, no border around it, and nothing boxed inside a
+  box. A page's sections are a heading over a rule.
+- **A page says its name once**, in its `h2`. Only the Dashboard has the full
+  masthead (`body.is-dashboard`); every other page is `body.is-inner`.
+- **A date heads what it dates**: an `h3.date-label.date-label--heading`, first
+  in the markup, over a note, a Meal Planner day or a Packing Lists day.
+- **A Settings section is a `details.settings-section`** in one of three groups,
+  with an id (`/settings#section-calendars` opens it, `#all` opens every one)
+  and a `.settings-about` line saying what is in it. A new setting goes in an
+  existing section where one fits.
 - **Modals are `.modal-content > h3 + .modal-scroll > .modal-body`**, and the
   page loads `/static/modal.js`. A modal `h3` that is **entirely the user's
   own text** (the calendar's event detail view) is `.modal-title--as-typed`:
@@ -1398,9 +1414,7 @@ When touching the UI:
   use it; Shopping and Purchased do not. Folded groups stack close: a folded
   header drops its bottom margin, and a folded group right after another sits
   `--space-2` below it; an open group, and the group after one, keep the full
-  heading spacing. `.list-group-header--centered` (#374) is the same header
-  with the name centered between two subtle hairlines and the font reset, for
-  a heading element; the Meal Planner's courses inside a `.day-box` use it.
+  heading spacing.
   `listGroupHtml({ leadHtml })` adds rows that head a group without being part
   of its order (a person's bags) as `.list-group-lead`, between the header and
   the `.list-container`. They must not go in the list itself:
@@ -1437,13 +1451,13 @@ When touching the UI:
   day entry and its template row each hold their items in one.
 - **A day's plans are one `.day-box`**: everything planned for a date stacks
   inside it as `.day-box-entry`s, and the date is stated once, as the box's
-  `.date-label` footer (once `.meal-day` / `.meal-day-meal`). The Meal
+  heading (once `.meal-day` / `.meal-day-meal`). The Meal
   Planner's meals and the Packing Lists page's packing lists. `.day-box--divided`
   adds a hairline between entries; only Packing Lists uses it so far. The Meal
   Planner heads each meal type once, as a course (#374): an
-  `h4.list-group-header.list-group-header--centered` (the group heading's name
-  between two `--rule-subtle` hairlines, which are `aria-hidden`) over that
-  type's entries, every course headed, even one with a single meal.
+  `h4.course-heading` over that type's entries, every course headed, even one with a single meal. Its box is
+  `.day-box--menu`: the course small in a column of its own, the dish the
+  largest thing in the row, and the course over its dishes on a phone.
 - **A template is `.template-item`**, the dashed outline a recurring task's
   row has always had (once `.recurring-template`), on Recurring Tasks and
   Packing List Templates.
@@ -1753,7 +1767,7 @@ Navigation is a **sidebar on the right** (`static/sidebar.js`): docked open wher
 - **Width alone decides the treatment**, in three bands:
   - **75rem (1200px) and wider — docked.** The page column (`--page-max`, 900px) and the sidebar (`--sidebar-width`, 18rem) fit side by side, so the sidebar is simply open: no button, no scrim, and `html` gains `padding-right: var(--sidebar-width)` so the column centers in the space left of it. Hiding it there would cost a click per navigation to save space the page cannot use. `sidebar.js` never repeats this width — it treats "the button is not displayed" as docked, and drops an overlay's open state when a resize crosses the line
   - **768px up to 75rem — overlay, button in the header.** An open sidebar would cover content here (the laptop window, the wall tablet), so it stays behind a borderless icon at the header's right edge that scrolls away with the page
-  - **Below 768px — overlay, button in the corner.** A bordered box fixed to the bottom-right corner is the only way to the nav on a phone, and `body` gains bottom padding so the last row's actions can scroll clear of it
+  - **Below 768px — overlay, button in a bar.** The masthead is a slim bar that stays at the top with the button in it. It used to float in a box over the bottom-right corner, on top of whichever row's Edit was there
 - **The page stays scrollable behind an open sidebar**, and is dimmed more lightly than a modal. The scrim is fixed and never scrollable itself, so a wheel or a finger dragged across it scrolls the document; a *tap* on it lands on the scrim, closes the sidebar, and reaches nothing underneath. Closing is on `click`, never `pointerdown` — removing the scrim before the click fires would hand the click to the checkbox beneath
 - Closes on a tap outside, `Esc` (focus returns to the button), the button where it is reachable, following a link, and tabbing out of it. A back/forward restore closes it too, so a cached page never comes back with it open
 - On a phone the sidebar is capped narrower than the viewport so there is always a strip to tap; there is no close button
