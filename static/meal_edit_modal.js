@@ -157,7 +157,10 @@
 
             const checkboxGroup = document.getElementById('attendee-checkboxes');
             checkboxGroup.innerHTML = members.map(m =>
-                `<label class="checkbox-label"><input type="checkbox" class="attendee-cb" value="${m.id}"> ${escapeHtml(m.name)}</label>`
+                `<label class="checkbox-label"><input type="checkbox" class="attendee-cb" value="${m.id}"> ${escapeHtml(m.name)}${
+                    (m.allergies || []).length
+                        ? `<span class="allergy-badge" title="Allergic to ${escapeHtml(m.allergies.map(a => a.allergen.replace('_', ' ')).join(', '))}">Allergies</span>`
+                        : ''}</label>`
             ).join('');
 
             const cookSelect = document.getElementById('plan-cook');

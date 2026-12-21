@@ -184,14 +184,14 @@ stays off by default as before: nothing works until both are on.
 Every tool touches one **scope**: `<area>:read` or `<area>:write` for each
 area (`todos`, `calendar`, `notes`, `meals`, `recipes`, `shopping`, `packing`,
 `preparedness`, `sports`, `dashboard`, `briefing`, `notifications`,
-`preferences`, `family`), plus `calendar:busy` for the busy-only tools, which
-answer free/busy and book pending appointments but never reveal what is on
-the calendar.
+`preferences`, `family`, `family_context`, `family_allergies`), plus
+`calendar:busy` for the busy-only tools, which answer free/busy and book
+pending appointments but never reveal what is on the calendar.
 
 | Preset | Tools |
 |---|---|
 | **Full access** | Every tool, including ones Rally adds later |
-| **Read-only** | Every tool whose scope is `:read` |
+| **Read-only** | Every tool whose scope is `:read`, except the household context and allergies (see [Household context and allergies](#household-context-and-allergies)) |
 | **Busy-only** | `check_availability`, `find_free_slots`, `book_appointment` (scope `calendar:busy`) and nothing else |
 | **Custom** | Exactly the tools ticked |
 
@@ -276,6 +276,61 @@ Do this once per person, on their own Claude account, after upgrading:
    connection, and the Connections page for your sign-in under it.
 5. When everyone has moved, **Revoke** the *Claude (legacy /mcp)* connection.
    `/mcp` then answers every request with a refusal (and an alert).
+## Household context and allergies
+
+The household's own description of itself (the `family_context` AI setting
+the daily briefing reads) and each member's food allergies reach a client in
+three ways, so a client planning food sees them whether or not it asks
+(`rally_mcp/household.py`):
+
+1. **Instructions.** Each new session's instructions are Rally's usual ones,
+   then a *Household context* section: every member's allergies (with
+   criticality and whether testing confirmed them) and dietary notes, then the
+   `family_context` text. It is read from Rally at `initialize`, so an edit
+   applies to the next session with no restart. Past 4,000 characters the
+   allergies stay whole and the text is cut, pointing to `get_family_context`.
+   Hosts decide what to do with instructions, so the next two layers stay.
+2. **`get_family_context`** returns the text, its `history_id`, when it
+   changed and, when the connection may read them, the allergies. The
+   `rally://family-context` resource returns the same, for clients that read
+   resources. **`list_family_allergies`** returns only the allergies, and
+   **`set_family_allergies`** sets one member's (`PUT /api/family-allergies/{id}`:
+   the whole list, and dietary notes). The family member routes stay closed to
+   MCP because they carry Pushover keys and sign-in emails, so this is how a
+   client records an allergy.
+3. **Inline.** Every meal planner, recipe and shopping tool result carries a
+   short `household` object (each member's allergies, and a pointer to
+   `get_family_context`), and their descriptions say to read the context.
+   Calendar, to-do and other results don't.
+
+All three are private household data, opt-in by tool: **Full access** has them,
+**Read-only** and **Busy-only** don't, and a custom connection has what it
+ticks. Allergies are health data and a permission of their own: a connection
+with `get_family_context` but not `list_family_allergies` gets the text and
+never the allergies, anywhere (not in the instructions, `list_family_members`,
+`household` or warnings). Every read is made under the tool's name, so Rally
+checks it again and records it in the Audit Log against the connection.
+
+**Allergen warnings.** Allergies are set on the family member form in
+Settings (`member_allergies`: allergen, criticality, confirmed by testing,
+notes), from a fixed vocabulary: the FDA's nine major allergens with tree
+nuts split by nut (`rally.allergens.ALLERGENS`). Rally checks food against
+them with a word list (`rally.allergens.KEYWORDS`: "alfredo" signals milk,
+"peanut-free" and "butternut squash" don't):
+
+- `create_meal_plan`, `update_meal_plan` and `get_meal_plan` check the meal's
+  name, notes and linked recipe against its attendees, or everyone when it
+  has none.
+- `get_recipe` and `list_recipes` check against `for_member` (a name, an id,
+  or `everyone`) when it is given.
+- `shopping_create_item` checks the new item against everyone.
+
+Matches come back as `allergen_warnings` (member, allergen, criticality,
+verified, the word matched), always with `allergen_note`: a warning is a
+prompt to check labels, never a guarantee, and no warning is not a safety
+claim. A warning never blocks the write. The meal planner shows an
+*Allergies* badge beside every attendee who has any.
+
 ## Busy-only tools
 
 Three tools (`rally_mcp/busy_tools.py`, backed by `/api/busy/...` in

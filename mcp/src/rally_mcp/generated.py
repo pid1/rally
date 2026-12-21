@@ -31,10 +31,16 @@ from fastmcp.server.middleware import Middleware
 from fastmcp.tools.base import ToolResult
 from mcp.types import TextContent, ToolAnnotations
 
+from rally_mcp import household
 from rally_mcp.rally import current_call, identity_headers
 from rally_mcp.tools import UNTRUSTED_KEY, UNTRUSTED_NOTE
 
 EXTENSION = "x-rally-mcp"
+HOUSEHOLD = {
+    "type": "object",
+    "description": "Each member's food allergies, when this connection may read them, and "
+    "where to read the household's full context.",
+}
 # Headers an MCP caller must never get to set on a request to Rally.
 STRIPPED_PREFIXES = ("x-rally-", "cf-access-", "authorization", "cookie")
 
@@ -120,6 +126,14 @@ def _component(route, component) -> None:
     if hasattr(component, "run"):
         _pass_rally_refusals(component)
     meta = (route.extensions or {}).get(EXTENSION, {})
+    if household.is_food_scope(meta.get("scope")) and hasattr(component, "description"):
+        # Layer 3 of the household context (rally_mcp.household): the result
+        # carries a ``household`` object, and the description says why.
+        component.description = f"{component.description or ''}\n\n{household.POINTER}".strip()
+        schema = getattr(component, "output_schema", None)
+        if isinstance(schema, dict) and isinstance(schema.get("properties"), dict):
+            schema = {**schema, "properties": {**schema["properties"], "household": HOUSEHOLD}}
+            component.output_schema = schema
     hints = meta.get("annotations")
     if hints and hasattr(component, "annotations"):
         component.annotations = ToolAnnotations(**hints)

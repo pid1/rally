@@ -155,6 +155,9 @@ def test_get_returns_the_whole_recipe_and_the_list_a_summary(client, make_recipe
             {"kind": "thaw", "text": "1 cup thawed corn", "step": None, "minutes": None},
             {"kind": "long", "text": "Cook on LOW for 8 hours.", "step": 2, "minutes": 480},
         ],
+        # Checked only when a for_member is asked for.
+        "allergen_warnings": None,
+        "allergen_note": None,
     }
     assert body == summary | {
         "ingredients": [{"heading": "For the pot", "items": ["2 cans beans", "1 cup thawed corn"]}],

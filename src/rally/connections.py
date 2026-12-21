@@ -127,10 +127,38 @@ def preset_tools(preset: str, catalog: dict[str, mcp_policy.ToolInfo]) -> set[st
     if preset == "full":
         return set(catalog)
     if preset == "read_only":
-        return {n for n, t in catalog.items() if t.scope.endswith(":read")}
+        # Household context and allergies are private household data: a
+        # read-only connection gets them only by a custom list that names them.
+        return {
+            n
+            for n, t in catalog.items()
+            if t.scope.endswith(":read") and t.scope not in mcp_policy.OPT_IN_SCOPES
+        }
     if preset == "busy":
         return {n for n, t in catalog.items() if t.scope == mcp_policy.BUSY_SCOPE}
     return set()
+
+
+def may_use(db: Session, tool: str) -> bool:
+    """Whether the current request may see what ``tool`` shows.
+
+    True outside MCP (the Rally UI, jobs). Over MCP, whether the calling
+    connection has the tool: Full access has every tool, a custom connection
+    its list, and Read-only and Busy-only never have the opt-in household
+    tools (``mcp_policy.OPT_IN_SCOPES``). Used to keep allergies and the
+    family context out of responses a connection was not given them in.
+    """
+    ctx = audit_context.current()
+    if ctx.source != audit_context.SOURCE_MCP:
+        return True
+    conn = _acting_connection(db)
+    if conn is None:
+        return False
+    if conn.preset == "full":
+        return True
+    if conn.preset == "custom":
+        return tool in (conn.tools or [])
+    return False
 
 
 def permitted_tools(conn: Connection, catalog: dict[str, mcp_policy.ToolInfo]) -> set[str]:

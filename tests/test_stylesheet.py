@@ -134,6 +134,10 @@ CLASSES_WITHOUT_RULES = {
     "cal-field-owner",
     "cal-help-apple",
     "cal-help-google",
+    # Hooks the family member form reads its allergy rows back through.
+    "allergy-cb",
+    "allergy-crit",
+    "allergy-verified",
     # The documented page-structure landmark (docs/visual-design-system.md):
     # `.page.stack` > `.page-header` + `.toolbar` + content. Its children are
     # styled and `.stack` owns the spacing around it, so the block itself needs
