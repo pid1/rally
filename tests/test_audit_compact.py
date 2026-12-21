@@ -202,3 +202,10 @@ def test_a_source_written_to_meanwhile_is_reported(old_database, tmp_path, monke
     monkeypatch.setattr(compact, "_verify", write_meanwhile)
     assert compact.main([str(old_database), str(tmp_path / "new.db")]) == 0
     assert "rehearsal only" in capsys.readouterr().out
+
+
+def test_an_output_path_with_a_quote_is_written_where_asked(old_database, tmp_path):
+    out = tmp_path / "it's new.db"
+    assert compact.main([str(old_database), str(out)]) == 0
+    assert out.is_file()
+    assert {p.name for p in tmp_path.iterdir()} == {"rally.db", "it's new.db"}
