@@ -314,9 +314,15 @@ checks it again and records it in the Audit Log against the connection.
 **Allergen warnings.** Allergies are set on the family member form in
 Settings (`member_allergies`: allergen, criticality, confirmed by testing,
 notes), from a fixed vocabulary: the FDA's nine major allergens with tree
-nuts split by nut (`rally.allergens.ALLERGENS`). Rally checks food against
-them with a word list (`rally.allergens.KEYWORDS`: "alfredo" signals milk,
-"peanut-free" and "butternut squash" don't):
+nuts split by nut (`rally.allergens.ALLERGENS`). An allergy outside it is
+typed under the list and added with **Add**, as a ticked row of its own with
+its own criticality and confirmation (unticking it removes it on save); through the API it is `{"allergen": "other", "name":
+"Kiwi"}`, stored as `other:kiwi` with the name as typed (migration 053). An
+`other` named for one of the vocabulary's ("Peanuts") is saved as that
+allergen. Rally checks food against them with a word list
+(`rally.allergens.KEYWORDS`: "alfredo" signals milk, "peanut-free" and
+"butternut squash" don't), and an Other allergy by its name as a whole word
+("kiwi" matches "kiwis", not "kiwi-free"):
 
 - `create_meal_plan`, `update_meal_plan` and `get_meal_plan` check the meal's
   name, notes and linked recipe against its attendees, or everyone when it
@@ -328,8 +334,8 @@ them with a word list (`rally.allergens.KEYWORDS`: "alfredo" signals milk,
 Matches come back as `allergen_warnings` (member, allergen, criticality,
 verified, the word matched), always with `allergen_note`: a warning is a
 prompt to check labels, never a guarantee, and no warning is not a safety
-claim. A warning never blocks the write. The meal planner shows an
-*Allergies* badge beside every attendee who has any.
+claim. A warning never blocks the write. An Other allergy's warning has
+`allergen` `other` and its name as `label`.
 
 ## Recipes and drafts
 

@@ -51,7 +51,7 @@ def _set_allergies(db: Session, member: FamilyMember, items) -> None:
     Edited in place rather than replaced, so the audit log shows one change
     per allergy that changed rather than every row deleted and re-added.
     """
-    wanted = {item.allergen: item for item in items or []}
+    wanted = {item.key: item for item in items or []}
     for row in list(member.allergies):
         if row.allergen not in wanted:
             member.allergies.remove(row)
@@ -64,6 +64,7 @@ def _set_allergies(db: Session, member: FamilyMember, items) -> None:
         if row is None:
             row = MemberAllergy(allergen=key)
             member.allergies.append(row)
+        row.name = item.name
         row.criticality = item.criticality
         row.verified = item.verified
         row.notes = (item.notes or "").strip() or None

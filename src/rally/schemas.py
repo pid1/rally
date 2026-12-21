@@ -81,28 +81,79 @@ _refuse_blank_label = _refuse_blank("A label can't be empty.")
 
 
 class AllergyItem(BaseModel):
-    """One food allergy of a family member."""
+    """One food allergy of a family member.
 
-    allergen: str = Field(description="A key of the allergen vocabulary, e.g. milk, cashew.")
+    ``allergen`` is a key of the vocabulary, or ``other`` for an allergy
+    outside it, named in ``name`` ("Kiwi"). An ``other`` whose name is one of
+    the vocabulary's ("Peanuts") is read as that allergen.
+    """
+
+    allergen: str = Field(
+        description="A key of the allergen vocabulary, e.g. milk, cashew; or 'other' with a name."
+    )
+    name: str | None = Field(
+        None, description="For allergen 'other': what the person is allergic to, e.g. kiwi."
+    )
     criticality: Literal["high", "low", "unknown"] = "unknown"
     verified: bool = Field(False, description="Confirmed by testing, not just suspected.")
     notes: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
+    @model_validator(mode="before")
+    @classmethod
+    def read_stored_other(cls, data):
+        # A stored Other allergy's key is "other:<name>"; it reads as "other".
+        stored = getattr(data, "allergen", None)
+        if not isinstance(data, dict) and allergens.is_other(stored):
+            return {
+                "allergen": allergens.OTHER,
+                "name": data.name or stored[len(allergens.OTHER_PREFIX) :],
+                "criticality": data.criticality,
+                "verified": data.verified,
+                "notes": data.notes,
+            }
+        return data
+
     @field_validator("allergen")
     @classmethod
     def check_allergen(cls, value):
         key = (value or "").strip().lower().replace(" ", "_")
-        if key not in allergens.ALLERGENS:
-            known = ", ".join(allergens.ALLERGENS)
+        if key != allergens.OTHER and key not in allergens.ALLERGENS:
+            known = ", ".join([*allergens.ALLERGENS, allergens.OTHER])
             raise ValueError(f"Unknown allergen {value!r}. Known: {known}")
         return key
+
+    @model_validator(mode="after")
+    def check_name(self):
+        if self.allergen != allergens.OTHER:
+            self.name = None
+            return self
+        name = allergens.clean_other_name(self.name)
+        if not name:
+            raise ValueError("An 'other' allergy needs a name.")
+        if "," in name:
+            raise ValueError("Name one allergy at a time, without commas.")
+        if len(name) > allergens.OTHER_NAME_MAX:
+            raise ValueError(
+                f"Keep an allergy's name to {allergens.OTHER_NAME_MAX} characters or fewer."
+            )
+        key = allergens.vocabulary_key(name)
+        if key:
+            self.allergen, self.name = key, None
+        else:
+            self.name = name
+        return self
+
+    @property
+    def key(self) -> str:
+        """The key this allergy is stored and compared under."""
+        return allergens.storage_key(self.allergen, self.name)
 
 
 def _one_per_allergen(values: list[AllergyItem] | None):
     if values:
-        keys = [a.allergen for a in values]
+        keys = [a.key for a in values]
         if len(keys) != len(set(keys)):
             raise ValueError("Each allergen may be listed once.")
     return values

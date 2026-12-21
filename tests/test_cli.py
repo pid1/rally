@@ -16,6 +16,7 @@ from rally.models import (
     EventAttendee,
     FamilyMember,
     MealPlan,
+    MemberAllergy,
     PackingListDay,
     PackingListDayCheck,
     PackingListDayEvent,
@@ -42,6 +43,7 @@ SEED_TZ = "America/Chicago"
 
 EXPECTED_COUNTS = {
     "family": 4,
+    "allergies": 3,
     # One Rally-owned calendar per family member, and no external feeds: a
     # seeded feed URL cannot resolve, so it would only ever render an error.
     "calendars": 4,
@@ -85,6 +87,7 @@ def cli_db(monkeypatch):
 def _counts(session):
     return {
         "family": session.query(FamilyMember).count(),
+        "allergies": session.query(MemberAllergy).count(),
         "calendars": session.query(Calendar).count(),
         "events": session.query(Event).count(),
         "event_attendees": session.query(EventAttendee).count(),
@@ -139,6 +142,28 @@ def test_seed_creates_past_meals_for_history_filters(cli_db):
     ratings = {p.rating for p in past}
     assert None in ratings
     assert len([r for r in ratings if r is not None]) >= 3
+
+
+def test_seed_gives_jake_and_emma_allergies_todays_breakfast_warns_about(cli_db):
+    """Jake and Emma have allergies, so the Meal Planner's Allergies badge and the
+    household allergy tools have something to show, and today's Brinner, with
+    Emma eating, is a meal the check warns about."""
+    from rally import allergens
+
+    cli.seed()
+
+    by_name = {m.name: m for m in cli_db.query(FamilyMember).all()}
+    assert {a.allergen for a in by_name["Jake"].allergies} == {"peanut"}
+    assert {a.allergen for a in by_name["Emma"].allergies} == {"egg", "cashew"}
+    assert not by_name["Mom"].allergies and not by_name["Dad"].allergies
+    assert all(a in allergens.ALLERGENS for a in ("peanut", "egg", "cashew"))
+
+    today = today_local(SEED_TZ).strftime("%Y-%m-%d")
+    brinner = cli_db.query(MealPlan).filter_by(date=today, plan="Brinner").one()
+    assert {by_name["Jake"].id, by_name["Emma"].id} <= set(brinner.attendee_ids)
+    found = [a for a in allergens.household(cli_db) if a.member_id in brinner.attendee_ids]
+    warned = {(w["member"], w["allergen"]) for w in allergens.check([brinner.notes], found)}
+    assert ("Emma", "egg") in warned
 
 
 def test_seed_shows_every_kind_of_planning_ahead(cli_db):

@@ -15,6 +15,7 @@ from rally.models import (
     EventPackingList,
     FamilyMember,
     MealPlan,
+    MemberAllergy,
     Note,
     PackingListBag,
     PackingListDay,
@@ -75,6 +76,7 @@ def seed():
         db.query(ShoppingStore).delete()
         db.query(PrepItem).delete()
         db.query(PrepLocation).delete()
+        db.query(MemberAllergy).delete()
         db.query(FamilyMember).delete()
         db.commit()
 
@@ -147,6 +149,36 @@ def seed():
         for member in [mom, dad, emma, jake]:
             db.add(member)
         db.flush()  # Get IDs assigned
+
+        # Food allergies, so the Allergies badge on the Meal Planner, the
+        # Family modal on Settings and the household allergy tools all have
+        # something to show. Today's Brinner (pancakes and eggs, with Emma
+        # eating) is what the meal check warns about.
+        jake.dietary_notes = "No spicy food"
+        db.add_all(
+            [
+                MemberAllergy(
+                    member_id=jake.id,
+                    allergen="peanut",
+                    criticality="high",
+                    verified=True,
+                    notes="Carries an EpiPen in his backpack.",
+                ),
+                MemberAllergy(
+                    member_id=emma.id,
+                    allergen="egg",
+                    criticality="low",
+                    verified=False,
+                    notes="Mild reaction to scrambled eggs; baked goods seem fine.",
+                ),
+                MemberAllergy(
+                    member_id=emma.id,
+                    allergen="cashew",
+                    criticality="high",
+                    verified=True,
+                ),
+            ]
+        )
 
         # No sample *external* calendars. The three that used to be seeded
         # pointed at `example` URLs that can never resolve, so every seeded

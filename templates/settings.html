@@ -510,7 +510,14 @@
                             </span>
                         </div>
                         {% endfor %}
+                        <div id="allergy-other-rows" class="allergy-options"></div>
                     </div>
+                    <div class="allergy-add">
+                        <label class="sr-only" for="allergy-other-input">Another allergy</label>
+                        <input type="text" id="allergy-other-input" placeholder="Another allergy" autocomplete="off">
+                        <button type="button" class="btn" id="btn-add-allergy">Add</button>
+                    </div>
+                    <div class="form-message" id="allergy-other-message" role="alert" hidden></div>
                     <small>Rally warns when a meal, recipe or shopping item likely contains one. A warning is a prompt to check labels, not a guarantee. Claude sees allergies only through a connection given them.</small>
                 </div>
                 <div class="form-group">
@@ -809,10 +816,95 @@
             {{ allergen_vocabulary | tojson }}.map(entry => [entry.key, entry.label]));
 
         // One row per allergen: ticking it shows how serious it is and whether
-        // testing confirmed it.
+        // testing confirmed it. An allergy outside the list is typed under it
+        // and added as a row of its own, ticked; unticking it leaves it off
+        // when the form is saved, as unticking any allergen does.
+        const VOCABULARY_ROWS = '#member-allergies .allergy-option[data-allergen]';
+        const OTHER_ROWS = '#allergy-other-rows .allergy-option[data-other-name]';
+        const OTHER_NAME_MAX = 40;
+        const otherInput = document.getElementById('allergy-other-input');
+        const otherRows = document.getElementById('allergy-other-rows');
+
+        function foldAllergyName(name) {
+            return name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+                .toLowerCase().replace(/\s+/g, ' ').trim();
+        }
+
+        // The vocabulary key a typed name means ("Peanuts" is peanut), as
+        // rally.allergens.vocabulary_key reads it.
+        function vocabularyKeyFor(name) {
+            const folded = foldAllergyName(name);
+            const candidates = new Set([folded]);
+            if (folded.endsWith('es')) candidates.add(folded.slice(0, -2));
+            if (folded.endsWith('s')) candidates.add(folded.slice(0, -1));
+            for (const [key, label] of Object.entries(ALLERGEN_LABELS)) {
+                const names = [key, key.replace('_', ' '), foldAllergyName(label),
+                    foldAllergyName(label.split(' (')[0])];
+                if (names.some(n => candidates.has(n))) return key;
+            }
+            return null;
+        }
+
+        function addOtherRow(allergy) {
+            const i = otherRows.children.length;
+            const option = (value, label) =>
+                `<option value="${value}"${allergy.criticality === value ? ' selected' : ''}>${label}</option>`;
+            otherRows.insertAdjacentHTML('beforeend', `
+                <div class="allergy-option" data-other-name="${escapeHtml(allergy.name)}" data-notes="${escapeHtml(allergy.notes || '')}">
+                    <label class="checkbox-label">
+                        <input type="checkbox" class="allergy-cb" checked>
+                        <span>${escapeHtml(allergy.name)}</span>
+                    </label>
+                    <span class="allergy-detail">
+                        <label class="sr-only" for="allergy-other-crit-${i}">How serious, ${escapeHtml(allergy.name)}</label>
+                        <select id="allergy-other-crit-${i}" class="allergy-crit">
+                            ${option('high', 'Serious')}${option('low', 'Mild')}${option('unknown', 'Not sure')}
+                        </select>
+                        <label class="checkbox-label">
+                            <input type="checkbox" class="allergy-verified"${allergy.verified ? ' checked' : ''}>
+                            <span>Confirmed by testing</span>
+                        </label>
+                    </span>
+                </div>`);
+        }
+
+        // The list's name for an allergy already on it that ``name`` means
+        // ("Fish" for "fish", "Peanut" for "Peanuts"), ticked or not, or null.
+        function listedAllergyLabel(name) {
+            const key = vocabularyKeyFor(name);
+            if (key) return ALLERGEN_LABELS[key];
+            const row = [...document.querySelectorAll(OTHER_ROWS)]
+                .find(r => foldAllergyName(r.dataset.otherName) === foldAllergyName(name));
+            return row ? row.dataset.otherName : null;
+        }
+
+        // Add what is typed as a ticked row. A name already on the list is
+        // refused, never ticked for the person: ticking is theirs to do.
+        function addTypedAllergy() {
+            const name = otherInput.value.replace(/\s+/g, ' ').trim();
+            clearFormMessage('allergy-other-message');
+            let problem = null;
+            if (!name) {
+                problem = 'Type an allergy to add.';
+            } else if (name.length > OTHER_NAME_MAX) {
+                problem = `Keep an allergy to ${OTHER_NAME_MAX} characters or fewer.`;
+            } else {
+                const listed = listedAllergyLabel(name);
+                if (listed) problem = `${listed} is already on the list.`;
+            }
+            if (problem) {
+                showFormMessage('allergy-other-message', problem);
+                otherInput.focus();
+                return;
+            }
+            addOtherRow({ name, criticality: 'high', verified: false, notes: '' });
+            otherInput.value = '';
+            otherInput.focus();
+        }
+
         function setMemberAllergies(allergies) {
             const byKey = Object.fromEntries((allergies || []).map(a => [a.allergen, a]));
-            document.querySelectorAll('#member-allergies .allergy-option').forEach(row => {
+            document.querySelectorAll(VOCABULARY_ROWS).forEach(row => {
                 const found = byKey[row.dataset.allergen];
                 row.querySelector('.allergy-cb').checked = !!found;
                 row.querySelector('.allergy-crit').value = found ? found.criticality : 'high';
@@ -820,24 +912,55 @@
                 row.dataset.notes = (found && found.notes) || '';
                 row.querySelector('.allergy-detail').hidden = !found;
             });
+            otherRows.innerHTML = '';
+            (allergies || []).filter(a => a.allergen === 'other').forEach(addOtherRow);
+            otherInput.value = '';
+        }
+
+        // Text left in the field was meant to be added: say so rather than
+        // dropping it. True when refused.
+        function refuseUnaddedAllergy() {
+            const name = otherInput.value.trim();
+            if (!name) return false;
+            const listed = listedAllergyLabel(name);
+            showFormMessage('allergy-other-message', listed
+                ? `${listed} is already on the list.`
+                : `Press Add to add "${name}", or clear the field.`);
+            otherInput.focus();
+            return true;
         }
 
         function collectMemberAllergies() {
-            return [...document.querySelectorAll('#member-allergies .allergy-option')]
-                .filter(row => row.querySelector('.allergy-cb').checked)
-                .map(row => ({
-                    allergen: row.dataset.allergen,
-                    criticality: row.querySelector('.allergy-crit').value,
-                    verified: row.querySelector('.allergy-verified').checked,
-                    notes: row.dataset.notes || null,
-                }));
+            const read = row => ({
+                criticality: row.querySelector('.allergy-crit').value,
+                verified: row.querySelector('.allergy-verified').checked,
+                notes: row.dataset.notes || null,
+            });
+            const ticked = selector => [...document.querySelectorAll(selector)]
+                .filter(row => row.querySelector('.allergy-cb').checked);
+            return [
+                ...ticked(VOCABULARY_ROWS).map(row => ({ allergen: row.dataset.allergen, ...read(row) })),
+                ...ticked(OTHER_ROWS).map(row => ({ allergen: 'other', name: row.dataset.otherName, ...read(row) })),
+            ];
         }
 
-        document.querySelectorAll('#member-allergies .allergy-cb').forEach(box => {
-            box.addEventListener('change', () => {
-                box.closest('.allergy-option').querySelector('.allergy-detail').hidden = !box.checked;
-            });
+        document.getElementById('member-allergies').addEventListener('change', e => {
+            if (!e.target.classList.contains('allergy-cb')) return;
+            e.target.closest('.allergy-option').querySelector('.allergy-detail').hidden = !e.target.checked;
+            // An allergy unticked settles whatever the field last said.
+            if (!e.target.checked) clearFormMessage('allergy-other-message');
         });
+
+        document.getElementById('btn-add-allergy').addEventListener('click', addTypedAllergy);
+        otherInput.addEventListener('keydown', e => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();  // Enter adds the allergy; it does not save the form
+            addTypedAllergy();
+        });
+        otherInput.addEventListener('input', () => clearFormMessage('allergy-other-message'));
+        // Leaving the field leaves its message behind. Add and Save each say
+        // their own again after the blur, so neither loses a refusal.
+        otherInput.addEventListener('blur', () => clearFormMessage('allergy-other-message'));
 
         function renderMembers() {
             const container = document.getElementById('family-list');
@@ -852,7 +975,7 @@
                     <div class="editable-item-content">
                         <div class="editable-item-title"><span class="calendar-dot" style="background:${escapeHtml(member.color)}"></span>${escapeHtml(member.name)}</div>
                         <div class="assignee-label">${member.pushover_user_key ? 'Push notifications on' : 'No Pushover key'}</div>
-                        ${(member.allergies || []).length ? `<div class="assignee-label">Allergies: ${escapeHtml(member.allergies.map(a => ALLERGEN_LABELS[a.allergen] || a.allergen).join(', '))}</div>` : ''}
+                        ${(member.allergies || []).length ? `<div class="assignee-label">Allergies: ${escapeHtml(member.allergies.map(a => a.allergen === 'other' ? a.name : (ALLERGEN_LABELS[a.allergen] || a.allergen)).join(', '))}</div>` : ''}
                     </div>
                     <div class="editable-item-actions">
                         <button class="btn btn--sm" onclick="openEditMemberModal(${member.id})">Edit</button>
@@ -2298,6 +2421,7 @@
         document.getElementById('member-form').addEventListener('submit', async (e) => {
             e.preventDefault();
             if (refuseBlankMemberName()) return;
+            if (refuseUnaddedAllergy()) return;
 
             const data = {
                 name: document.getElementById('member-name').value.trim(),

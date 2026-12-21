@@ -99,8 +99,9 @@ def set_family_allergies(member_id: int, body: MemberDietUpdate, db: Session = D
     ``allergies`` is the whole list: what is left out is removed, and an empty
     list clears them. Each allergen is a key of the vocabulary (milk, egg,
     peanut, almond, cashew, walnut, pecan, pistachio, hazelnut, tree_nut,
-    wheat, soy, fish, shellfish, sesame), with a criticality (high, low,
-    unknown) and ``verified`` when testing confirmed it. Leave a field out to
+    wheat, soy, fish, shellfish, sesame), or ``other`` with a ``name`` for one
+    outside it (kiwi, mustard), with a criticality (high, low, unknown) and
+    ``verified`` when testing confirmed it. Leave a field out to
     keep it. Find the member's id with list_family_members.
     """
     from rally.routers.family import _clean_notes, _set_allergies

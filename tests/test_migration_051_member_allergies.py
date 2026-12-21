@@ -17,8 +17,7 @@ from rally.models import MemberAllergy
 MIGRATIONS = pathlib.Path(__file__).resolve().parents[1] / "migrations"
 
 
-def _migrate():
-    name = "migrate_051_add_member_allergies"
+def _migrate(name="migrate_051_add_member_allergies"):
     spec = importlib.util.spec_from_file_location(name, MIGRATIONS / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -88,6 +87,8 @@ def test_one_row_per_member_and_allergen(db_path):
 
 def test_the_schema_is_the_one_the_models_create(db_path):
     assert _migrate() is True
+    # Migration 053 adds member_allergies.name, which the models now have.
+    assert _migrate("migrate_053_add_other_allergies") is True
 
     def schema(engine):
         found = inspect(engine)

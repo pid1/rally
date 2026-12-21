@@ -189,6 +189,7 @@ def test_allergies_are_set_on_the_member(client, household):
     assert keys(body) == ["milk", "egg", "peanut", "walnut", "sesame"]
     assert body["allergies"][0] == {
         "allergen": "milk",
+        "name": None,
         "criticality": "high",
         "verified": True,
         "notes": None,
@@ -494,3 +495,128 @@ def test_a_new_shopping_item_is_checked_against_everyone(client, household):
 def test_the_settings_page_lists_the_vocabulary(client):
     page = client.get("/settings").text
     assert json.dumps("tree_nut") in page or "tree_nut" in page
+
+
+# --- Other allergies: outside the vocabulary, typed by name -----------------------
+
+
+def test_an_other_allergy_is_saved_by_name(client, db_session, household):
+    response = client.put(
+        f"/api/family/{household.emma.id}",
+        json={
+            "allergies": [
+                {"allergen": "other", "name": "  Kiwi ", "criticality": "high", "verified": True},
+                {"allergen": "other", "name": "Red food dye", "criticality": "low"},
+            ]
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["allergies"] == [
+        {
+            "allergen": "other",
+            "name": "Kiwi",
+            "criticality": "high",
+            "verified": True,
+            "notes": None,
+        },
+        {
+            "allergen": "other",
+            "name": "Red food dye",
+            "criticality": "low",
+            "verified": False,
+            "notes": None,
+        },
+    ]
+    stored = db_session.query(MemberAllergy).filter_by(member_id=household.emma.id).all()
+    assert sorted(a.allergen for a in stored) == ["other:kiwi", "other:red food dye"]
+
+
+def test_an_other_allergy_keeps_its_row_when_its_answers_change(client, db_session, household):
+    url = f"/api/family/{household.emma.id}"
+    client.put(url, json={"allergies": [{"allergen": "other", "name": "Kiwi"}]})
+    [before] = db_session.query(MemberAllergy).filter_by(member_id=household.emma.id).all()
+    client.put(
+        url, json={"allergies": [{"allergen": "other", "name": "KIWI", "criticality": "high"}]}
+    )
+    db_session.expire_all()
+    [after] = db_session.query(MemberAllergy).filter_by(member_id=household.emma.id).all()
+    assert after.id == before.id
+    assert (after.name, after.criticality) == ("KIWI", "high")
+
+
+def test_an_other_name_from_the_vocabulary_is_that_allergen(client, household):
+    response = client.put(
+        f"/api/family/{household.jon.id}",
+        json={"allergies": [{"allergen": "other", "name": "Peanuts", "criticality": "high"}]},
+    )
+    assert response.json()["allergies"][0]["allergen"] == "peanut"
+    assert response.json()["allergies"][0]["name"] is None
+
+
+@pytest.mark.parametrize(
+    "allergies",
+    [
+        [{"allergen": "other"}],
+        [{"allergen": "other", "name": "   "}],
+        [{"allergen": "other", "name": "Kiwi, mango"}],
+        [{"allergen": "other", "name": "x" * 41}],
+        [{"allergen": "other", "name": "Kiwi"}, {"allergen": "other", "name": "kiwi"}],
+        [{"allergen": "peanut"}, {"allergen": "other", "name": "Peanut"}],
+    ],
+)
+def test_a_bad_other_allergy_is_refused(client, household, allergies):
+    response = client.put(f"/api/family/{household.jon.id}", json={"allergies": allergies})
+    assert response.status_code == 422
+
+
+def test_meals_recipes_and_shopping_warn_about_an_other_allergy(client, household, make_recipe):
+    client.put(
+        f"/api/family/{household.jon.id}",
+        json={"allergies": [{"allergen": "other", "name": "Kiwi", "criticality": "high"}]},
+    )
+    body = meal(client, "Fruit salad", [household.jon.id], notes="Kiwis and strawberries")
+    assert body["allergen_warnings"] == [
+        {
+            "member_id": household.jon.id,
+            "member": household.jon.name,
+            "allergen": "other",
+            "label": "Kiwi",
+            "criticality": "high",
+            "verified": False,
+            "matched": "kiwi",
+        }
+    ]
+    assert meal(client, "Kiwi-free smoothie", [household.jon.id])["allergen_warnings"] == []
+
+    recipe = make_recipe("Pavlova", ingredients=[{"heading": None, "items": ["2 kiwis, sliced"]}])
+    got = client.get(f"/api/recipes/{recipe.id}", params={"for_member": household.jon.id}).json()
+    assert [w["label"] for w in got["allergen_warnings"]] == ["Kiwi"]
+
+    item = client.post("/api/shopping/items", json={"name": "Kiwi"}).json()
+    assert [w["label"] for w in item["allergen_warnings"] if w["allergen"] == "other"] == ["Kiwi"]
+
+
+def test_list_family_allergies_names_an_other_allergy(client, household):
+    client.put(
+        f"/api/family/{household.jon.id}",
+        json={"allergies": [{"allergen": "other", "name": "Mustard"}]},
+    )
+    members = client.get("/api/family-allergies").json()["members"]
+    jon = next(m for m in members if m["member_id"] == household.jon.id)
+    assert jon["allergies"] == [
+        {
+            "allergen": "other",
+            "name": "Mustard",
+            "criticality": "unknown",
+            "verified": False,
+            "notes": None,
+        }
+    ]
+
+
+def test_the_settings_page_can_add_an_allergy_to_the_list(client):
+    page = client.get("/settings").text
+    assert 'id="allergy-other-rows"' in page
+    assert 'id="allergy-other-input"' in page
+    assert 'id="btn-add-allergy"' in page
+    assert 'id="allergy-other-message"' in page
