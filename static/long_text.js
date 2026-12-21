@@ -14,6 +14,9 @@
  * output is safe to hand to innerHTML. `key` identifies the text across
  * re-renders — a filter, a sort, a save — so an opened description stays open.
  *
+ * A meal's notes on the Meal Planner and Previous Meals fold the same way, and
+ * keep their line breaks (`.meal-notes`).
+ *
  * Text short enough to show whole comes back exactly as
  * escapeHtmlWithPhoneLinks() would return it, with no wrapper.
  */
@@ -58,6 +61,8 @@
             if (match[0][0] === '.' && !lineBreak) {
                 const word = (text.slice(0, match.index).match(/(\S+)$/) || ['', ''])[1];
                 const bare = word.toLowerCase().replace(/^[("'“‘\[]+/, '');
+                // A step's number ("3. Bake"), at the start of its line.
+                if (/^\d{1,2}$/.test(bare) && /(^|\n)[ \t]*\d+$/.test(text.slice(0, match.index))) continue;
                 // An initial ("J. Smith") or a known abbreviation.
                 if (/^[a-z]$/.test(bare) || ABBREVIATIONS.has(bare)) continue;
             }

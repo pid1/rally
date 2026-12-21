@@ -42,6 +42,8 @@
     {% include "_meal_edit_modal.html" %}
 
     <script src="{{ static_url('autocomplete.js') }}"></script>
+    <script src="{{ static_url('phone_links.js') }}"></script>
+    <script src="{{ static_url('long_text.js') }}"></script>
     <script src="{{ static_url('meal_edit_modal.js') }}"></script>
     <script src="{{ static_url('allergy_note.js') }}"></script>
     <script>
@@ -177,7 +179,7 @@
         // what goes with it.
         function renderMeal(plan) {
             const notesHtml = plan.notes
-                ? `<div class="editable-item-description">${escapeHtml(plan.notes)}</div>` : '';
+                ? `<div class="editable-item-description meal-notes">${longTextHtml(plan.notes, `meal-${plan.id}`)}</div>` : '';
 
             const parts = [];
             if (plan.attendee_ids && plan.attendee_ids.length > 0) {

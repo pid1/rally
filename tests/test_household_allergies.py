@@ -80,6 +80,13 @@ KIT = [
         ("egg", "Pancakes", "pancake"),
         ("egg", "Brownies for dessert", "brownie"),
         ("egg", "Spaghetti and meatballs", "meatball"),
+        # What one sentence leaves out, another can still put in.
+        ("milk", "Check the gravy is milk-free. Toss the beans with butter.", "butter"),
+        ("milk", "Dairy-free rolls\nMac and cheese", "cheese"),
+        ("egg", "No eggs in the sauce; brush the rolls with egg", "egg"),
+        ("milk", "Keep it away from the heat while the butter melts", "butter"),
+        ("milk", "Keep the cheese away from the heat", "cheese"),
+        ("milk", "1.5 cups milk", "milk"),
     ],
 )
 def test_each_allergen_is_found(allergen, text, word):
@@ -108,6 +115,8 @@ def test_each_allergen_is_found(allergen, text, word):
         ("egg", "Egg-free mayo"),
         ("peanut", "Nut-free cookies"),
         ("almond", "Nut-free granola"),
+        ("egg", "Cook a plain piece. Keep it away from the egg, flour, and cheese."),
+        ("milk", "Cook a plain piece. Keep it away from the egg, flour, and cheese."),
     ],
 )
 def test_words_that_only_look_like_an_allergen(allergen, text):
