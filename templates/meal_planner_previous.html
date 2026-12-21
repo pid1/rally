@@ -101,6 +101,8 @@
     {% include "_meal_edit_modal.html" %}
 
     <script src="{{ static_url('autocomplete.js') }}"></script>
+    <script src="{{ static_url('phone_links.js') }}"></script>
+    <script src="{{ static_url('long_text.js') }}"></script>
     <script src="{{ static_url('meal_edit_modal.js') }}"></script>
     <script src="{{ static_url('archive_list.js') }}"></script>
     <script>
@@ -211,7 +213,7 @@
             return plans.map(plan => {
                 const mealType = plan.meal_type || 'Dinner';
                 const notesHtml = plan.notes
-                    ? `<div class="editable-item-description">${escapeHtml(plan.notes)}</div>`
+                    ? `<div class="editable-item-description meal-notes">${longTextHtml(plan.notes, `meal-${plan.id}`)}</div>`
                     : '';
                 const reviewHtml = plan.review
                     ? `<div class="history-card-review">${escapeHtml(plan.review)}</div>`

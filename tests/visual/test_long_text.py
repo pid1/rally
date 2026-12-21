@@ -9,6 +9,9 @@ on a phone number inside the text has to dial rather than fold.
 
 from __future__ import annotations
 
+import json
+import urllib.request
+
 import pytest
 
 TWO_SENTENCES = (
@@ -55,6 +58,11 @@ def test_abbreviations_do_not_end_a_sentence(page):
     text = "x" * 200 + " see Dr. Ruiz first today. " + "Then " + "z" * 120 + ". The end."
     fold = cut(page, text)
     assert text[: fold["cut"]].endswith("first today.")
+
+
+def test_a_steps_number_does_not_end_a_sentence(page):
+    text = "x" * 200 + ".\n1. Heat.\n2. " + "Bake it well, " * 12
+    assert text[: cut(page, text)["cut"]].endswith("1. Heat.")
 
 
 def test_text_with_no_sentence_end_folds_at_a_word(page):
@@ -158,3 +166,37 @@ def test_view_more_sits_under_the_text_and_looks_like_a_disclosure(page):
     assert style == {"underline": "none", "italic": "normal", "caret": '"▸"'}
     toggle.click()
     assert toggle.evaluate("(el) => getComputedStyle(el, '::before').content") == '"▾"'
+
+
+@pytest.mark.parametrize("size", [(1440, 900), (390, 844)])
+def test_a_recipe_kept_in_a_meals_notes_folds_and_keeps_its_lines(browser, live_server, size):
+    notes = (
+        "About 50 min. Serves 3.\n\nINGREDIENTS: 1 lb chicken, flour, eggs, breadcrumbs, "
+        "parmesan, marinara, mozzarella, spaghetti, garlic bread, olive oil, salt, pepper and a salad kit to serve on the side.\n\n"
+        "1. Heat the oven to 425 degrees.\n2. Bread the chicken.\n3. Bake for 12 minutes, until the cheese is golden."
+    )
+    body = json.dumps({"date": "2099-07-01", "plan": "Fold probe", "notes": notes}).encode()
+    headers = {"Content-Type": "application/json"}
+    url = f"{live_server}/api/meal-planner"
+    with urllib.request.urlopen(
+        urllib.request.Request(url, data=body, headers=headers, method="POST"), timeout=5
+    ) as response:
+        meal = json.load(response)
+    context = browser.new_context(viewport={"width": size[0], "height": size[1]})
+    page = context.new_page()
+    try:
+        page.goto(f"{live_server}/meal-planner", wait_until="networkidle")
+        row = page.locator(f'.day-box-entry[data-id="{meal["id"]}"]')
+        shown = row.locator(".meal-notes")
+        assert "3. Bake" not in shown.inner_text()
+        folded = shown.bounding_box()["height"]
+        row.locator(".long-text-toggle").click()
+        assert "degrees.\n2. Bread the chicken.\n3. Bake" in shown.inner_text()
+        assert shown.bounding_box()["height"] > folded
+        # What matters stays in sight either way.
+        assert "Allergies: Emma (egg)" in row.locator(".meal-allergies").inner_text()
+    finally:
+        context.close()
+        urllib.request.urlopen(
+            urllib.request.Request(f"{url}/{meal['id']}", method="DELETE"), timeout=5
+        ).close()

@@ -322,6 +322,16 @@ _DAIRY_EXCEPTIONS = (
     "shea butter",
 )
 
+# A meal's notes run to many sentences, and what one says is left out ("check the
+# gravy is milk-free") says nothing about the butter in the next.
+_SENTENCES = re.compile(r"[.;!?]+(?=\s|$)|\n")
+# "Keep it away from the egg, flour and cheese": what follows is not in the food,
+# up to the end of the sentence or of the list.
+_KEPT_AWAY = re.compile(
+    r"(\bke(?:ep|eping|pt)\b.*?\baway from\b)"
+    r"(?:(?!\b(?:while|when|until|before|after|as|then|but)\b).)*"
+)
+
 _NEGATED = re.compile(r"\b(?:no|without|free of|hold the|minus)\s+$")
 
 
@@ -365,14 +375,23 @@ FREE_OF = {
 def find(text: str | None, allergen: str, name: str | None = None) -> str | None:
     """The first word in ``text`` that signals ``allergen``, or None.
 
-    An Other allergy (``is_other``) is found by its ``name`` alone, as a whole
-    word or phrase.
+    Read a sentence at a time, so "milk-free" in one cannot hide the butter in
+    another. An Other allergy (``is_other``) is found by its ``name`` alone, as
+    a whole word or phrase.
     """
-    if not text:
-        return None
-    if is_other(allergen):
-        return _find_other(text, name or allergen[len(OTHER_PREFIX) :])
-    folded = _mask(_fold(text))
+    for sentence in _SENTENCES.split(_fold(text or "")):
+        sentence = _KEPT_AWAY.sub(r"\1 ", sentence)
+        if is_other(allergen):
+            word = _find_other(sentence, name or allergen[len(OTHER_PREFIX) :])
+        else:
+            word = _find_listed(sentence, allergen)
+        if word:
+            return word
+    return None
+
+
+def _find_listed(folded: str, allergen: str) -> str | None:
+    folded = _mask(folded)
     free = FREE_OF.get(allergen, (allergen.replace("_", " "), "nut", "tree nut"))
     for w in free:
         # "egg-free", or "without eggs": the text says this allergen is left out.
@@ -392,11 +411,10 @@ def find(text: str | None, allergen: str, name: str | None = None) -> str | None
     return None
 
 
-def _find_other(text: str, name: str) -> str | None:
+def _find_other(folded: str, name: str) -> str | None:
     word = _fold(clean_other_name(name))
     if not word:
         return None
-    folded = _fold(text)
     said = re.escape(word)
     if re.search(
         rf"\b{said}(?:e?s)?[\s-]free\b|\b(?:no|without|free of)\s+{said}(?:e?s)?\b", folded
