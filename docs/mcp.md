@@ -331,6 +331,29 @@ prompt to check labels, never a guarantee, and no warning is not a safety
 claim. A warning never blocks the write. The meal planner shows an
 *Allergies* badge beside every attendee who has any.
 
+## Recipes and drafts
+
+Rally is the only home of the family's recipes (the old Markdown importer and
+the pid1/recipes repo are retired). A recipe is `book`, in the recipe book, or
+`draft`: written for a meal, stored the same way, and left out of the book
+until someone saves it.
+
+| Tool | What it does |
+|---|---|
+| `create_recipe` | Writes a recipe: a draft, or `status: "book"` with a `course` |
+| `update_recipe` | Changes only the fields sent, on a draft or a book recipe; `plan_ahead` is worked out again |
+| `delete_recipe` | Deletes it for good (the description says to confirm first); its meals are kept, unlinked |
+| `save_recipe_to_book` | A draft becomes `book` at the end of its course, keeping its id, so its meals stay linked. One way; 409 if already in the book |
+| `list_recipes` | `status`: `book` (default, unchanged), `draft` (most recently cooked first, with `origin_meal_plan_id` and `last_meal_date`) or `all` |
+| `create_meal_plan`, `update_meal_plan` | Take `recipe`, a full recipe, to write a draft and link it in the same commit (never with `recipe_id`) |
+
+Every recipe in a response carries `status`, and so does a meal's `recipe`.
+The descriptions tell clients to put reusable instructions in the recipe and
+only that night's specifics in a meal's `notes`. Deleting a meal keeps its
+draft. Recipe writes are `recipes:write`: on Full access, never on Read-only
+or Busy-only. `/recipes` and the meal form's recipe picker show the book only;
+`/recipes/{slug}` opens a draft, labelled as one.
+
 ## Busy-only tools
 
 Three tools (`rally_mcp/busy_tools.py`, backed by `/api/busy/...` in

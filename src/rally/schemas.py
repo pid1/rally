@@ -661,8 +661,130 @@ class RecipeRef(BaseModel):
     id: int
     slug: str
     name: str
+    # "book" is in the recipe book; "draft" was written for a meal and not saved yet.
+    status: Literal["book", "draft"] = "book"
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class IngredientGroup(BaseModel):
+    heading: str | None = None  # "For the fish"; None when the recipe has one plain list
+    items: list[str]
+
+
+def _clean_lines(values: list[str]) -> list[str]:
+    return [line.strip() for line in values if line and line.strip()]
+
+
+class RecipeFields(BaseModel):
+    """What a recipe is made of, as get_recipe returns it."""
+
+    description: str | None = Field(None, description="The words under its name.")
+    yield_text: str | None = Field(None, description='How much it makes, e.g. "Serves 6".')
+    tags: list[str] | None = None
+    notes: str | None = Field(
+        None, description="Special equipment and the like: what holds every time it is made."
+    )
+    course: str | None = Field(
+        None,
+        description="Its course in the recipe book, e.g. Mains. Needed to put it in the book; "
+        "use one of list_recipes' courses where one fits.",
+    )
+
+
+class RecipeCreate(RecipeFields):
+    """A new recipe: a draft unless ``status`` is ``book``.
+
+    Put the reusable how-to here. A meal's ``notes`` keep only that night's
+    specifics: thaw timing, leftovers to save, one person's changes.
+    """
+
+    name: str
+    ingredients: list[IngredientGroup] = Field(
+        description='Groups of ingredient lines, as written: [{"heading": null, "items": '
+        '["2 cups flour"]}]. A heading names a group ("For the sauce").'
+    )
+    steps: list[str] = Field(description="The method, one step per item, in order.")
+    status: Literal["book", "draft"] = Field(
+        "draft",
+        description="draft (the default) keeps it out of the recipe book until saved with "
+        "save_recipe_to_book; book needs a course.",
+    )
+
+    _name = field_validator("name")(_refuse_blank_name)
+
+    @field_validator("steps")
+    @classmethod
+    def _steps(cls, value):
+        value = _clean_lines(value)
+        if not value:
+            raise ValueError("A recipe needs at least one step.")
+        return value
+
+    @field_validator("ingredients")
+    @classmethod
+    def _ingredients(cls, groups):
+        for group in groups:
+            group.items = _clean_lines(group.items)
+        groups = [g for g in groups if g.items]
+        if not groups:
+            raise ValueError("A recipe needs at least one ingredient.")
+        return groups
+
+    @model_validator(mode="after")
+    def _book_needs_a_course(self):
+        if self.status == "book" and not (self.course or "").strip():
+            raise ValueError("A recipe in the book needs a course.")
+        return self
+
+
+class RecipeUpdate(BaseModel):
+    """Only the fields sent change. Null clears a text field."""
+
+    name: str | None = None
+    ingredients: list[IngredientGroup] | None = None
+    steps: list[str] | None = None
+    description: str | None = UNSET
+    yield_text: str | None = UNSET
+    tags: list[str] | None = None
+    notes: str | None = UNSET
+    course: str | None = UNSET
+
+    _name = field_validator("name")(_refuse_blank_name)
+
+    @field_validator("steps")
+    @classmethod
+    def _steps(cls, value):
+        if value is None:
+            return value
+        value = _clean_lines(value)
+        if not value:
+            raise ValueError("A recipe needs at least one step.")
+        return value
+
+    @field_validator("ingredients")
+    @classmethod
+    def _ingredients(cls, groups):
+        if groups is None:
+            return groups
+        return RecipeCreate._ingredients(groups)
+
+
+class RecipeSaveToBook(BaseModel):
+    course: str = Field(description="Its course in the book, e.g. Mains.")
+    name: str | None = Field(None, description="A new name for it in the book, if wanted.")
+    description: str | None = None
+    tags: list[str] | None = None
+
+    _name = field_validator("name")(_refuse_blank_name)
+
+    @field_validator("course")
+    @classmethod
+    def _course(cls, value):
+        value = (value or "").strip()
+        if not value:
+            raise ValueError("A recipe in the book needs a course.")
+        return value
 
 
 class MealPlanBase(BaseModel):
@@ -689,12 +811,25 @@ class MealPlanCreate(MealPlanBase):
         description="The recipe to cook (an id from list_recipes), so its ingredients, steps "
         "and timing go with the meal. Leave out for a meal that is not in the recipe book.",
     )
+    recipe: RecipeCreate | None = Field(
+        None,
+        description="A new recipe for this meal, written in full (the fields of "
+        "create_recipe). It is saved as a draft, linked to the meal in the same call, and "
+        "kept out of the recipe book until saved with save_recipe_to_book. Not with recipe_id.",
+    )
+    notes: str | None = Field(
+        None,
+        description="That night's specifics only: thaw timing, leftovers to save, one "
+        "person's changes. The recipe itself goes in recipe or recipe_id, never here.",
+    )
 
     _plan = field_validator("plan")(_refuse_blank_name)
 
     @model_validator(mode="after")
     def _needs_a_name_or_a_recipe(self):
-        if self.plan is None and self.recipe_id is None:
+        if self.recipe is not None and self.recipe_id is not None:
+            raise ValueError("Give recipe_id or recipe, not both.")
+        if self.plan is None and self.recipe_id is None and self.recipe is None:
             raise ValueError("A meal needs a name or a recipe.")
         return self
 
@@ -711,8 +846,19 @@ class MealPlanUpdate(BaseModel):
         description="Link the meal to this recipe (an id from list_recipes). Null unlinks it; "
         "leave it out to keep the meal's recipe as it is.",
     )
+    recipe: RecipeCreate | None = Field(
+        None,
+        description="A new recipe for this meal: saved as a draft and linked in its place. "
+        "To change the recipe a meal already has, use update_recipe. Not with recipe_id.",
+    )
 
     _plan = field_validator("plan")(_refuse_blank_name)
+
+    @model_validator(mode="after")
+    def _one_recipe(self):
+        if self.recipe is not None and self.recipe_id is not UNSET:
+            raise ValueError("Give recipe_id or recipe, not both.")
+        return self
 
 
 class MealPlanReviewUpdate(BaseModel):
@@ -734,11 +880,6 @@ class MealPlanResponse(AllergenCheck, MealPlanBase):
 # Recipes
 
 
-class IngredientGroup(BaseModel):
-    heading: str | None = None  # "For the fish"; None when the recipe has one plain list
-    items: list[str]
-
-
 class PlanAheadItem(BaseModel):
     """Something in a recipe that decides when to start, in the recipe's own words."""
 
@@ -756,6 +897,10 @@ class RecipeSummary(AllergenCheck, RecipeRef):
     ingredient_count: int
     step_count: int
     plan_ahead: list[PlanAheadItem]
+    saved_to_book_at: datetime | None = None
+    # A draft's meal: the one it was written for, and the latest date any meal used it.
+    origin_meal_plan_id: int | None = None
+    last_meal_date: str | None = None
 
 
 class RecipeResponse(RecipeSummary):

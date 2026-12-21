@@ -13,7 +13,7 @@
 
         {% if not has_recipes %}
         <div class="list-container">
-            <div class="container-empty-state">The recipe book is empty. Recipes are added on the server from a Markdown cookbook: python -m rally.recipe_import recipes.md</div>
+            <div class="container-empty-state">The recipe book is empty. Ask Claude to write a recipe (create_recipe), or to save one written for a meal (save_recipe_to_book).</div>
         </div>
         {% else %}
         <!-- The archives' toolbar, except that typing searches (ArchiveList's

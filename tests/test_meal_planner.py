@@ -190,7 +190,7 @@ def chili(db_session):
 
 
 def _ref(recipe):
-    return {"id": recipe.id, "slug": recipe.slug, "name": recipe.name}
+    return {"id": recipe.id, "slug": recipe.slug, "name": recipe.name, "status": recipe.status}
 
 
 def test_a_free_text_meal_has_no_recipe(client):

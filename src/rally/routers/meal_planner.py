@@ -9,6 +9,7 @@ from rally import recipes as recipe_text
 from rally.audit import mcp_policy
 from rally.database import get_db
 from rally.models import MealPlan, Recipe
+from rally.routers import recipes as recipes_router
 from rally.schemas import (
     MEAL_TYPES,
     UNSET,
@@ -94,10 +95,18 @@ def list_meal_plans(db: Session = Depends(get_db)):
 def create_meal_plan(plan: MealPlanCreate, db: Session = Depends(get_db)):
     """Put a meal on the meal planner. A date may have several.
 
-    Give ``recipe_id`` for a meal from the family's recipe book (find it with
-    list_recipes), or ``plan``, the meal's name, for anything else.
+    Give ``recipe_id`` for a meal from the family's recipes (find it with
+    list_recipes), ``recipe`` to write a new recipe for it (kept as a draft,
+    out of the recipe book until saved with save_recipe_to_book), or only
+    ``plan``, the meal's name. Reusable instructions belong in the recipe;
+    ``notes`` hold only that night's specifics.
     """
-    recipe = _find_recipe(plan.recipe_id, db)
+    if plan.recipe is not None:
+        # The draft and the meal are made together: one commit, so a failure
+        # leaves neither.
+        recipe = recipes_router.new_recipe(db, plan.recipe)
+    else:
+        recipe = _find_recipe(plan.recipe_id, db)
     db_plan = MealPlan(
         date=plan.date,
         meal_type=plan.meal_type,
@@ -105,9 +114,12 @@ def create_meal_plan(plan: MealPlanCreate, db: Session = Depends(get_db)):
         notes=_clean_notes(plan.notes),
         attendee_ids=plan.attendee_ids,
         cook_id=plan.cook_id,
-        recipe_id=plan.recipe_id,
+        recipe_id=recipe.id if recipe else None,
     )
     db.add(db_plan)
+    if plan.recipe is not None:
+        db.flush()
+        recipe.origin_meal_plan_id = db_plan.id
     db.commit()
     db.refresh(db_plan)
     return _checked(db, db_plan)
@@ -211,8 +223,10 @@ def update_meal_plan(
 ):
     """Update a meal plan. Only the fields sent change.
 
-    ``recipe_id`` links the meal to a recipe, or unlinks it when null. Linking
-    does not rename the meal: to swap it for another recipe, send ``plan`` with
+    ``recipe_id`` links the meal to a recipe, or unlinks it when null.
+    ``recipe`` writes a new draft recipe and links it in its place; to change
+    the recipe a meal already has, use update_recipe. Linking does not rename
+    the meal: to swap it for another recipe, send ``plan`` with
     that recipe's name too.
     """
     db_plan = db.query(MealPlan).filter(MealPlan.id == plan_id).first()
@@ -231,6 +245,9 @@ def update_meal_plan(
         db_plan.attendee_ids = plan.attendee_ids
     if plan.cook_id is not UNSET:
         db_plan.cook_id = plan.cook_id
+    if plan.recipe is not None:
+        draft = recipes_router.new_recipe(db, plan.recipe, origin_meal_plan_id=db_plan.id)
+        db_plan.recipe_id = draft.id
     if plan.recipe_id is not UNSET and plan.recipe_id != db_plan.recipe_id:
         # Sending back the id it has is no change, so a meal whose recipe is
         # gone can still be edited.
@@ -285,6 +302,9 @@ def delete_meal_plan(plan_id: int, db: Session = Depends(get_db)):
     if not db_plan:
         raise HTTPException(status_code=404, detail="Meal plan not found")
 
+    # Its draft stays, so the recipe can still be saved to the book later.
+    for draft in db.query(Recipe).filter(Recipe.origin_meal_plan_id == db_plan.id).all():
+        draft.origin_meal_plan_id = None
     db.delete(db_plan)
     db.commit()
     return None

@@ -218,7 +218,7 @@ def notes_previous_page(request: Request, db: Session = Depends(get_db)):
 def _has_recipes(db: Session) -> bool:
     """Whether the recipe book holds anything, decided before the first paint:
     an empty book has nothing to search, filter or link a meal to."""
-    return db.query(Recipe.id).first() is not None
+    return db.query(Recipe.id).filter(Recipe.status == "book").first() is not None
 
 
 @app.get("/meal-planner", response_class=HTMLResponse)

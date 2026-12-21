@@ -53,55 +53,9 @@ docker run -d -p 8000:8000 -v $(pwd)/data:/data --name rally --restart unless-st
 
 Migrations are idempotent and run automatically on startup, so an upgrade needs no manual database step. The container refuses to start if a migration fails. That is deliberate, because a half-migrated database is worse than a stopped one.
 
-## Importing a cookbook
+## Adding recipes
 
-The recipe book starts empty. Recipes come from a Markdown file, with a `#` heading for each course and a `##` heading for each recipe:
-
-```markdown
-# Mains
-
-## Slow Cooker White Bean Chili
-
-Ready when you get home. Serves 6.
-Tags: slow cooker, easy
-
-**Ingredients**
-
-- 1 1/2 pounds chicken thighs
-- 2 cans white beans
-
-_For the topping:_
-
-- 1 cup sour cream
-
-**Instructions**
-
-1. Put everything but the topping in the slow cooker.
-2. Cover and cook on LOW for 8 hours.
-
-**Notes**
-
-Freezes well.
-```
-
-Only the ingredients and the numbered instructions are required. Copy the file into the container's data volume and import it:
-
-```bash
-docker cp recipes.md rally:/data/recipes.md
-docker exec rally python -m rally.recipe_import /data/recipes.md
-```
-
-It adds the recipes Rally doesn't have, matching them by name, and never deletes one. Then it checks every recipe against the file, word for word, and says what is missing. Run it again whenever the file grows.
-
-| Option | What it does |
-|---|---|
-| *(none)* | Adds new recipes. One that differs from the file is left as it is in Rally and reported |
-| `--update` | Also overwrites the ones that differ with the file's version |
-| `--check` | Only compares, and changes no recipe |
-
-The command exits with status 1 if anything differs or is missing. A file with something Rally can't keep, such as an image, a course with no recipes or steps numbered out of order, is refused with the recipe's name, and nothing is written.
-
-Upgrading from a version without the recipe book? Start the new version once before importing, so it updates the database. If Claude is connected, see [Turning it off, revoking, updating](mcp.md#turning-it-off-revoking-updating) for the new tools.
+Rally is the only home of the family's recipes. They are written through Claude: `create_recipe` adds one to the recipe book or as a draft, `create_meal_plan` with a `recipe` writes a draft for a meal, and `save_recipe_to_book` moves a draft into the book. See [docs/mcp.md](mcp.md#recipes-and-drafts).
 
 ## What lives where
 

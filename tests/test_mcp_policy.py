@@ -128,17 +128,27 @@ def test_annotations_and_untrusted_flags(client, mcp_on):
     assert notify["openWorldHint"] is True
 
 
-def test_the_recipe_tools_are_read_only_and_lead_to_the_meal_planner(client, mcp_on):
+def test_the_recipe_tools_and_the_way_to_the_meal_planner(client, mcp_on):
     spec = client.get("/api/mcp/openapi", headers=service()).json()
     recipes = {p: ops for p, ops in spec["paths"].items() if p.startswith("/api/recipes")}
-    assert {op["operationId"] for ops in recipes.values() for op in ops.values()} == {
+    tools = {
+        op["operationId"]: op["x-rally-mcp"] for ops in recipes.values() for op in ops.values()
+    }
+    assert set(tools) == {
         "list_recipes",
         "get_recipe",
+        "create_recipe",
+        "update_recipe",
+        "delete_recipe",
+        "save_recipe_to_book",
     }
-    for ops in recipes.values():
-        meta = ops["get"]["x-rally-mcp"]
-        assert (meta["scope"], meta["untrusted"]) == ("recipes:read", False)
-        assert meta["annotations"]["readOnlyHint"] is True
+    for name, meta in tools.items():
+        read = name in ("list_recipes", "get_recipe")
+        assert meta["scope"] == ("recipes:read" if read else "recipes:write"), name
+        assert meta["untrusted"] is False
+        assert meta["annotations"]["readOnlyHint"] is read, name
+        assert meta["annotations"]["destructiveHint"] is (name == "delete_recipe"), name
+    assert "Confirm with the user" in recipes["/api/recipes/{recipe_id}"]["delete"]["description"]
     found = spec["paths"]["/api/recipes"]["get"]["description"]
     assert "create_meal_plan" in found and "recipe_id" in found
 

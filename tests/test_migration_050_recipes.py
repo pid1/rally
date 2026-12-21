@@ -17,8 +17,7 @@ from rally.models import Recipe
 MIGRATIONS = pathlib.Path(__file__).resolve().parents[1] / "migrations"
 
 
-def _migrate():
-    name = "migrate_050_add_recipes"
+def _migrate(name="migrate_050_add_recipes"):
     spec = importlib.util.spec_from_file_location(name, MIGRATIONS / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -76,8 +75,12 @@ def test_a_second_run_changes_nothing(db_path, capsys):
 
 
 def test_the_schema_is_the_one_the_models_create(db_path):
-    """An upgraded database and a new one must accept and refuse the same rows."""
+    """An upgraded database and a new one must accept and refuse the same rows.
+
+    Upgraded through 052 too, which adds the draft columns the model has now.
+    """
     assert _migrate() is True
+    assert _migrate("migrate_052_add_recipe_drafts") is True
 
     def schema(engine):
         found = inspect(engine)
