@@ -602,7 +602,7 @@ def _open_mcp_update(page):
         arguments = {"todo_id": todos[title], "due_date": due}
         _mcp_call("PUT", f"/api/todos/{todos[title]}", "update_todo", arguments, {"due_date": due})
     page.reload(wait_until="networkidle")
-    row = page.locator("#audit-list .editable-item", has_text="todo.update").first
+    row = page.locator("#audit-list .list-row", has_text="todo.update").first
     row.locator("details > summary").click()
     _park_pointer(page)
 
@@ -639,7 +639,7 @@ SHOTS: tuple[Shot, ...] = (
         setup=_calendar("calendar", "month"),
     ),
     # The site menu: docked beside the page where both fit, opened over it on
-    # a laptop too narrow for that, and the phone's corner box closed and then
+    # a laptop too narrow for that, and the phone's menu bar closed and then
     # open. Viewport-sized, since the sidebar is fixed to it.
     Shot("nav-sidebar", "/dashboard", width=1440, height=900, scale=1, full_page=False),
     Shot(
