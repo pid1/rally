@@ -220,6 +220,7 @@ MEAL_PREP_GUIDELINE = """7. MEAL PREP: Work out what has to start TODAY so every
     - AROUND THE DAY: Compare the start with the cook's events today (everyone's, when no cook is named). Hands-on work never goes inside an event the cook attends or while the cook is out; a slow cooker, marinade, rise in the fridge or thaw can run on its own through either, but an oven or stove needs somebody home. An event away from home also takes travel Rally cannot see: count the cook as out from 30 minutes before it starts until 30 minutes after it ends. That margin is for choosing the time only; never state it, or a time they leave or get home, as fact. If the start would fall in an event or while the cook is out, move it EARLIER, only as early as it takes to finish the hands-on part before they leave, and say why in the notes. Never move it later than works. Use another setting or a longer, lower one only if the recipe itself gives it.
     - WHEN IT CANNOT FIT: If no start today works, or prep that belonged to yesterday (an overnight marinade for tonight) may not have been done, say so plainly in the briefing. Never schedule a time that does not work.
     - MEAT FOR THE NEXT TWO DAYS: When a recipe for tomorrow or the day after uses raw meat, poultry or fish, add a schedule entry today to move it to the fridge IF it is frozen. Rally does not know whether it is, so always phrase it as a condition. If it also has to be prepped today, the fridge entry comes well before that prep.
+    - ALLERGIES AND ONE PERSON'S PORTION: The meal planner already shows how to keep a meal safe for somebody and what they eat instead, so leave it out of the greeting, the schedule and the briefing: setting a plain portion aside, holding back a topping or a sauce, separate pans or utensils, checking a label, serving it deconstructed. A separate dish made for one person as part of cooking dinner is the same. Mention it ONLY when it changes the day's plan: cooking has to start noticeably earlier, something has to start hours ahead or be bought first, or the family's meal itself has to be a different one. Then give it one short sentence naming what changes and when, never the steps.
     - Otherwise, mention a meal's prep in the briefing only when the meal is today, tomorrow or the day after. Notes or a recipe asking for something on a day other than today wait until that day."""
 
 
@@ -252,8 +253,11 @@ def _plan_ahead_lines(recipe) -> list[str]:
     """A recipe's plan-ahead lines, in its own words, for the prompt."""
     lines = []
     for found in recipes.plan_ahead(recipe):
-        where = f"step {found['step']}" if found["step"] else "ingredient"
-        label = f"{found['kind']}, {where}"
+        label = found["kind"]
+        if found["step"]:
+            label += f", step {found['step']}"
+        elif found["kind"] == "thaw":
+            label += ", ingredient"
         if found["minutes"]:
             label += f", {_duration_text(found['minutes'])}"
         lines.append(f"    - ({label}) {_one_line(found['text'])}")
@@ -1711,6 +1715,11 @@ The summary follows Rally's specific content rules:
 - Weather recommendation mentions clothing appropriate for today
 - Meal prep mentioned only if it has to happen today or the meal is within 48
   hours (not 3+ days away)
+- How to keep a meal safe for one person's allergies, or how to plate their
+  portion, stays on the meal planner. It is mentioned only when it changes the
+  day's plan (an earlier start, something to buy first, a different family meal),
+  in one short sentence. Leaving it out is correct and never lowers completeness
+  or actionability; steps for it in the briefing or schedule score 3 or lower here
 - No hands-on meal prep inside an event the cook attends, and none timed for
   while the cook is out
 - A start time worked around an event is earlier than it would otherwise be,

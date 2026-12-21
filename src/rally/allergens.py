@@ -462,3 +462,21 @@ def check(texts: list[str | None], allergies: list[Allergy]) -> list[dict]:
                 )
                 break
     return warnings
+
+
+def note_text(warnings: list[dict]) -> str:
+    """``Allergies: Emma (egg, cashew), Jake (peanut)``, or "" for no warnings.
+
+    What the UI says about food, in one line beside the food itself. The pages
+    that draw their rows in the browser say the same through
+    ``static/allergy_note.js``.
+    """
+    by_member: dict[str, list[str]] = {}
+    for w in warnings:
+        # Rally's own labels are capitalized for the form; a typed one is a name.
+        food = w["label"] if w["allergen"] == OTHER else w["label"].lower().replace(" (any)", "")
+        by_member.setdefault(w["member"], []).append(food)
+    if not by_member:
+        return ""
+    people = ", ".join(f"{member} ({', '.join(foods)})" for member, foods in by_member.items())
+    return f"Allergies: {people}"

@@ -77,10 +77,11 @@ def test_a_second_run_changes_nothing(db_path, capsys):
 def test_the_schema_is_the_one_the_models_create(db_path):
     """An upgraded database and a new one must accept and refuse the same rows.
 
-    Upgraded through 052 too, which adds the draft columns the model has now.
+    Upgraded through 052 and 054 too, whose columns the model has now.
     """
     assert _migrate() is True
     assert _migrate("migrate_052_add_recipe_drafts") is True
+    assert _migrate("migrate_054_add_recipe_start_ahead") is True
 
     def schema(engine):
         found = inspect(engine)

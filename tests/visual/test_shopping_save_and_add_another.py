@@ -179,7 +179,10 @@ def test_a_new_add_replaces_the_duplicate_message(page, live_server, store):
     page.wait_for_function(
         "() => document.getElementById('item-name-message').textContent.includes('added to')"
     )
-    assert message(page).inner_text() == f'"{PREFIX} eggs" added to the Anywhere list.'
+    # The seed's Emma is allergic to egg, which the add says once.
+    assert message(page).inner_text() == (
+        f'"{PREFIX} eggs" added to the Anywhere list. Allergies: Emma (egg).'
+    )
 
 
 def test_a_plain_save_that_adds_closes_and_is_announced(page, live_server):

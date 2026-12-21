@@ -251,7 +251,7 @@ def test_only_the_sentence_that_matters_is_quoted():
 
 
 def test_a_wrapped_line_keeps_its_duration():
-    assert ahead("Cook on LOW for\n8 hours.") == [("long", 1, 480, "Cook on LOW for\n8 hours.")]
+    assert ahead("Cook on LOW for\n8 hours.") == [("long", 1, 480, "Cook on LOW for 8 hours.")]
 
 
 @pytest.mark.parametrize(

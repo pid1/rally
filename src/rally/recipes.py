@@ -156,32 +156,89 @@ def longest_minutes(text: str) -> int | None:
     return round(max(found)) if found else None
 
 
-def plan_ahead(recipe: Recipe) -> list[dict]:
-    """The parts of a recipe that decide when somebody has to start, verbatim.
+def one_line(text: str) -> str:
+    return " ".join(text.split())
 
-    Each is ``{kind, text, step, minutes}``: ``overnight`` (best done the day
-    before), ``long`` (a step of an hour or more) or ``thaw`` (an ingredient
-    to take out of the freezer). ``step`` is 1-based, None for an ingredient;
-    ``minutes`` is how long a ``long`` step takes, None for the others.
-    The words are the recipe's own, so nothing here can state a time the
-    recipe does not.
+
+def _classify(sentence: str) -> tuple[str | None, int | None]:
+    """``overnight``, ``long`` with its minutes, or None for anything else."""
+    if _OVERNIGHT.search(sentence):
+        # "Up to 1 day ahead" says when, not how long it takes.
+        return "overnight", None
+    minutes = None if _KEEPS.search(sentence) else longest_minutes(sentence)
+    if minutes is not None and minutes >= LONG_STEP_MINUTES:
+        return "long", minutes
+    return None, None
+
+
+def _item_lines(ingredients: list | None) -> list[str]:
+    return [item for group in ingredients or [] for item in group["items"]]
+
+
+def find_ahead(ingredients: list | None, steps: list | None) -> list[str]:
+    """The lines of a recipe that decide when somebody has to start, verbatim.
+
+    An ingredient to thaw, something best done the day before, or a step of an
+    hour or more. This only fills in Start ahead when nobody has written it
+    (``models.Recipe.start_ahead``), and suggests lines on the recipe form.
     """
     found = [
-        {"kind": "thaw", "text": line, "step": None, "minutes": None}
-        for line in ingredient_lines(recipe)
+        one_line(line)
+        for line in _item_lines(ingredients)
         if _THAW.search(line) and not _NO_THAW.search(line)
     ]
-    for number, step in enumerate(recipe.steps or [], start=1):
+    for step in steps or []:
         for sentence in _SENTENCE.split(step):
-            minutes = None if _KEEPS.search(sentence) else longest_minutes(sentence)
-            if _OVERNIGHT.search(sentence):
-                # "Up to 1 day ahead" says when, not how long it takes.
-                kind, minutes = "overnight", None
-            elif minutes is not None and minutes >= LONG_STEP_MINUTES:
-                kind = "long"
-            else:
-                continue
-            found.append(
-                {"kind": kind, "text": sentence.strip(), "step": number, "minutes": minutes}
-            )
+            if _classify(sentence)[0]:
+                found.append(one_line(sentence))
+    return found
+
+
+def carry_ahead(lines: list[str], old: Recipe, ingredients: list, steps: list) -> list[str]:
+    """Start ahead after the recipe's text changed and nobody said what it should be.
+
+    A line quoted from text that is gone goes with it, and what the new text
+    adds is added. A line somebody wrote themselves stays.
+    """
+
+    def quoted(line: str, items: list, method: list) -> bool:
+        return any(line in one_line(text) for text in [*_item_lines(items), *(method or [])])
+
+    kept = [
+        line
+        for line in lines
+        if quoted(line, ingredients, steps) or not quoted(line, old.ingredients, old.steps)
+    ]
+    before = find_ahead(old.ingredients, old.steps)
+    new = [f for f in find_ahead(ingredients, steps) if f not in before and f not in kept]
+    return kept + new
+
+
+def plan_ahead(recipe: Recipe) -> list[dict]:
+    """The recipe's Start ahead lines, with what Rally can tell about each.
+
+    Each is ``{kind, text, step, minutes}``. ``text`` is the line as written.
+    ``kind`` is ``overnight``, ``long`` (an hour or more, with ``minutes``),
+    ``thaw`` (one of the ingredients) or ``note`` for anything else. ``step``
+    is the step the line quotes, 1-based, or None. Only ``text`` is stored: the
+    rest is read out of it, so a step's number is right after an edit.
+    """
+    lines = recipe.start_ahead
+    if lines is None:  # Not saved yet, or written before the field existed
+        lines = find_ahead(recipe.ingredients, recipe.steps)
+    items = [one_line(line) for line in _item_lines(recipe.ingredients)]
+    steps = [one_line(step) for step in recipe.steps or []]
+    taken: set[tuple[str, int]] = set()  # so the same words in two steps are two steps
+    found = []
+    for line in lines:
+        if line in items and _THAW.search(line):
+            found.append({"kind": "thaw", "text": line, "step": None, "minutes": None})
+            continue
+        kind, minutes = _classify(line)
+        step = next(
+            (n for n, text in enumerate(steps, 1) if line in text and (line, n) not in taken), None
+        )
+        if step:
+            taken.add((line, step))
+        found.append({"kind": kind or "note", "text": line, "step": step, "minutes": minutes})
     return found

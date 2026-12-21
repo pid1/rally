@@ -727,6 +727,13 @@ def _clean_lines(values: list[str]) -> list[str]:
     return [line.strip() for line in values if line and line.strip()]
 
 
+class StartAheadText(BaseModel):
+    """The text on the recipe form that Start ahead suggestions are found in."""
+
+    ingredients: list[str] = []
+    steps: list[str] = []
+
+
 class RecipeFields(BaseModel):
     """What a recipe is made of, as get_recipe returns it."""
 
@@ -756,6 +763,13 @@ class RecipeCreate(RecipeFields):
         '["2 cups flour"]}]. A heading names a group ("For the sauce").'
     )
     steps: list[str] = Field(description="The method, one step per item, in order.")
+    start_ahead: list[str] | None = Field(
+        None,
+        description="What has to start early, one short line each, for the Start ahead box and "
+        'the daily summary: "Marinate overnight.", "Thaw the shrimp the night before." Leave '
+        "it out and Rally fills it from the text (overnight, an hour or more, something "
+        "thawed); an empty list means nothing.",
+    )
     status: Literal["book", "draft"] = Field(
         "draft",
         description="draft (the default) keeps it out of the recipe book until saved with "
@@ -795,6 +809,11 @@ class RecipeUpdate(BaseModel):
     name: str | None = None
     ingredients: list[IngredientGroup] | None = None
     steps: list[str] | None = None
+    start_ahead: list[str] | None = Field(
+        None,
+        description="The whole Start ahead list; an empty one clears it. Left out, it is kept, "
+        "except that lines quoting text you change are brought up to date.",
+    )
     description: str | None = UNSET
     yield_text: str | None = UNSET
     tags: list[str] | None = None
@@ -932,11 +951,11 @@ class MealPlanResponse(AllergenCheck, MealPlanBase):
 
 
 class PlanAheadItem(BaseModel):
-    """Something in a recipe that decides when to start, in the recipe's own words."""
+    """A Start ahead line: something that decides when to start."""
 
-    kind: Literal["overnight", "long", "thaw"]
+    kind: Literal["overnight", "long", "thaw", "note"]
     text: str
-    step: int | None = None  # 1-based; None for an ingredient
+    step: int | None = None  # The step it quotes, 1-based; None for anything else
     minutes: int | None = None  # The longest duration it names, high end of a range
 
 

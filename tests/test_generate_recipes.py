@@ -203,6 +203,23 @@ def test_the_guidelines_put_start_times_on_the_schedule(gen):
         assert rule in system
 
 
+def test_one_persons_portion_stays_on_the_meal_planner(gen):
+    """Allergy steps filled the briefing: they belong with the meal, unless they
+    change the day's plan. The judge must not mark a summary down for that."""
+    gen.evaluate_summary(gen.generate_summary())
+
+    system, judge = gen.calls[0].system, gen.calls[1].system
+    for rule in (
+        "ALLERGIES AND ONE PERSON'S PORTION",
+        "leave it out of the greeting, the schedule and the briefing",
+        "ONLY when it changes the day's plan",
+        "never the steps",
+    ):
+        assert rule in system
+    assert "stays on the meal planner" in judge
+    assert "never lowers completeness" in judge
+
+
 def test_the_judge_sees_the_recipes_as_ground_truth(gen, db_session):
     add_meal(db_session, "2026-05-10", "Test Stew", recipe_id=stew(db_session))
     gen.evaluate_summary(gen.generate_summary())

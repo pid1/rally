@@ -43,6 +43,7 @@
 
     <script src="{{ static_url('autocomplete.js') }}"></script>
     <script src="{{ static_url('meal_edit_modal.js') }}"></script>
+    <script src="{{ static_url('allergy_note.js') }}"></script>
     <script>
         // State
         let plans = [];
@@ -89,7 +90,7 @@
 
         // API calls
         async function fetchPlans() {
-            const response = await fetch('/api/meal-planner');
+            const response = await fetch('/api/meal-planner?check_allergies=true');
             const allPlans = await response.json();
 
             // Keep every meal from today onward (no upper bound — the planner
@@ -198,12 +199,18 @@
             const metaHtml = parts.length > 0
                 ? `<div class="editable-item-description">${parts.join(' · ')}</div>` : '';
 
+            // On a line of its own, so it is found by the person looking for it.
+            const allergies = allergyNoteText(plan.allergen_warnings);
+            const allergiesHtml = allergies
+                ? `<div class="editable-item-description meal-allergies">${escapeHtml(allergies)}</div>` : '';
+
             return `
                 <div class="day-box-entry" data-id="${plan.id}">
                     <div class="editable-item-content">
                         <div class="editable-item-title">${escapeHtml(plan.plan)}</div>
                         ${notesHtml}
                         ${metaHtml}
+                        ${allergiesHtml}
                         ${mealRecipeLinkHtml(plan)}
                     </div>
                     <div class="editable-item-actions">

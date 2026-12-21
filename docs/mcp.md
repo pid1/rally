@@ -129,12 +129,12 @@ look, see [Home Screen widgets](widgets.md), which has a prompt to copy:
   allowed hosts.
 
 **Recipes and the meal planner.** `list_recipes` searches the family's
-[recipe book](installation.md#importing-a-cookbook) by name or ingredient and
+[recipe book](installation.md#adding-recipes) by name or ingredient and
 says what each recipe needs ahead of time, `get_recipe` returns one in full
 (both `recipes:read`), and `create_meal_plan` and `update_meal_plan`
 (`meals:write`) take a `recipe_id`. So "what can we make with chicken this
 week? Put two of them on the planner" works, and the planned meals link to
-their recipes. Claude can read recipes but not add or change them.
+their recipes. Claude can also write them: see [Recipes and drafts](#recipes-and-drafts).
 
 **What Claude cannot reach**, by design:
 
@@ -346,8 +346,8 @@ until someone saves it.
 
 | Tool | What it does |
 |---|---|
-| `create_recipe` | Writes a recipe: a draft, or `status: "book"` with a `course` |
-| `update_recipe` | Changes only the fields sent, on a draft or a book recipe; `plan_ahead` is worked out again |
+| `create_recipe` | Writes a recipe: a draft, or `status: "book"` with a `course`. `start_ahead` is what has to start early; left out, Rally fills it from the text |
+| `update_recipe` | Changes only the fields sent, on a draft or a book recipe. `start_ahead` replaces the Start ahead lines; left out, lines quoting changed text are brought up to date |
 | `delete_recipe` | Deletes it for good (the description says to confirm first); its meals are kept, unlinked |
 | `save_recipe_to_book` | A draft becomes `book` at the end of its course, keeping its id, so its meals stay linked. One way; 409 if already in the book |
 | `list_recipes` | `status`: `book` (default, unchanged), `draft` (most recently cooked first, with `origin_meal_plan_id` and `last_meal_date`) or `all` |
@@ -357,8 +357,9 @@ Every recipe in a response carries `status`, and so does a meal's `recipe`.
 The descriptions tell clients to put reusable instructions in the recipe and
 only that night's specifics in a meal's `notes`. Deleting a meal keeps its
 draft. Recipe writes are `recipes:write`: on Full access, never on Read-only
-or Busy-only. `/recipes` and the meal form's recipe picker show the book only;
-`/recipes/{slug}` opens a draft, labelled as one.
+or Busy-only. Everything here can be done on the Recipes page too: add, edit
+and delete a recipe, see the drafts, and save one to the book. The meal form's
+recipe picker shows the book only.
 
 ## Busy-only tools
 

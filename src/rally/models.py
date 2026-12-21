@@ -17,6 +17,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from rally import member_colors
+from rally import recipes as recipe_text
 from rally.database import Base
 from rally.utils.timezone import now_utc
 
@@ -804,15 +805,18 @@ class MealPlan(Base):
     )
 
 
+def _found_ahead(context) -> list[str]:
+    values = context.get_current_parameters()
+    return recipe_text.find_ahead(values.get("ingredients"), values.get("steps"))
+
+
 class Recipe(Base):
     """One recipe in the recipe book, kept as it was written.
 
     ``ingredients`` is a JSON list of groups, ``{"heading": str | None,
     "items": [str]}``, and ``steps`` a JSON list of strings. Lines are the
     cook's own words, not parsed into amounts and units: an edit form can put
-    back exactly what it was given. What a recipe needs ahead of time is worked
-    out from the steps when asked for (``rally.recipes.plan_ahead``), never
-    stored.
+    back exactly what it was given.
     """
 
     __tablename__ = "recipes"
@@ -843,6 +847,13 @@ class Recipe(Base):
     # The meal a draft was written for; informational, cleared when that meal
     # is deleted. No database foreign key, the convention of ``recipe_id``.
     origin_meal_plan_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # What has to start early, a JSON list of lines: the Start ahead box and the
+    # daily summary show these and nothing else, and [] is no box. A recipe
+    # written without saying gets what Rally finds in its text; migration 054
+    # did the same for the ones already there.
+    start_ahead: Mapped[list | None] = mapped_column(
+        JSON(none_as_null=True), nullable=True, default=_found_ahead
+    )
 
 
 class Note(Base):

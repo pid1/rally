@@ -33,6 +33,10 @@
             </div>
         </div>
 
+        {#- Said once, about the item just added: the next add or page load
+            clears it, so the list itself stays free of it. #}
+        <div class="form-message" id="added-allergy-note" role="status" hidden></div>
+
         <div id="groups-container">
             <div class="container-loading-state">Loading shopping list…</div>
         </div>
@@ -103,6 +107,7 @@
     <script src="{{ static_url('list_group.js') }}"></script>
     <script src="{{ static_url('drag_reorder.js') }}"></script>
     <script src="{{ static_url('autocomplete.js') }}"></script>
+    <script src="{{ static_url('allergy_note.js') }}"></script>
     <script src="{{ static_url('focus_item.js') }}"></script>
     <script>
         // ── State ──
@@ -483,7 +488,7 @@
                     await fetchItems();
                     return;
                 }
-                const { created } = await createItem({ name, note, store_id: storeId });
+                const { item, created } = await createItem({ name, note, store_id: storeId });
                 if (!created) {
                     // Already open in that store, so nothing was added. From
                     // either button the modal stays open with everything as
@@ -497,6 +502,8 @@
                 }
                 const where = storeName(storeId) || 'Anywhere';
                 clearFormMessages('item-modal-overlay');
+                const allergies = allergyNoteText(item.allergen_warnings);
+                clearFormMessage('added-allergy-note');
                 if (another) {
                     // The list is behind the modal, so the add is said under
                     // Item, where the duplicate message goes. It is a status
@@ -506,13 +513,15 @@
                     nameInput.value = '';
                     document.getElementById('item-note').value = '';
                     nameAutocomplete.close();
-                    showFormMessage('item-name-message', `"${name}" added to the ${where} list.`, 'status');
+                    showFormMessage('item-name-message',
+                        `"${name}" added to the ${where} list.${allergies ? ` ${allergies}.` : ''}`, 'status');
                     nameInput.focus();
                 } else {
                     // The modal closes, so the list says it; a screen reader
                     // hears it through announce() in dialogs.js.
                     announce(`Added ${name}.`);
                     closeItemModal();
+                    if (allergies) showFormMessage('added-allergy-note', `Added ${name}. ${allergies}.`, 'status');
                 }
                 await fetchItems();
             } catch (error) {

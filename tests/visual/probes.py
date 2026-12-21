@@ -64,7 +64,7 @@ MEASURE_JS = r"""
 
   // ---- the first row of real content, for the mobile fold check ----
   const firstContent = document.querySelector(
-    '.list-container, #groups-container, .dashboard-grid, .border-container, .recipe-body');
+    '.list-container, #groups-container, .dashboard-grid, .border-container, .recipe-body, #recipe-form');
   out.firstContent = box(firstContent);
 
   // ---- page header ----

@@ -624,6 +624,11 @@ footer {
     min-width: 0;
 }
 
+/* `display: contents` from 768px, below, would outrank the attribute. */
+.toolbar-group[hidden] {
+    display: none;
+}
+
 .toolbar-search-controls {
     display: flex;
     flex-wrap: wrap;
@@ -1588,6 +1593,14 @@ a.editable-item {
     align-items: center;
     gap: var(--space-2);
     margin-bottom: var(--space-2);
+}
+
+/* Whose allergies a meal touches (`static/allergy_note.js`). Upright and in
+   full ink, unlike the lines around it: it is Rally's word, and somebody is
+   looking for it. */
+.editable-item-description.meal-allergies {
+    color: var(--ink);
+    font-style: normal;
 }
 
 /* The checkbox at the start of a row: checking a task off, ticking an item
@@ -3591,6 +3604,58 @@ code {
 .recipe-step::before {
     content: counter(recipe-step);
     font-weight: 600;
+}
+
+/* The recipe form (templates/recipe_form.html). Two short fields share a row
+   where there is room for both. */
+@media (min-width: 768px) {
+    .form-pair {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-5);
+    }
+}
+
+.form-group .textarea--short {
+    min-height: 4rem;
+}
+
+/* What Rally found to start early, under the field it can be added to. */
+.ahead-found {
+    margin-top: var(--space-3);
+    font-size: var(--text-sm);
+}
+
+.ahead-found[hidden] {
+    display: none;
+}
+
+.ahead-found ul {
+    margin: var(--space-1) 0 var(--space-2);
+    padding-left: var(--space-5);
+}
+
+.ingredient-group {
+    margin-bottom: var(--space-4);
+}
+
+.ingredient-group-heading {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-bottom: var(--space-2);
+}
+
+.ingredient-group-heading > input {
+    min-width: 0;
+}
+
+.ingredient-group-heading > .btn {
+    flex-shrink: 0;
+}
+
+.ingredient-group-heading[hidden] {
+    display: none;
 }
 
 @media print, (min-width: 768px) {

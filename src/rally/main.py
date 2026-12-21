@@ -244,7 +244,46 @@ def meal_planner_previous_page(request: Request, db: Session = Depends(get_db)):
 @app.get("/recipes", response_class=HTMLResponse)
 def recipes_page(request: Request, db: Session = Depends(get_db)):
     """Serve the recipe book: search, course filters and every recipe."""
-    return templates.TemplateResponse(request, "recipes.html", {"has_recipes": _has_recipes(db)})
+    has_drafts = db.query(Recipe.id).filter(Recipe.status == "draft").first() is not None
+    return templates.TemplateResponse(
+        request,
+        "recipes.html",
+        {
+            "local_timezone": local_timezone_name(db),
+            "has_recipes": _has_recipes(db),
+            "has_drafts": has_drafts,
+        },
+    )
+
+
+def _find_recipe_by_slug(slug: str, db: Session) -> Recipe:
+    recipe = db.query(Recipe).filter(Recipe.slug == slug).first()
+    if not recipe:
+        raise HTTPException(status_code=404, detail="Recipe not found")
+    return recipe
+
+
+# Before /recipes/{slug}: `recipes.unique_slug()` never gives a recipe "new".
+@app.get("/recipes/new", response_class=HTMLResponse)
+def recipe_new_page(request: Request, db: Session = Depends(get_db)):
+    """Serve the form that adds a recipe to the book."""
+    return templates.TemplateResponse(
+        request, "recipe_form.html", {"recipe": None, "courses": recipes.course_names(db)}
+    )
+
+
+@app.get("/recipes/{slug}/edit", response_class=HTMLResponse)
+def recipe_edit_page(slug: str, request: Request, db: Session = Depends(get_db)):
+    """Serve the same form, filled with one recipe, in the book or a draft."""
+    recipe = _find_recipe_by_slug(slug, db)
+    return templates.TemplateResponse(
+        request,
+        "recipe_form.html",
+        {
+            "recipe": recipes.to_response(recipe).model_dump(mode="json"),
+            "courses": recipes.course_names(db),
+        },
+    )
 
 
 @app.get("/recipes/{slug}", response_class=HTMLResponse)
@@ -254,14 +293,14 @@ def recipe_page(slug: str, request: Request, db: Session = Depends(get_db)):
     Its text goes through ``rally.markdown``, which escapes any tag: block by
     block for the description and notes, line by line for the rest.
     """
-    recipe = db.query(Recipe).filter(Recipe.slug == slug).first()
-    if not recipe:
-        raise HTTPException(status_code=404, detail="Recipe not found")
+    recipe = _find_recipe_by_slug(slug, db)
     return templates.TemplateResponse(
         request,
         "recipe.html",
         {
             "recipe": recipes.to_response(recipe),
+            "allergy_note": recipes.allergy_note(db, recipe),
+            "courses": recipes.course_names(db),
             "rich": lambda text: Markup(markdown.render(text)),
             # A step may open with the subheading it was written under
             # ("### Sauce"); the renderer has no headings, so drop the marks.
