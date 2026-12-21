@@ -41,7 +41,7 @@ def test_the_modal_asks_for_every_answer_and_sends_them(browser, live_server):
     page = context.new_page()
     sent = []
     try:
-        page.goto(f"{live_server}/settings")
+        page.goto(f"{live_server}/settings#all")
         page.wait_for_selector("#family-list .editable-item")
         page.wait_for_selector("#calendar-list .editable-item")
         mom = page.evaluate("() => familyMembers.find(m => m.name === 'Mom')")
@@ -128,7 +128,7 @@ def test_the_modal_lists_their_connections_and_the_last_alert_recipient(browser,
     context = browser.new_context(viewport=DESKTOP)
     page = context.new_page()
     try:
-        page.goto(f"{live_server}/settings")
+        page.goto(f"{live_server}/settings#all")
         page.wait_for_selector("#family-list .editable-item")
         mom = page.evaluate("() => familyMembers.find(m => m.name === 'Mom')")
         body = {
@@ -210,7 +210,7 @@ def test_the_modal_names_connections_that_act_for_them(browser, live_server):
     context = browser.new_context(viewport=DESKTOP)
     page = context.new_page()
     try:
-        page.goto(f"{live_server}/settings")
+        page.goto(f"{live_server}/settings#all")
         page.wait_for_selector("#family-list .editable-item")
         mom = page.evaluate("() => familyMembers.find(m => m.name === 'Mom')")
         dad = page.evaluate("() => familyMembers.find(m => m.name === 'Dad')")
@@ -276,7 +276,7 @@ def test_one_connection_acting_for_them_opens_the_modal(browser, live_server):
     context = browser.new_context(viewport=DESKTOP)
     page = context.new_page()
     try:
-        page.goto(f"{live_server}/settings")
+        page.goto(f"{live_server}/settings#all")
         page.wait_for_selector("#family-list .editable-item")
         mom = page.evaluate("() => familyMembers.find(m => m.name === 'Mom')")
         _route_access(

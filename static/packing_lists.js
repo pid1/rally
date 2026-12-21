@@ -456,14 +456,15 @@
     }
 
     /* Days' packing lists as day boxes, one per date, the Meal Planner's shape:
-     * every packing list on that date stacked inside, the date once as the
-     * footer, and a hairline between packing lists (`--divided`) so an opened
+     * the date once as its
+     * heading, every packing list on that date stacked under it, and a hairline between packing lists (`--divided`) so an opened
      * one does not run into the next. `days` arrive in date order (both
      * listings are sorted by date), so a box closes when the date changes.
      * `isOpen(day)` says which entries were open before a re-render, and
      * `isGroupOpen(key)` / `isGroupFolded(key)` which of their groups were
-     * opened or folded; `showItem` is `dayCardHtml`'s. */
-    function dayBoxesHtml(days, { today, readOnly = false, isOpen = () => false, isGroupOpen = () => false, isGroupFolded = () => false, showItem, lens } = {}) {
+     * opened or folded; `showItem` is `dayCardHtml`'s. `headingLevel` is the
+     * date's: 4 under a section of its own (Due Now), 3 under the page. */
+    function dayBoxesHtml(days, { today, readOnly = false, isOpen = () => false, isGroupOpen = () => false, isGroupFolded = () => false, showItem, lens, headingLevel = 3 } = {}) {
         const boxes = [];
         days.forEach(day => {
             const last = boxes[boxes.length - 1];
@@ -472,8 +473,8 @@
         });
         return boxes.map(box => `
             <section class="day-box day-box--divided" data-day-box="${box.date}">
+                <h${headingLevel} class="date-label date-label--heading">${escapeHtml(boxDateLabel(box.date, today))}</h${headingLevel}>
                 ${box.days.map(day => dayCardHtml(day, { readOnly, open: isOpen(day), isGroupOpen, isGroupFolded, showItem, lens })).join('')}
-                <div class="date-label">${escapeHtml(boxDateLabel(box.date, today))}</div>
             </section>
         `).join('');
     }

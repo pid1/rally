@@ -164,7 +164,7 @@ def test_a_recipe_page_keeps_the_design_rules(browser, server, viewport):
             assert not [t for t in data["targets"] if t["w"] < 44 or t["h"] < 44]
         # Read from a counter: a size up from body text.
         assert page.eval_on_selector(".recipe-step", "el => getComputedStyle(el).fontSize") == (
-            "20px"
+            "22px"
         )
     finally:
         context.close()

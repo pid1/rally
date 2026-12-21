@@ -55,7 +55,10 @@ PAGES = {
     "packing-lists-previous": "/packing-lists/previous",
     "preparedness": "/preparedness",
     "go-list": "/go-list",
+    # Folded, as it opens, and with every section open, so each control in
+    # one is measured.
     "settings": "/settings",
+    "settings-open": "/settings#all",
     "connections": "/connections",
     "audit": "/audit",
     "styleguide": "/styleguide",

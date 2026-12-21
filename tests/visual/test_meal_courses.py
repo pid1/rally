@@ -1,12 +1,11 @@
 """The Meal Planner's day box as a prix fixe menu (#374), in a real browser.
 
-Each meal type is stated once, as a centered course heading over its meals,
-rather than as a bold `Lunch:` on every meal. What is checked here is what only
-the page decides: which headings a day gets and in what order, that a meal
-saved without a type sits under Dinner (once, not as a second Dinner course
-after Snacks), that the heading is a real heading whose hairlines a screen
-reader never hears, that it is centered and does not look like the date
-footer, and that the Meal Type filter drops a course with its meals.
+The date leads, then each meal type is stated once, as a small heading for its
+meals, rather than as a bold `Lunch:` on every meal. What is checked here is
+what only the page decides: which headings a day gets and in what order, that a
+meal saved without a type sits under Dinner (once, not as a second Dinner
+course after Snacks), that the dish outweighs its course, and that the Meal
+Type filter drops a course with its meals.
 """
 
 from __future__ import annotations
@@ -30,42 +29,18 @@ MEALS = [
     ("Lunch", f"{MARKER} Pasta bowl"),
 ]
 
+DATE = "other:date-label date-label--heading"
+
 READ_DAY_JS = r"""(id) => {
-  const entry = document.querySelector(`.day-box-entry[data-id="${id}"]`);
-  const box = entry.closest('.day-box');
-  const px = (v) => Math.round(v * 10) / 10;
+  const box = document.querySelector(`.day-box-entry[data-id="${id}"]`).closest('.day-box');
   return {
     order: Array.from(box.children).map((el) => {
-      if (el.matches('.list-group-header--centered')) {
-        return 'heading:' + el.querySelector('.list-group-name').textContent.trim();
-      }
+      if (el.matches('.course-heading')) return 'heading:' + el.textContent.trim();
       if (el.matches('.day-box-entry')) {
         return 'meal:' + el.querySelector('.editable-item-title').textContent.trim();
       }
       return 'other:' + el.className;
     }),
-    headings: Array.from(box.querySelectorAll('.list-group-header--centered')).map((h) => {
-      const name = h.querySelector('.list-group-name');
-      const rules = Array.from(h.querySelectorAll('.list-group-rule'));
-      const hr = h.getBoundingClientRect();
-      const nr = name.getBoundingClientRect();
-      const ruleStyle = getComputedStyle(rules[0]);
-      return {
-        tag: h.tagName,
-        rulesHidden: rules.map((r) => r.getAttribute('aria-hidden')),
-        nameOffCenter: px(Math.abs((nr.left + nr.right) / 2 - (hr.left + hr.right) / 2)),
-        ruleColor: ruleStyle.borderBottomColor,
-        nameFont: getComputedStyle(name).fontFamily,
-        nameColor: getComputedStyle(name).color,
-        nameWeight: getComputedStyle(name).fontWeight,
-      };
-    }),
-    footer: (() => {
-      const f = box.querySelector(':scope > .date-label');
-      const s = getComputedStyle(f);
-      return { color: s.color, fontFamily: s.fontFamily, fontWeight: s.fontWeight };
-    })(),
-    subtle: getComputedStyle(document.documentElement).getPropertyValue('--rule-subtle').trim(),
   };
 }"""
 
@@ -112,12 +87,6 @@ def day(browser, live_server):
         _delete_probe_plans(live_server)
 
 
-def _rgb(hex_color: str) -> str:
-    h = hex_color.lstrip("#")
-    r, g, b = (int(h[i : i + 2], 16) for i in (0, 2, 4))
-    return f"rgb({r}, {g}, {b})"
-
-
 def test_each_meal_type_is_one_course_heading_over_its_meals(day):
     page, ids = day
     state = page.evaluate(READ_DAY_JS, ids[0])
@@ -129,6 +98,7 @@ def test_each_meal_type_is_one_course_heading_over_its_meals(day):
     # has one meal), the typeless meal under Dinner rather than a second
     # Dinner after Snacks, and no meal repeating its type.
     assert state["order"] == [
+        DATE,
         "heading:Lunch",
         meal("Grilled cheese"),
         meal("Pasta bowl"),
@@ -137,26 +107,24 @@ def test_each_meal_type_is_one_course_heading_over_its_meals(day):
         meal("Leftover chili"),
         "heading:Snacks",
         meal("Apple slices"),
-        "other:date-label",
     ]
 
 
-def test_course_heading_is_a_centered_h4_unlike_the_date_footer(day):
+def test_the_day_leads_and_the_dish_outweighs_its_course(day):
     page, ids = day
-    state = page.evaluate(READ_DAY_JS, ids[0])
-
-    for heading in state["headings"]:
-        assert heading["tag"] == "H4"
-        # A screen reader hears the course, not two empty rules.
-        assert heading["rulesHidden"] == ["true", "true"]
-        assert heading["nameOffCenter"] <= 1
-        assert heading["ruleColor"] == _rgb(state["subtle"])
-        assert "Playfair Display" in heading["nameFont"]
-        # Not the footer's style: the issue's whole point (#374).
-        assert (heading["nameColor"], heading["nameWeight"]) != (
-            state["footer"]["color"],
-            state["footer"]["fontWeight"],
-        )
+    size = "el => parseFloat(getComputedStyle(el).fontSize)"
+    entry = page.locator(f'.day-box-entry[data-id="{ids[0]}"]')
+    box = page.locator(".day-box", has=entry)
+    course = box.locator(".course-heading").first
+    dish = entry.locator(".editable-item-title")
+    assert course.evaluate("el => el.tagName") == "H4"
+    assert box.locator(":scope > .date-label").evaluate("el => el.tagName") == "H3"
+    assert dish.evaluate(size) > course.evaluate(size)
+    # Beside its dishes where there is room, over them on a phone.
+    assert course.bounding_box()["x"] + course.bounding_box()["width"] <= dish.bounding_box()["x"]
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert course.bounding_box()["y"] < dish.bounding_box()["y"]
+    assert course.bounding_box()["x"] == dish.bounding_box()["x"]
 
 
 def test_meal_type_filter_drops_a_course_with_its_meals(day):
@@ -164,8 +132,8 @@ def test_meal_type_filter_drops_a_course_with_its_meals(day):
     page.click('#meal-type-filters .filter-chip[data-meal="Dinner"]')
     state = page.evaluate(READ_DAY_JS, ids[0])
     assert state["order"] == [
+        DATE,
         "heading:Dinner",
         f"meal:{MARKER} BBQ night",
         f"meal:{MARKER} Leftover chili",
-        "other:date-label",
     ]

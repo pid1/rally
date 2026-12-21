@@ -9,7 +9,7 @@
             <div class="page-header-row">
                 <h2>Recipes</h2>
                 <div class="page-header-actions">
-                    <a class="btn" href="/recipes/new">Add Recipe</a>
+                    <a class="btn btn--primary" href="/recipes/new">Add Recipe</a>
                 </div>
             </div>
         </header>
@@ -25,7 +25,7 @@
             {% if has_drafts %}
             <div class="toolbar-group">
                 <span class="toolbar-label" id="view-label">View</span>
-                <div class="filter-chips" id="view-filters" role="group" aria-labelledby="view-label">
+                <div class="filter-chips filter-chips--view" id="view-filters" role="group" aria-labelledby="view-label">
                     <button type="button" class="filter-chip" data-view="book">Recipe book</button>
                     <button type="button" class="filter-chip" data-view="drafts">Drafts</button>
                 </div>

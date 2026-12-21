@@ -9,7 +9,7 @@
             <div class="page-header-row">
                 <h2>Notes</h2>
                 <div class="page-header-actions">
-                    <button class="btn" id="btn-add-note">Add Note</button>
+                    <button class="btn btn--primary" id="btn-add-note">Add Note</button>
                 </div>
             </div>
             <div class="page-header-meta">
@@ -63,8 +63,8 @@
             container.innerHTML = notes.map(note => `
                 <div class="editable-item" data-id="${note.id}">
                     <div class="editable-item-content">
+                        <h3 class="date-label date-label--heading">${escapeHtml(noteDateLabel(note.date))}</h3>
                         <div class="rich-text editable-item-multiline">${note.body_html}</div>
-                        <div class="date-label">${escapeHtml(noteDateLabel(note.date))}</div>
                     </div>
                     <div class="editable-item-actions">
                         <button class="btn btn--sm" onclick="openEditModal(${note.id})">Edit</button>

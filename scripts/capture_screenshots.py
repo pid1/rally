@@ -122,7 +122,7 @@ _SEED_EXTRAS_BODY = """
 import json
 from datetime import timedelta
 from rally.database import SessionLocal
-from rally.models import FamilyMember, Setting, ShoppingItem, ShoppingStore
+from rally.models import Connection, FamilyMember, Setting, ShoppingItem, ShoppingStore
 from rally import member_prefs, prep_review
 from rally.utils.timezone import now_utc
 
@@ -152,10 +152,14 @@ else:
     db.add(Setting(key="prep_review_enabled", value="true"))
 db.commit()
 
-# MCP is off by default and identifies a caller by email, so the audit log's
-# Claude calls need both.
+# MCP is off by default, identifies a caller by email and serves only a
+# connection set up beforehand, so the audit log's Claude calls need all three.
 db.add(Setting(key="mcp_enabled", value="true"))
-db.query(FamilyMember).filter(FamilyMember.name == "Mom").one().email = "mom@example.com"
+mom = db.query(FamilyMember).filter(FamilyMember.name == "Mom").one()
+mom.email = "mom@example.com"
+db.add(Connection(id="demo-connection", name="Claude", auth_method="oauth", preset="full",
+                  status="enabled", authorized_by=mom.id,
+                  ip_allowlist=["203.0.113.0/24"]))
 db.commit()
 
 REVIEW = json.dumps({
@@ -598,7 +602,7 @@ def _open_mcp_update(page):
         arguments = {"todo_id": todos[title], "due_date": due}
         _mcp_call("PUT", f"/api/todos/{todos[title]}", "update_todo", arguments, {"due_date": due})
     page.reload(wait_until="networkidle")
-    row = page.locator("#audit-list .editable-item", has_text="todo.update").first
+    row = page.locator("#audit-list .list-row", has_text="todo.update").first
     row.locator("details > summary").click()
     _park_pointer(page)
 
@@ -635,7 +639,7 @@ SHOTS: tuple[Shot, ...] = (
         setup=_calendar("calendar", "month"),
     ),
     # The site menu: docked beside the page where both fit, opened over it on
-    # a laptop too narrow for that, and the phone's corner box closed and then
+    # a laptop too narrow for that, and the phone's menu bar closed and then
     # open. Viewport-sized, since the sidebar is fixed to it.
     Shot("nav-sidebar", "/dashboard", width=1440, height=900, scale=1, full_page=False),
     Shot(
@@ -812,7 +816,7 @@ SHOTS: tuple[Shot, ...] = (
     ),
     Shot(
         "packing-lists-settings",
-        "/settings",
+        "/settings#all",
         width=1440,
         scale=1,
         element="#packing-lists-form",
@@ -825,7 +829,7 @@ SHOTS: tuple[Shot, ...] = (
     Shot("preparedness-mobile", "/preparedness", width=390, height=844, scale=1),
     Shot(
         "preparedness-settings",
-        "/settings",
+        "/settings#all",
         width=1440,
         scale=1,
         element="#preparedness-form",
@@ -834,12 +838,12 @@ SHOTS: tuple[Shot, ...] = (
     # Modals and sections — cropped to the component.
     Shot(
         "settings-member-pushover",
-        "/settings",
+        "/settings#all",
         scale=1,
         element="#member-modal-overlay .modal-content",
         setup=_open_member_modal,
     ),
-    Shot("settings-notifications", "/settings", scale=1, element="#notification-overview"),
+    Shot("settings-notifications", "/settings#all", scale=1, element="#notification-overview"),
     # Per-device behavioral defaults: the editor, then the same person's
     # calendar on three of their devices. The laptop and the kitchen display
     # are both captured at 1440 on purpose — two devices of identical width
@@ -848,7 +852,7 @@ SHOTS: tuple[Shot, ...] = (
     # old behavior.
     Shot(
         "settings-personal-defaults",
-        "/settings",
+        "/settings#all",
         scale=1,
         element="#personal-defaults",
         device="laptop",

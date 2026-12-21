@@ -12,19 +12,26 @@
             <div class="page-header-row">
                 <h2>Settings</h2>
             </div>
+            <div class="page-header-meta">
+                <button type="button" class="btn btn--quiet" id="btn-open-all">Open all</button>
+            </div>
         </header>
 
+    <h3 class="settings-group">Household</h3>
+
     <!-- Family Members Section -->
-    <div class="border-container stack">
-        <div class="page-header-row">
-            <h3>Family Members</h3>
+    <details class="settings-section" id="section-family-members">
+        <summary><h3>Family Members</h3><span class="settings-about">Names, colors, allergies and notifications for each person</span></summary>
+        <div class="settings-body stack">
+        <div class="page-header-actions">
             <button class="btn" id="btn-add-member">Add Member</button>
         </div>
 
         <div class="list-container" id="family-list">
             <div class="container-loading-state">Loading family members...</div>
         </div>
-    </div>
+        </div>
+    </details>
 
     <!-- Personal Defaults Section -->
     <!--
@@ -39,10 +46,9 @@
         by width and want opposite things. The device is what a person actually
         configures, so the device is what the answer hangs on.
     -->
-    <div class="border-container stack" id="personal-defaults">
-        <div class="page-header-row">
-            <h3>Personal Defaults</h3>
-        </div>
+    <details class="settings-section" id="section-personal-defaults">
+        <summary><h3>Personal Defaults</h3><span class="settings-about">How this device opens, and who it belongs to</span></summary>
+        <div class="settings-body stack" id="personal-defaults">
 
         <div class="form-group">
             <label for="device-label">This device</label>
@@ -79,25 +85,43 @@
         <div class="list-container" id="device-list">
             <div class="container-loading-state">Loading devices&hellip;</div>
         </div>
-    </div>
+        </div>
+    </details>
+
+    <!-- Home Section -->
+    <details class="settings-section" id="section-home">
+        <summary><h3>Home</h3><span class="settings-about">Where you live, for local conditions</span></summary>
+        <div class="settings-body stack">
+        <form id="home-form">
+            <div class="form-group">
+                <label>Home Location</label>
+                <input type="text" id="home-location" placeholder="e.g. Highland Village, TX">
+                <small>Where the family lives. Sent to the AI along with your family context, so the daily summary can reason about local conditions. Free text — a town and state is plenty.</small>
+            </div>
+            <button type="submit" class="btn btn--primary">Save</button>
+            <div class="form-message" id="home-form-message" role="status" hidden></div>
+        </form>
+        </div>
+    </details>
 
     <!-- Calendars Section -->
-    <div class="border-container stack">
-        <div class="page-header-row">
-            <h3>Calendars</h3>
+    <details class="settings-section" id="section-calendars">
+        <summary><h3>Calendars</h3><span class="settings-about">Calendars Rally shows, and where they come from</span></summary>
+        <div class="settings-body stack">
+        <div class="page-header-actions">
             <button class="btn" id="btn-add-calendar">Add Calendar</button>
         </div>
 
         <div class="list-container" id="calendar-list">
             <div class="container-loading-state">Loading calendars...</div>
         </div>
-    </div>
+        </div>
+    </details>
 
     <!-- Weather Section -->
-    <div class="border-container stack">
-        <div class="page-header-row">
-            <h3>Weather</h3>
-        </div>
+    <details class="settings-section" id="section-weather">
+        <summary><h3>Weather</h3><span class="settings-about">Where the forecast comes from</span></summary>
+        <div class="settings-body stack">
         <form id="weather-form">
             <div class="form-group">
                 <label>NWS Forecast URL</label>
@@ -106,13 +130,239 @@
             </div>
             <button type="submit" class="btn btn--primary">Save</button>
         </form>
-    </div>
+        </div>
+    </details>
+
+    <h3 class="settings-group">Features</h3>
+
+    <!-- Notifications Section -->
+    <details class="settings-section" id="section-notifications">
+        <summary><h3>Notifications</h3><span class="settings-about">Pushover, and what Rally sends to whom</span></summary>
+        <div class="settings-body stack">
+        <form id="pushover-form">
+            <div class="form-group">
+                <label>Pushover Application Token</label>
+                <input type="password" id="pushover-app-token" placeholder="Application token">
+                <small>Create an application at <code>pushover.net/apps/build</code>. This token identifies Rally; each person's own key goes on their family member below.</small>
+            </div>
+            <button type="submit" class="btn btn--primary">Save</button>
+        </form>
+
+        <div class="page-header-row">
+            <h3>What Rally sends</h3>
+        </div>
+        <div class="list-container" id="notification-overview">
+            <div class="container-loading-state">Loading notifications…</div>
+        </div>
+        </div>
+    </details>
+
+    <!-- Meal Planner Section -->
+    <details class="settings-section" id="section-meal-planner">
+        <summary><h3>Meal Planner</h3><span class="settings-about">The meal type a new meal starts with</span></summary>
+        <div class="settings-body stack">
+        <form id="meal-planner-form">
+            <div class="form-group">
+                <label>Default Meal Type</label>
+                <select id="meal-default-type">
+                    <option value="Breakfast">Breakfast</option>
+                    <option value="Lunch">Lunch</option>
+                    <option value="Dinner">Dinner</option>
+                    <option value="Snacks">Snacks</option>
+                </select>
+            </div>
+            <button type="submit" class="btn btn--primary">Save</button>
+            <div class="form-message" id="meal-planner-form-message" role="status" hidden></div>
+        </form>
+        </div>
+    </details>
+
+    <!-- Tasks Section -->
+    <details class="settings-section" id="section-tasks">
+        <summary><h3>Tasks</h3><span class="settings-about">Telling someone a task is theirs</span></summary>
+        <div class="settings-body stack">
+        <form id="tasks-form">
+            <div class="form-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="todo-notify-enabled">
+                    <span>Push a task to whoever it is assigned to</span>
+                </label>
+                <small>Sent once, when the task is created or handed to somebody new &mdash; to that person only, not the whole family. A task assigned to Everyone pushes to nobody, and recurring instances are never announced.</small>
+            </div>
+            <button type="submit" class="btn btn--primary">Save</button>
+            <div class="form-message" id="tasks-form-message" role="status" hidden></div>
+        </form>
+        </div>
+    </details>
+
+    <!-- Shopping List Section -->
+    <details class="settings-section" id="section-shopping-list">
+        <summary><h3>Shopping List</h3><span class="settings-about">The Briefing, and alerts when items are added</span></summary>
+        <div class="settings-body stack">
+        <form id="shopping-form">
+            <div class="form-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="shopping-list-in-summary">
+                    <span>Include the shopping list in the daily summary</span>
+                </label>
+                <small>Adds your open shopping items, grouped by store, to The Briefing. Purchased items are never included.</small>
+            </div>
+            <div class="form-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="shopping-notify-enabled">
+                    <span>Push new items to whoever asked for them</span>
+                </label>
+                <small>A shopping list belongs to the household, so this one has no audience of its own &mdash; it goes only to the people who tick <strong>Shopping list additions</strong> on their own family member. Off by default. Purchases, edits and deletions are never announced.</small>
+            </div>
+            <div class="form-group">
+                <label>Wait for adding to stop (minutes)</label>
+                <input type="number" id="shopping-notify-settle" min="0" step="1" placeholder="5">
+                <small>Nine items added while walking the pantry is one push, not nine. Rally waits this long after the most recent addition before sending the batch.</small>
+            </div>
+            <button type="submit" class="btn btn--primary">Save</button>
+            <div class="form-message" id="shopping-form-message" role="status" hidden></div>
+        </form>
+        </div>
+    </details>
+
+    <!-- Packing Lists Section -->
+    <details class="settings-section" id="section-packing-lists">
+        <summary><h3>Packing Lists</h3><span class="settings-about">Packing reminders in The Briefing</span></summary>
+        <div class="settings-body stack">
+        <form id="packing-lists-form">
+            <div class="form-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="packing-lists-in-summary">
+                    <span>Mention packing lists in the daily summary</span>
+                </label>
+                <small>When a packing list is on a day this week, The Briefing reminds you to pack it on its packing day and points out unpacked items that tend to run low or are hard to get at the last minute. Nothing is added on days when nothing is coming up.</small>
+            </div>
+            <button type="submit" class="btn btn--primary">Save</button>
+            <div class="form-message" id="packing-lists-form-message" role="status" hidden></div>
+        </form>
+        </div>
+    </details>
+
+    <!-- Preparedness Section -->
+    <details class="settings-section" id="section-preparedness">
+        <summary><h3>Preparedness</h3><span class="settings-about">Refresh reminders and the review</span></summary>
+        <div class="settings-body stack">
+        <form id="preparedness-form">
+            <div class="form-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="prep-notify-enabled">
+                    <span>Send refresh notifications</span>
+                </label>
+                <small>One daily digest covering everything due, pushed to every family member who has a Pushover key. Each item is announced once per refresh date, not every morning until you deal with it.</small>
+            </div>
+            <div class="form-group">
+                <label>Send at</label>
+                <input type="time" id="prep-notify-time">
+                <small>Local time, using the timezone configured above.</small>
+            </div>
+            <div class="form-group">
+                <label>Default reminder lead (days)</label>
+                <input type="number" id="prep-default-remind-days" min="0" step="1" placeholder="14">
+                <small>Used by every item that does not set its own lead, so you hear about a refresh early enough to act on it. A per-item value always wins &mdash; including 0, which means the day itself.</small>
+            </div>
+            <div class="form-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="prep-overdue-in-summary">
+                    <span>Mention overdue stock in the daily summary</span>
+                </label>
+                <small>Anything past its refresh date is added to The Briefing every morning until you deal with it. Only genuinely overdue items — upcoming refreshes are the notification's job, not the summary's. Nothing is added on days when nothing is overdue.</small>
+            </div>
+            <div class="form-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="prep-review-enabled">
+                    <span>AI inventory review</span>
+                </label>
+                <small>Adds a <strong>Review</strong> button to the Preparedness page that asks your configured LLM what your kit is missing, using your family context, ages and home location. Off by default: it is a real LLM call, and it is only useful once you have entered a reasonable amount of stock.</small>
+            </div>
+            <button type="submit" class="btn btn--primary">Save</button>
+            <button type="button" class="btn" id="btn-prep-preview">Preview what's due</button>
+            <div class="form-message" id="preparedness-form-message" role="status" hidden></div>
+        </form>
+        <div id="prep-preview"></div>
+        </div>
+    </details>
+
+    <!-- Learning Section -->
+    <details class="settings-section" id="section-learning">
+        <summary><h3>Learning</h3><span class="settings-about">The daily learning idea</span></summary>
+        <div class="settings-body stack">
+        <form id="learning-form">
+            <div class="form-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="stem-concept-enabled">
+                    <span>STEM Concept of the Day</span>
+                </label>
+                <small>Add a family-friendly STEM concept to the daily summary, with super-easy, age-appropriate ways to explore it during your day.</small>
+            </div>
+            <button type="submit" class="btn btn--primary">Save</button>
+            <div class="form-message" id="learning-form-message" role="status" hidden></div>
+        </form>
+        </div>
+    </details>
+
+    <!-- Sports Section -->
+    <details class="settings-section" id="section-sports">
+        <summary><h3>Sports</h3><span class="settings-about">Teams the summary follows</span></summary>
+        <div class="settings-body stack">
+        <div class="page-header-actions">
+            <button class="btn" id="btn-add-team">Add Team</button>
+        </div>
+        <form id="sports-form">
+            <div class="form-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="sports-watchlist-enabled">
+                    <span>Include followed teams in the daily summary</span>
+                </label>
+                <small>Adds tonight's games and races with their TV channel and radio station, plus notable events in the next two weeks. Notable events are announced once, not every morning.</small>
+            </div>
+            <button type="submit" class="btn btn--primary">Save</button>
+            <div class="form-message" id="sports-form-message" role="status" hidden></div>
+        </form>
+
+        <div class="list-container" id="followed-team-list">
+            <div class="container-loading-state">Loading followed teams…</div>
+        </div>
+        </div>
+    </details>
+
+    <h3 class="settings-group">System</h3>
+
+    <!-- AI Section -->
+    <details class="settings-section" id="section-ai">
+        <summary><h3>AI</h3><span class="settings-about">What the daily summary is told, and its voice</span></summary>
+        <div class="settings-body stack">
+        <div id="ai-form">
+            <div class="form-group">
+                <label>Family Context</label>
+                <textarea id="ai-family-context" rows="12" placeholder="Describe your family, routines, values, and scheduling preferences..."></textarea>
+                <div class="ai-field-actions">
+                    <button type="button" class="btn btn--primary" onclick="saveAiField('family_context')">Save</button>
+                    <button type="button" class="btn btn--quiet" onclick="openHistoryModal('family_context')">Version History</button>
+                </div>
+                <div class="form-message" id="ai-family-context-message" role="status" hidden></div>
+            </div>
+            <div class="form-group">
+                <label>Agent Voice</label>
+                <textarea id="ai-agent-voice" rows="8" placeholder="Describe the tone and personality for Rally's summaries..."></textarea>
+                <div class="ai-field-actions">
+                    <button type="button" class="btn btn--primary" onclick="saveAiField('agent_voice')">Save</button>
+                    <button type="button" class="btn btn--quiet" onclick="openHistoryModal('agent_voice')">Version History</button>
+                </div>
+                <div class="form-message" id="ai-agent-voice-message" role="status" hidden></div>
+            </div>
+        </div>
+        </div>
+    </details>
 
     <!-- LLM Section -->
-    <div class="border-container stack">
-        <div class="page-header-row">
-            <h3>LLM</h3>
-        </div>
+    <details class="settings-section" id="section-llm">
+        <summary><h3>LLM</h3><span class="settings-about">Which model writes the summary</span></summary>
+        <div class="settings-body stack">
         <form id="llm-form">
             <div class="form-group">
                 <label>Provider</label>
@@ -151,92 +401,8 @@
                 <button type="button" class="btn btn--quiet" onclick="openHistoryModal('llm_config')">Version History</button>
             </div>
         </form>
-    </div>
-
-    <!-- AI Section -->
-    <div class="border-container stack">
-        <div class="page-header-row">
-            <h3>AI</h3>
         </div>
-        <div id="ai-form">
-            <div class="form-group">
-                <label>Family Context</label>
-                <textarea id="ai-family-context" rows="12" placeholder="Describe your family, routines, values, and scheduling preferences..."></textarea>
-                <div class="ai-field-actions">
-                    <button type="button" class="btn btn--primary" onclick="saveAiField('family_context')">Save</button>
-                    <button type="button" class="btn btn--quiet" onclick="openHistoryModal('family_context')">Version History</button>
-                </div>
-                <div class="form-message" id="ai-family-context-message" role="status" hidden></div>
-            </div>
-            <div class="form-group">
-                <label>Agent Voice</label>
-                <textarea id="ai-agent-voice" rows="8" placeholder="Describe the tone and personality for Rally's summaries..."></textarea>
-                <div class="ai-field-actions">
-                    <button type="button" class="btn btn--primary" onclick="saveAiField('agent_voice')">Save</button>
-                    <button type="button" class="btn btn--quiet" onclick="openHistoryModal('agent_voice')">Version History</button>
-                </div>
-                <div class="form-message" id="ai-agent-voice-message" role="status" hidden></div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Meal Planner Section -->
-    <div class="border-container stack">
-        <div class="page-header-row">
-            <h3>Meal Planner</h3>
-        </div>
-        <form id="meal-planner-form">
-            <div class="form-group">
-                <label>Default Meal Type</label>
-                <select id="meal-default-type">
-                    <option value="Breakfast">Breakfast</option>
-                    <option value="Lunch">Lunch</option>
-                    <option value="Dinner">Dinner</option>
-                    <option value="Snacks">Snacks</option>
-                </select>
-            </div>
-            <button type="submit" class="btn btn--primary">Save</button>
-            <div class="form-message" id="meal-planner-form-message" role="status" hidden></div>
-        </form>
-    </div>
-
-    <!-- Home Section -->
-    <div class="border-container stack">
-        <div class="page-header-row">
-            <h3>Home</h3>
-        </div>
-        <form id="home-form">
-            <div class="form-group">
-                <label>Home Location</label>
-                <input type="text" id="home-location" placeholder="e.g. Highland Village, TX">
-                <small>Where the family lives. Sent to the AI along with your family context, so the daily summary can reason about local conditions. Free text — a town and state is plenty.</small>
-            </div>
-            <button type="submit" class="btn btn--primary">Save</button>
-            <div class="form-message" id="home-form-message" role="status" hidden></div>
-        </form>
-    </div>
-
-    <!-- Notifications Section -->
-    <div class="border-container stack">
-        <div class="page-header-row">
-            <h3>Notifications</h3>
-        </div>
-        <form id="pushover-form">
-            <div class="form-group">
-                <label>Pushover Application Token</label>
-                <input type="password" id="pushover-app-token" placeholder="Application token">
-                <small>Create an application at <code>pushover.net/apps/build</code>. This token identifies Rally; each person's own key goes on their family member below.</small>
-            </div>
-            <button type="submit" class="btn btn--primary">Save</button>
-        </form>
-
-        <div class="page-header-row">
-            <h3>What Rally sends</h3>
-        </div>
-        <div class="list-container" id="notification-overview">
-            <div class="container-loading-state">Loading notifications…</div>
-        </div>
-    </div>
+    </details>
 
     <!-- Claude (MCP) Section -->
     <!--
@@ -246,10 +412,9 @@
         event. The alert list is who hears, by Pushover, about every new MCP
         connection and every refused MCP request.
     -->
-    <div class="border-container stack" id="mcp-settings">
-        <div class="page-header-row">
-            <h3>Claude (MCP)</h3>
-        </div>
+    <details class="settings-section" id="section-claude-mcp">
+        <summary><h3>Claude (MCP)</h3><span class="settings-about">Whether Claude can reach Rally</span></summary>
+        <div class="settings-body stack" id="mcp-settings">
         <form id="mcp-form">
             <div class="form-group">
                 <label class="checkbox-label">
@@ -276,164 +441,13 @@
             <h3>MCP connections</h3>
         </div>
         <p>Each client Claude or an agent connects through is set up in advance, with its own endpoint, tools and allowed addresses, on the <a class="link-quiet" href="/connections">Connections</a> page.</p>
-    </div>
-
-    <!-- Tasks Section -->
-    <div class="border-container stack">
-        <div class="page-header-row">
-            <h3>Tasks</h3>
         </div>
-        <form id="tasks-form">
-            <div class="form-group">
-                <label class="checkbox-label">
-                    <input type="checkbox" id="todo-notify-enabled">
-                    <span>Push a task to whoever it is assigned to</span>
-                </label>
-                <small>Sent once, when the task is created or handed to somebody new &mdash; to that person only, not the whole family. A task assigned to Everyone pushes to nobody, and recurring instances are never announced.</small>
-            </div>
-            <button type="submit" class="btn btn--primary">Save</button>
-            <div class="form-message" id="tasks-form-message" role="status" hidden></div>
-        </form>
-    </div>
-
-    <!-- Learning Section -->
-    <div class="border-container stack">
-        <div class="page-header-row">
-            <h3>Learning</h3>
-        </div>
-        <form id="learning-form">
-            <div class="form-group">
-                <label class="checkbox-label">
-                    <input type="checkbox" id="stem-concept-enabled">
-                    <span>STEM Concept of the Day</span>
-                </label>
-                <small>Add a family-friendly STEM concept to the daily summary, with super-easy, age-appropriate ways to explore it during your day.</small>
-            </div>
-            <button type="submit" class="btn btn--primary">Save</button>
-            <div class="form-message" id="learning-form-message" role="status" hidden></div>
-        </form>
-    </div>
-
-    <!-- Shopping List Section -->
-    <div class="border-container stack">
-        <div class="page-header-row">
-            <h3>Shopping List</h3>
-        </div>
-        <form id="shopping-form">
-            <div class="form-group">
-                <label class="checkbox-label">
-                    <input type="checkbox" id="shopping-list-in-summary">
-                    <span>Include the shopping list in the daily summary</span>
-                </label>
-                <small>Adds your open shopping items, grouped by store, to The Briefing. Purchased items are never included.</small>
-            </div>
-            <div class="form-group">
-                <label class="checkbox-label">
-                    <input type="checkbox" id="shopping-notify-enabled">
-                    <span>Push new items to whoever asked for them</span>
-                </label>
-                <small>A shopping list belongs to the household, so this one has no audience of its own &mdash; it goes only to the people who tick <strong>Shopping list additions</strong> on their own family member. Off by default. Purchases, edits and deletions are never announced.</small>
-            </div>
-            <div class="form-group">
-                <label>Wait for adding to stop (minutes)</label>
-                <input type="number" id="shopping-notify-settle" min="0" step="1" placeholder="5">
-                <small>Nine items added while walking the pantry is one push, not nine. Rally waits this long after the most recent addition before sending the batch.</small>
-            </div>
-            <button type="submit" class="btn btn--primary">Save</button>
-            <div class="form-message" id="shopping-form-message" role="status" hidden></div>
-        </form>
-    </div>
-
-    <!-- Packing Lists Section -->
-    <div class="border-container stack">
-        <div class="page-header-row">
-            <h3>Packing Lists</h3>
-        </div>
-        <form id="packing-lists-form">
-            <div class="form-group">
-                <label class="checkbox-label">
-                    <input type="checkbox" id="packing-lists-in-summary">
-                    <span>Mention packing lists in the daily summary</span>
-                </label>
-                <small>When a packing list is on a day this week, The Briefing reminds you to pack it on its packing day and points out unpacked items that tend to run low or are hard to get at the last minute. Nothing is added on days when nothing is coming up.</small>
-            </div>
-            <button type="submit" class="btn btn--primary">Save</button>
-            <div class="form-message" id="packing-lists-form-message" role="status" hidden></div>
-        </form>
-    </div>
-
-    <!-- Preparedness Section -->
-    <div class="border-container stack">
-        <div class="page-header-row">
-            <h3>Preparedness</h3>
-        </div>
-        <form id="preparedness-form">
-            <div class="form-group">
-                <label class="checkbox-label">
-                    <input type="checkbox" id="prep-notify-enabled">
-                    <span>Send refresh notifications</span>
-                </label>
-                <small>One daily digest covering everything due, pushed to every family member who has a Pushover key. Each item is announced once per refresh date, not every morning until you deal with it.</small>
-            </div>
-            <div class="form-group">
-                <label>Send at</label>
-                <input type="time" id="prep-notify-time">
-                <small>Local time, using the timezone configured above.</small>
-            </div>
-            <div class="form-group">
-                <label>Default reminder lead (days)</label>
-                <input type="number" id="prep-default-remind-days" min="0" step="1" placeholder="14">
-                <small>Used by every item that does not set its own lead, so you hear about a refresh early enough to act on it. A per-item value always wins &mdash; including 0, which means the day itself.</small>
-            </div>
-            <div class="form-group">
-                <label class="checkbox-label">
-                    <input type="checkbox" id="prep-overdue-in-summary">
-                    <span>Mention overdue stock in the daily summary</span>
-                </label>
-                <small>Anything past its refresh date is added to The Briefing every morning until you deal with it. Only genuinely overdue items — upcoming refreshes are the notification's job, not the summary's. Nothing is added on days when nothing is overdue.</small>
-            </div>
-            <div class="form-group">
-                <label class="checkbox-label">
-                    <input type="checkbox" id="prep-review-enabled">
-                    <span>AI inventory review</span>
-                </label>
-                <small>Adds a <strong>Review</strong> button to the Preparedness page that asks your configured LLM what your kit is missing, using your family context, ages and home location. Off by default: it is a real LLM call, and it is only useful once you have entered a reasonable amount of stock.</small>
-            </div>
-            <button type="submit" class="btn btn--primary">Save</button>
-            <button type="button" class="btn" id="btn-prep-preview">Preview what's due</button>
-            <div class="form-message" id="preparedness-form-message" role="status" hidden></div>
-        </form>
-        <div id="prep-preview"></div>
-    </div>
-
-    <!-- Sports Section -->
-    <div class="border-container stack">
-        <div class="page-header-row">
-            <h3>Sports</h3>
-            <button class="btn" id="btn-add-team">Add Team</button>
-        </div>
-        <form id="sports-form">
-            <div class="form-group">
-                <label class="checkbox-label">
-                    <input type="checkbox" id="sports-watchlist-enabled">
-                    <span>Include followed teams in the daily summary</span>
-                </label>
-                <small>Adds tonight's games and races with their TV channel and radio station, plus notable events in the next two weeks. Notable events are announced once, not every morning.</small>
-            </div>
-            <button type="submit" class="btn btn--primary">Save</button>
-            <div class="form-message" id="sports-form-message" role="status" hidden></div>
-        </form>
-
-        <div class="list-container" id="followed-team-list">
-            <div class="container-loading-state">Loading followed teams…</div>
-        </div>
-    </div>
+    </details>
 
     <!-- General Section -->
-    <div class="border-container stack">
-        <div class="page-header-row">
-            <h3>General</h3>
-        </div>
+    <details class="settings-section" id="section-general">
+        <summary><h3>General</h3><span class="settings-about">Time zone</span></summary>
+        <div class="settings-body stack">
         <form id="general-form">
             <div class="form-group">
                 <label>Timezone</label>
@@ -445,7 +459,8 @@
             <button type="submit" class="btn btn--primary">Save</button>
             <div class="form-message" id="general-form-message" role="status" hidden></div>
         </form>
-    </div>
+        </div>
+    </details>
     </div>
 
     <!-- Family Member Modal -->
@@ -733,6 +748,37 @@
         </div>
     </div>
 
+    <script>
+        // Sections: /settings#section-calendars opens one, /settings#all every
+        // one, and opening one puts it in the address, so a reload keeps it.
+        (function () {
+            const sections = [...document.querySelectorAll('.settings-section')];
+            const openAll = document.getElementById('btn-open-all');
+            const allOpen = () => sections.every(section => section.open);
+            const label = () => { openAll.textContent = allOpen() ? 'Close all' : 'Open all'; };
+            function openFromAddress() {
+                const id = window.location.hash.slice(1);
+                if (id === 'all') sections.forEach(section => { section.open = true; });
+                const wanted = sections.find(section => section.id === id);
+                if (wanted) { wanted.open = true; wanted.scrollIntoView(); }
+            }
+            openAll.addEventListener('click', () => {
+                const open = !allOpen();
+                sections.forEach(section => { section.open = open; });
+                label();
+                history.replaceState(null, '', open ? '#all' : window.location.pathname);
+            });
+            sections.forEach(section => {
+                section.querySelector('summary').addEventListener('click', () => {
+                    if (!section.open) history.replaceState(null, '', `#${section.id}`);
+                });
+                section.addEventListener('toggle', label);
+            });
+            window.addEventListener('hashchange', openFromAddress);
+            openFromAddress();
+            label();
+        })();
+    </script>
     <script>
         // State
         let familyMembers = [];

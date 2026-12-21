@@ -52,17 +52,13 @@ def _wait_settled(page):
     page.wait_for_timeout(300)
 
 
-def test_phone_button_floats_in_the_bottom_right_corner(open_page):
+def test_phone_button_sits_in_a_bar_that_stays_at_the_top(open_page):
     page = open_page("/shopping", "mobile")
-    width, height = VIEWPORTS["mobile"]
+    width, _ = VIEWPORTS["mobile"]
     box = page.locator("[data-sidebar-toggle]").bounding_box()
     assert box["width"] >= TARGET_MIN and box["height"] >= TARGET_MIN
     assert width - (box["x"] + box["width"]) < 32
-    assert height - (box["y"] + box["height"]) < 32
-    assert (
-        page.eval_on_selector("[data-sidebar-toggle]", "el => getComputedStyle(el).position")
-        == "fixed"
-    )
+    assert box["y"] < 32
     # It stays put when the page scrolls.
     page.mouse.wheel(0, 400)
     page.wait_for_timeout(100)

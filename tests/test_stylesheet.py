@@ -138,12 +138,6 @@ CLASSES_WITHOUT_RULES = {
     "allergy-cb",
     "allergy-crit",
     "allergy-verified",
-    # The documented page-structure landmark (docs/visual-design-system.md):
-    # `.page.stack` > `.page-header` + `.toolbar` + content. Its children are
-    # styled and `.stack` owns the spacing around it, so the block itself needs
-    # no treatment — but it is the selector tests/visual/probes.py measures the
-    # header with, so it is read even though it is never painted.
-    "page-header",
 }
 
 MARKUP_PATHS = sorted((ROOT / "templates").glob("*.html")) + sorted(

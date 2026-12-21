@@ -24,7 +24,7 @@ def _settings(browser, live_server, viewport: str):
         has_touch=(viewport != "desktop"),
     )
     page = context.new_page()
-    page.goto(live_server + "/settings", wait_until="networkidle")
+    page.goto(live_server + "/settings#all", wait_until="networkidle")
     page.wait_for_selector("#notification-overview .editable-item")
     return context, page
 

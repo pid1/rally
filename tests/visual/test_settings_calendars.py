@@ -17,7 +17,7 @@ def test_a_calendar_row_names_its_owner_when_members_load_last(browser, live_ser
     # used to leave every row without its owner.
     page.route("**/api/family", lambda route: held.append(route))
     try:
-        page.goto(f"{live_server}/settings")
+        page.goto(f"{live_server}/settings#all")
         page.wait_for_selector("#calendar-list .editable-item")
         while not held:
             page.wait_for_timeout(50)
