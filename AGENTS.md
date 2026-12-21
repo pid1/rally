@@ -1883,12 +1883,13 @@ The README is Rally's homepage, with the guides in docs/ that it links to. The r
 Don't auto-merge. Facts, upkeep and issue PRs all need review.
 
 ### Build and test
-- Install with `uv sync`. Run the tests with `uv run pytest`: 3411 passed and 1 skipped on 2026-12-06, in about 165 seconds locally and 3.1 minutes on a GitHub-hosted runner. The visual suite in `tests/visual` skips itself without Playwright.
+- Install with `uv sync`. Run the tests with `uv run pytest`: 3721 passed and 1 skipped on 2026-12-20, in about 100 seconds locally. The test step took 2.7 minutes on a GitHub-hosted runner on 2026-12-17. With the `visual` group installed, `uv run pytest` also collects `tests/visual` (4665 passed and 29 skipped on 2026-12-20). The visual suite in `tests/visual` skips itself without Playwright.
 - Check style with `uv run ruff check .` and `uv run ruff format --check .`. Both pass on the default branch. CI runs these three commands.
-- rally-mcp in `mcp/` is its own uv project: `cd mcp && uv sync --frozen && uv run pytest` (207 passed on 2026-12-06), then `uv run ruff check .` and `uv run ruff format --check .`.
-- The visual suite needs `uv sync --group visual` and `uv run playwright install --with-deps chromium`. Then `uv run pytest tests/visual`: 883 passed and 25 skipped on 2026-12-06.
+- rally-mcp in `mcp/` is its own uv project: `cd mcp && uv sync --frozen && uv run pytest` (217 passed on 2026-12-20), then `uv run ruff check .` and `uv run ruff format --check .`.
+- The visual suite needs `uv sync --group visual` and `uv run playwright install --with-deps chromium`. Then `uv run pytest tests/visual`: 943 passed and 29 skipped on 2026-12-20. Two of its tests can fail while the host is busy, for example during a Docker build. They pass when run again.
 - `devenv` is not needed to run these commands. Sadr runs them with `uv` directly.
 - The Docker image runs as uid 10001 (`USER 10001` in the Dockerfile). To run it locally, mount a named Docker volume at `/data`, for example `docker run -d -p 8000:8000 -v rally-data:/data --name rally rally`. A bind-mounted host folder at `/data` must be writable by uid 10001. Otherwise the container fails with `sqlite3.OperationalError: unable to open database file`.
+- To run rally-mcp's container against a local Rally container, set the same `RALLY_MCP_SERVICE_TOKEN` on both, and set `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` and `RALLY_MCP_PUBLIC_HOST` on rally-mcp. Without the shared token, rally-mcp exits at start with a 403 from `/api/mcp/openapi`.
 
 ### Toolchain
 - Python 3.15 and uv. Both Dockerfiles pin the uv image by digest, and the three `setup-uv` steps in `.github/workflows/tests.yml` pin the same uv version. `mcp/.python-version` must name a Python that the pinned uv can install, because each uv release can install only the CPython patches it knows. The root project has no `.python-version`.
@@ -1899,3 +1900,6 @@ Don't auto-merge. Facts, upkeep and issue PRs all need review.
 
 ### Security notes
 - Semgrep's `tainted-path-traversal-stdlib-fastapi` rule reads `datetime.replace` and `str.replace` on data that came through the `get_db` session as `Path.replace`. Those calls open no file, so such findings are false positives. Semgrep raised them in recurrence.py, calendars/inputs.py, occurrence.py, native.py and declined.py.
+- Semgrep's `sqlalchemy-execute-raw-query` and `formatted-sql-query` rules flag f-string SQL in migrations/migrate_047_family_members_autoincrement.py. That SQL names only tables and columns from the constant `ID_COLUMNS` and from `PRAGMA table_info` of the database's own schema. SQLite cannot bind identifiers, so such findings are false positives.
+- Semgrep's `formatted-sql-query` and `sqlalchemy-execute-raw-query` rules flag `src/rally/audit/compact.py`. It formats only the constant `recorder.AUDIT_TABLE`, its own query fragments, the audit table's column names and the copied database's table names into SQL, and binds every value. It runs by hand and writes only the new copy, so these findings are false positives.
+- Semgrep's `explicit-unescape-with-markup` and `tainted-direct-response-fastapi` rules flag the page routes in `src/rally/main.py`. The templates are constants rendered by `Jinja2Templates` with autoescape, and each `Markup` wraps output of `rally.markdown`, which escapes every tag (`html=False`). These findings are false positives.
