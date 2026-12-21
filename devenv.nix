@@ -63,7 +63,7 @@ in
     dev-start.exec = ''
       mkdir -p .devenv/logs .devenv/pids
       cd ${config.env.DEVENV_ROOT}
-      nohup uv run --directory . uvicorn rally.main:app --host 0.0.0.0 --port 8000 --reload > .devenv/logs/dev.log 2>&1 &
+      nohup uv run --directory . uvicorn rally.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 75 --reload > .devenv/logs/dev.log 2>&1 &
       echo $! > .devenv/pids/dev.pid
       echo "✓ Rally dev server started in background (PID: $!)"
       echo "  Logs: .devenv/logs/dev.log"
@@ -116,7 +116,7 @@ in
       echo "   Database: $RALLY_DB_PATH (throwaway; rally.db is untouched)"
       echo "   Docs: docs/development.md"
       echo ""
-      uv run --directory . uvicorn rally.main:app --host 0.0.0.0 --port 8100
+      uv run --directory . uvicorn rally.main:app --host 0.0.0.0 --port 8100 --timeout-keep-alive 75
     '';
 
     # Regenerate docs/screenshots from a freshly seeded throwaway database.
