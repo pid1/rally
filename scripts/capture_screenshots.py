@@ -122,7 +122,7 @@ _SEED_EXTRAS_BODY = """
 import json
 from datetime import timedelta
 from rally.database import SessionLocal
-from rally.models import FamilyMember, Setting, ShoppingItem, ShoppingStore
+from rally.models import Connection, FamilyMember, Setting, ShoppingItem, ShoppingStore
 from rally import member_prefs, prep_review
 from rally.utils.timezone import now_utc
 
@@ -152,10 +152,14 @@ else:
     db.add(Setting(key="prep_review_enabled", value="true"))
 db.commit()
 
-# MCP is off by default and identifies a caller by email, so the audit log's
-# Claude calls need both.
+# MCP is off by default, identifies a caller by email and serves only a
+# connection set up beforehand, so the audit log's Claude calls need all three.
 db.add(Setting(key="mcp_enabled", value="true"))
-db.query(FamilyMember).filter(FamilyMember.name == "Mom").one().email = "mom@example.com"
+mom = db.query(FamilyMember).filter(FamilyMember.name == "Mom").one()
+mom.email = "mom@example.com"
+db.add(Connection(id="demo-connection", name="Claude", auth_method="oauth", preset="full",
+                  status="enabled", authorized_by=mom.id,
+                  ip_allowlist=["203.0.113.0/24"]))
 db.commit()
 
 REVIEW = json.dumps({

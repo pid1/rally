@@ -2719,7 +2719,7 @@ body.is-dragging {
 }
 
 .calendar-day.is-outside .calendar-day-number {
-    color: var(--ink-subtle);
+    color: var(--ink-muted);
 }
 
 /* Today is a rule, not a fill — see the note above. */
@@ -4097,6 +4097,12 @@ code {
     .is-inner,
     .is-dashboard {
         padding-top: 0;
+    }
+
+    /* A row scrolled to (a link from a widget, a refusal in a form) stops
+       below the bar, not under it. */
+    html {
+        scroll-padding-top: 4rem;
     }
 
     .header,
