@@ -549,6 +549,7 @@ Rally uses a simple, file-based migration system. All migrations live in the `mi
 - `050_add_recipes` - Add the `recipes` table (the recipe book: unique `slug`, name, course, description, yield, and ingredient groups, steps and tags as JSON) and `dinner_plans.recipe_id` (the recipe a meal came from; nullable with no foreign key, the convention of `cook_id`). Purely additive and writes **no rows**: the book starts empty and every existing meal gets `NULL`, a free-text meal. Recipes were first loaded with a Markdown importer, removed alongside 052
 - `051_add_member_allergies` - Add `member_allergies` (one row per member and allergen from `rally.allergens.ALLERGENS`: `criticality` high/low/unknown, `verified`, `notes`; unique per member and allergen, deleted with the member) and `family_members.dietary_notes`. Purely additive and writes no rows: allergies are entered on Settings → Family. See [docs/mcp.md](docs/mcp.md#household-context-and-allergies) for who may read them
 - `052_add_recipe_drafts` - Add `recipes.status` (`book` | `draft`, NOT NULL, database default `book`, so the existing book backfills unchanged; `create_recipe` and a meal's inline `recipe` make `draft` unless asked for `book`), `saved_to_book_at` and `origin_meal_plan_id` (no foreign key). Writes no other rows
+- `053_add_other_allergies` - Add `member_allergies.name`, the name as typed of an allergy outside the vocabulary (typed under the allergy list on Settings → Family and added with **Add**, as a ticked row of its own). Such an allergy is stored with `allergen` `other:` plus its name folded (`allergens.other_key`), so 051's one-row-per-member-and-allergen constraint still holds without a rebuild, and reads through the API as `{"allergen": "other", "name": ...}`. Purely additive and writes no rows: every existing row is a vocabulary allergen with `name` NULL
 
 ### Running Migrations
 
@@ -838,6 +839,7 @@ rally/
 │   ├── migrate_048_clear_deleted_member_connections.py # Migration 048: deleted members' ids off connections, sign-ins and the alert list
 │   ├── migrate_049_add_connection_acts_for.py # Migration 049: who each connection acts for, and its calendar
 │   ├── migrate_050_add_recipes.py # Migration 050: the recipe book, and dinner_plans.recipe_id
+│   ├── migrate_053_add_other_allergies.py # Migration 053: member_allergies.name, for Other allergies
 │   └── run_migrations.py              # Migration runner (executes all migrations in order)
 ├── tests/                # Pytest suite (in-memory DB per test)
 │   └── visual/           # Design-system regression suite; drives real Chromium

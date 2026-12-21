@@ -160,6 +160,9 @@ def run_migrations():
             migrate as migrate_051_add_member_allergies,
         )
         from migrate_052_add_recipe_drafts import migrate as migrate_052_add_recipe_drafts
+        from migrate_053_add_other_allergies import (
+            migrate as migrate_053_add_other_allergies,
+        )
         from migrate_add_caldav_support import migrate as migrate_008_add_caldav_support
         from migrate_add_completed_at import migrate as migrate_013_add_completed_at
         from migrate_add_custom_recurrence import migrate as migrate_009_add_custom_recurrence
@@ -233,6 +236,7 @@ def run_migrations():
         ("050_add_recipes", migrate_050_add_recipes),
         ("051_add_member_allergies", migrate_051_add_member_allergies),
         ("052_add_recipe_drafts", migrate_052_add_recipe_drafts),
+        ("053_add_other_allergies", migrate_053_add_other_allergies),
     ]
 
     print("=" * 60)

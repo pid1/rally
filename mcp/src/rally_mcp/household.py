@@ -71,7 +71,7 @@ def _has(tool: str) -> bool:
 
 
 def _allergy_line(allergy: dict) -> str:
-    name = allergy["allergen"].replace("_", " ")
+    name = allergy.get("name") or allergy["allergen"].replace("_", " ")
     status = "confirmed" if allergy.get("verified") else "not confirmed"
     return f"{name} ({allergy.get('criticality', 'unknown')}, {status})"
 

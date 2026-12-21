@@ -68,9 +68,11 @@ class FamilyMember(Base):
 class MemberAllergy(Base):
     """One food allergy of one family member (FHIR AllergyIntolerance's shape).
 
-    ``allergen`` is a key of ``rally.allergens.ALLERGENS``; ``criticality`` is
-    high, low or unknown; ``verified`` means confirmed by testing rather than
-    suspected. Deleted with the member.
+    ``allergen`` is a key of ``rally.allergens.ALLERGENS``, or for an allergy
+    outside it ``other:`` and its name folded (``allergens.other_key``), with
+    the name as typed in ``name``; ``criticality`` is high, low or unknown;
+    ``verified`` means confirmed by testing rather than suspected. Deleted
+    with the member.
     """
 
     __tablename__ = "member_allergies"
@@ -78,12 +80,17 @@ class MemberAllergy(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     member_id: Mapped[int] = mapped_column(Integer, index=True)
+    # VARCHAR(30) as migration 051 made it. SQLite does not enforce the
+    # length, so an Other allergy's longer "other:<name>" key fits.
     allergen: Mapped[str] = mapped_column(String(30))
     criticality: Mapped[str] = mapped_column(String(10), default="unknown")
     verified: Mapped[bool] = mapped_column(default=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(default=now_utc, onupdate=now_utc)
+    # An Other allergy's name as typed ("Kiwi"); NULL for the vocabulary's.
+    # Last, where migration 053 added it.
+    name: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 
 class Calendar(Base):

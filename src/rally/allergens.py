@@ -37,6 +37,52 @@ ALLERGENS: dict[str, str] = {
     "sesame": "Sesame",
 }
 
+# An allergy outside the vocabulary, named as the family typed it ("Kiwi").
+# Stored under ``other_key(name)`` so each one is its own row, and checked by
+# its name as a whole word.
+OTHER = "other"
+OTHER_PREFIX = "other:"
+OTHER_NAME_MAX = 40
+
+
+def is_other(key: str | None) -> bool:
+    return bool(key) and key.startswith(OTHER_PREFIX)
+
+
+def clean_other_name(name: str | None) -> str:
+    """``name`` trimmed, with runs of spaces made one."""
+    return re.sub(r"\s+", " ", (name or "").strip())
+
+
+def other_key(name: str) -> str:
+    """The stored key of an Other allergy: ``other:`` and its name, folded."""
+    return OTHER_PREFIX + _fold(clean_other_name(name))
+
+
+def vocabulary_key(name: str) -> str | None:
+    """The vocabulary key ``name`` means ("Peanuts" is peanut), or None.
+
+    A typed Other allergy that is one of the vocabulary's is that allergen, so
+    it is checked against every word the vocabulary knows for it.
+    """
+    folded = _fold(clean_other_name(name))
+    candidates = {folded}
+    if folded.endswith("es"):
+        candidates.add(folded[:-2])
+    if folded.endswith("s"):
+        candidates.add(folded[:-1])
+    for key, label in ALLERGENS.items():
+        names = {key, key.replace("_", " "), _fold(label), _fold(label.split(" (")[0])}
+        if candidates & names:
+            return key
+    return None
+
+
+def storage_key(allergen: str, name: str | None) -> str:
+    """The key an allergy is stored and compared under."""
+    return other_key(name or "") if allergen == OTHER else allergen
+
+
 # FHIR AllergyIntolerance's criticality, with "unknown" for unable-to-assess.
 CRITICALITIES = ("high", "low", "unknown")
 
@@ -316,10 +362,16 @@ FREE_OF = {
 }
 
 
-def find(text: str | None, allergen: str) -> str | None:
-    """The first word in ``text`` that signals ``allergen``, or None."""
+def find(text: str | None, allergen: str, name: str | None = None) -> str | None:
+    """The first word in ``text`` that signals ``allergen``, or None.
+
+    An Other allergy (``is_other``) is found by its ``name`` alone, as a whole
+    word or phrase.
+    """
     if not text:
         return None
+    if is_other(allergen):
+        return _find_other(text, name or allergen[len(OTHER_PREFIX) :])
     folded = _mask(_fold(text))
     free = FREE_OF.get(allergen, (allergen.replace("_", " "), "nut", "tree nut"))
     for w in free:
@@ -340,13 +392,38 @@ def find(text: str | None, allergen: str) -> str | None:
     return None
 
 
+def _find_other(text: str, name: str) -> str | None:
+    word = _fold(clean_other_name(name))
+    if not word:
+        return None
+    folded = _fold(text)
+    said = re.escape(word)
+    if re.search(
+        rf"\b{said}(?:e?s)?[\s-]free\b|\b(?:no|without|free of)\s+{said}(?:e?s)?\b", folded
+    ):
+        return None
+    pattern = _pattern(word)
+    for match in pattern.finditer(folded):
+        if _NEGATED.search(folded[: match.start()]):
+            continue
+        return word
+    return None
+
+
 @dataclass(frozen=True)
 class Allergy:
     member_id: int
     member: str
-    allergen: str
+    allergen: str  # A vocabulary key, or an Other allergy's stored key
     criticality: str
     verified: bool
+    name: str | None = None  # An Other allergy's name, as typed
+
+    @property
+    def label(self) -> str:
+        if is_other(self.allergen):
+            return self.name or self.allergen[len(OTHER_PREFIX) :]
+        return ALLERGENS.get(self.allergen, self.allergen)
 
 
 def household(db) -> list[Allergy]:
@@ -359,7 +436,9 @@ def household(db) -> list[Allergy]:
         .join(FamilyMember, FamilyMember.id == MemberAllergy.member_id)
         .all()
     )
-    found = [Allergy(m.id, m.name, a.allergen, a.criticality, bool(a.verified)) for a, m in rows]
+    found = [
+        Allergy(m.id, m.name, a.allergen, a.criticality, bool(a.verified), a.name) for a, m in rows
+    ]
     return sorted(found, key=lambda a: (a.member.lower(), order.get(a.allergen, 99)))
 
 
@@ -368,14 +447,14 @@ def check(texts: list[str | None], allergies: list[Allergy]) -> list[dict]:
     warnings = []
     for allergy in allergies:
         for text in texts:
-            word = find(text, allergy.allergen)
+            word = find(text, allergy.allergen, allergy.name)
             if word:
                 warnings.append(
                     {
                         "member_id": allergy.member_id,
                         "member": allergy.member,
-                        "allergen": allergy.allergen,
-                        "label": ALLERGENS.get(allergy.allergen, allergy.allergen),
+                        "allergen": OTHER if is_other(allergy.allergen) else allergy.allergen,
+                        "label": allergy.label,
                         "criticality": allergy.criticality,
                         "verified": allergy.verified,
                         "matched": word,
