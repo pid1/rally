@@ -26,6 +26,9 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Crimson+Text:ital,wght@0,400;0,600;1,400&family=Playfair+Display:wght@400;600;700&display=swap" rel="stylesheet">
     <link href="{{ static_url('styles.css') }}" rel="stylesheet">
+    {#- First, and not deferred: every fetch() on the page, from any script,
+        goes through its resend of a request the network dropped. -#}
+    <script src="{{ static_url('network_retry.js') }}"></script>
     <script src="{{ static_url('sidebar.js') }}" defer></script>
     <script src="{{ static_url('inline_separators.js') }}" defer></script>
     {#- Not deferred: a page's own script may open a modal, ask a question,

@@ -59,5 +59,14 @@ echo "✓ Database ready"
 ) &
 
 # Start the web server in foreground
+#
+# --timeout-keep-alive 75: uvicorn's default closes an idle connection after
+# 5 seconds. A browser that sends a save on that connection as it closes
+# loses the request on the wire: the server never sees it, and the page says
+# "Failed to save item". Safari does not resend it. Safari's engine closes its
+# own idle connections after about 30 seconds (measured), so at 75 it closes
+# first and never sends on a dying connection. Chromium holds them for
+# minutes, but lost no saves when tested, even at 5 seconds.
+# static/network_retry.js covers other network drops, except on a POST.
 echo "Starting FastAPI server on port 8000..."
-exec uvicorn rally.main:app --host 0.0.0.0 --port 8000
+exec uvicorn rally.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 75

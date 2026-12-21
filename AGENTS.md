@@ -748,6 +748,7 @@ rally/
 │       └── settings.py      # Settings and calendar management API
 ├── static/
 │   ├── styles.css           # Application stylesheet (see the Design System section)
+│   ├── network_retry.js     # Wraps fetch(): a GET, HEAD, PUT, DELETE or OPTIONS the network dropped (a TypeError, never an error status or an abort) is sent once more; a POST never is. Loaded first by base.html, so every fetch() on every page goes through it
 │   ├── modal.js             # Shared modal chassis: scroll fade, show/hide, and the page scroll lock behind an open modal
 │   ├── dialogs.js           # Rally's own confirm/alert (confirmModal, alertModal), in-place form messages, joinNames(), enterSubmitsWith() (Enter as Save & Add Another) and announce() (the one live region, `#live-status`); loaded by base.html
 │   ├── dates.js             # How every page reads, steps and writes dates: parseIsoDate, isoDate, addDays, shiftIsoDate, todayLocal(zone), ordinal, the name lists, formatDate(value, options), formatDateRange, formatTime, parseTimestamp and formatUtcTimestamp; reads no clock for "today" (the page hands it in); loaded by base.html
@@ -1249,6 +1250,15 @@ When touching the UI:
   `clearFormMessagesOn(controls, scope)`, never a page's own listener.
   `base.html` loads
   `modal.js`, `dialogs.js`, `dates.js`, and `escape.js` on every page, so a page never adds its own tag.
+- **A dropped connection is not a failed save.** "Failed to save item" can
+  appear with nothing in the server's logs: uvicorn's default closes idle
+  keep-alive connections at 5 s, and a save Safari sends on one as it closes
+  is lost on the wire, so Rally never sees it. Production runs uvicorn with
+  `--timeout-keep-alive 75` (`entrypoint.sh`, pinned by
+  `tests/test_keep_alive.py`), longer than Safari keeps an idle connection (about 30 s),
+  and `static/network_retry.js` sends a dropped GET, HEAD, PUT, DELETE or
+  OPTIONS once more. Never resend a POST: one that failed after the server
+  answered would add a second task. A new uvicorn command keeps the flag.
 - **A modal that adds in a row is `templates/_add_edit_actions.html`** (#342):
   `Save` (primary), `Save & Add Another`, `Cancel`, and a hidden `Delete`, in
   that order, with `actions_cancel_id`, `actions_delete_id` and, when the row
