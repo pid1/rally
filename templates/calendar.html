@@ -93,6 +93,8 @@
     <script>
         // State
         let occurrences = [];
+        const LINKED_EVENT_ID = {{ focus_event_id | default(none) | tojson }};
+        const LINKED_DATE = {{ focus_date | default(none) | tojson }};
         let selectedMembers = new Set();
         /* Two orthogonal choices, not one. `mode` is the renderer — a grid or
            a list — and `range` is how much time it covers. Conflating them is
@@ -1112,8 +1114,19 @@
             // Anchored last: `anchorFor()` snaps today to the start of whatever
             // range is now in force, so a phone landing on Day lands on today
             // rather than on the first of the month.
-            anchor = anchorFor(new Date());
+            // A deep link (/calendar?date=, /calendar/events/<id>?date=) opens
+            // on its day, and a Rally event's link opens the event itself.
+            anchor = anchorFor(LINKED_DATE ? parseIsoDate(LINKED_DATE) : new Date());
             await load();
+            if (LINKED_EVENT_ID != null) {
+                const linked = occurrences.find(o => o.event_id === LINKED_EVENT_ID
+                    && (!LINKED_DATE || (o.dates || [o.start_date]).includes(LINKED_DATE)));
+                if (linked) {
+                    openDetail(linked);
+                } else {
+                    announce('That event is not on this day any more.');
+                }
+            }
             // After the calendar is on screen, not before: freshness is a
             // footnote and must never delay the thing it is a footnote about.
             loadSyncStatus();

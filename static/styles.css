@@ -3859,3 +3859,15 @@ code {
     white-space: pre-wrap;
     word-break: break-word;
 }
+
+/* A row opened by a deep link (/todos/<id>, /shopping/items/<id>): a heavy rule
+   on its leading edge, not a color, so it reads in Light, Dark and on e-ink. */
+.editable-item.is-linked {
+    box-shadow: inset 4px 0 0 var(--ink);
+}
+
+/* Said in place of the highlight when the linked row is not on the list. */
+.linked-missing {
+    margin: 0 0 var(--space-3);
+    font-size: var(--text-sm);
+}

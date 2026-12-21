@@ -2853,6 +2853,35 @@
     "title": "MemberPreferencesUpdate",
     "type": "object"
    },
+   "NextOccurrence": {
+    "description": "The open to-do a recurring series moved on to when one was completed.\n\n``id`` is null when the series has no next instance yet (it was paused, or\nits start date is still ahead); ``due_date`` is null when it has no dates.",
+    "properties": {
+     "due_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Due Date"
+     },
+     "id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Id"
+     }
+    },
+    "title": "NextOccurrence",
+    "type": "object"
+   },
    "NoteCreate": {
     "properties": {
      "body": {
@@ -3195,6 +3224,12 @@
       "title": "End Form",
       "type": "string"
      },
+     "end_ms": {
+      "description": "``end`` (exclusive) as epoch milliseconds.",
+      "readOnly": true,
+      "title": "End Ms",
+      "type": "integer"
+     },
      "end_time_label": {
       "title": "End Time Label",
       "type": "string"
@@ -3333,6 +3368,12 @@
       "title": "Start Form",
       "type": "string"
      },
+     "start_ms": {
+      "description": "``start`` as epoch milliseconds.",
+      "readOnly": true,
+      "title": "Start Ms",
+      "type": "integer"
+     },
      "time_label": {
       "title": "Time Label",
       "type": "string"
@@ -3344,6 +3385,19 @@
      "uid": {
       "title": "Uid",
       "type": "string"
+     },
+     "url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Opens this occurrence's day in Rally, when ``RALLY_PUBLIC_URL`` is set.",
+      "readOnly": true,
+      "title": "Url"
      },
      "when_display": {
       "description": "The detail view's ``When`` row, without a zone.\n\n``Friday, Oct 30, 2026 \u00b7 4:00 \u2013 4:30 PM`` for a timed event within\none day (``display_time_range``); ``Friday, Oct 30 \u2013 Sunday, Nov 1,\n2026 \u00b7 All day`` for an all-day one; and a date on each end for a timed\none that crosses midnight, ``Friday, Oct 30 10:30 PM \u2013 Saturday, Oct\n31, 2026 6:15 AM``.\nThe notice's ``When:`` line (``notifications.when_label``) has the same\nshapes and names its zone; this row never has.",
@@ -3366,6 +3420,9 @@
      "start_form",
      "end_form",
      "dates",
+     "start_ms",
+     "end_ms",
+     "url",
      "description_html",
      "when_display",
      "moved_from_display",
@@ -6824,10 +6881,34 @@
       ],
       "title": "Store Id"
      },
+     "store_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Store Name"
+     },
      "updated_at": {
       "format": "date-time",
       "title": "Updated At",
       "type": "string"
+     },
+     "url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Opens this item in Rally, when ``RALLY_PUBLIC_URL`` is set.",
+      "readOnly": true,
+      "title": "Url"
      }
     },
     "required": [
@@ -6836,7 +6917,8 @@
      "completed",
      "sort_order",
      "created_at",
-     "updated_at"
+     "updated_at",
+     "url"
     ],
     "title": "ShoppingItemResponse",
     "type": "object"
@@ -7119,6 +7201,17 @@
       "title": "Created At",
       "type": "string"
      },
+     "days_late": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Days Late"
+     },
      "description": {
       "anyOf": [
        {
@@ -7144,6 +7237,16 @@
      "id": {
       "title": "Id",
       "type": "integer"
+     },
+     "next_occurrence": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/NextOccurrence"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "recurring_todo_id": {
       "anyOf": [
@@ -7175,6 +7278,19 @@
       "format": "date-time",
       "title": "Updated At",
       "type": "string"
+     },
+     "url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Opens this to-do in Rally, when ``RALLY_PUBLIC_URL`` is set.",
+      "readOnly": true,
+      "title": "Url"
      }
     },
     "required": [
@@ -7182,7 +7298,8 @@
      "id",
      "completed",
      "created_at",
-     "updated_at"
+     "updated_at",
+     "url"
     ],
     "title": "TodoResponse",
     "type": "object"
@@ -7381,9 +7498,9 @@
     "x-rally-mcp": {
      "annotations": {
       "destructiveHint": false,
-      "idempotentHint": false,
+      "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": false
+      "readOnlyHint": true
      },
      "scope": "calendar:write",
      "untrusted": false
@@ -7433,9 +7550,9 @@
     "x-rally-mcp": {
      "annotations": {
       "destructiveHint": false,
-      "idempotentHint": false,
+      "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": false
+      "readOnlyHint": true
      },
      "scope": "calendar:write",
      "untrusted": false
@@ -10200,7 +10317,7 @@
     "x-rally-mcp": {
      "annotations": {
       "destructiveHint": false,
-      "idempotentHint": false,
+      "idempotentHint": true,
       "openWorldHint": false,
       "readOnlyHint": false
      },
@@ -12983,9 +13100,9 @@
     "x-rally-mcp": {
      "annotations": {
       "destructiveHint": false,
-      "idempotentHint": false,
+      "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": false
+      "readOnlyHint": true
      },
      "scope": "todos:write",
      "untrusted": false
@@ -13365,9 +13482,63 @@
     }
    }
   },
+  "/api/shopping/changes": {
+   "get": {
+    "description": "Shopping list: Shopping Changes.\n\nWhether the shopping list may have changed since ``since``.\n\n``changed: false`` means a list fetched at ``since`` is still current, so a\nwidget polling every half hour need not fetch it again. Any write to an\nitem or a store, and a new local day, count as changes.",
+    "operationId": "shopping_changes",
+    "parameters": [
+     {
+      "description": "ISO 8601 instant the caller last read the list at",
+      "in": "query",
+      "name": "since",
+      "required": true,
+      "schema": {
+       "description": "ISO 8601 instant the caller last read the list at",
+       "format": "date-time",
+       "title": "Since",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Shopping Changes",
+    "tags": [
+     "shopping"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "scope": "shopping:read",
+     "untrusted": false
+    }
+   }
+  },
   "/api/shopping/items": {
    "get": {
-    "description": "Shopping list: List Items.\n\nList shopping items, hiding items completed before today by default.\n\n``include_hidden=true`` returns open and purchased items mixed in one list \u2014\na \"show me everything\" escape hatch for scripted clients, with no caller in\nthe UI. The archive view is `GET /api/shopping/purchased`, which is the\nexact complement of the default listing rather than a superset of it.\n\nBounded by the retention purge that runs (at most once per local day) here.",
+    "description": "Shopping list: List Items.\n\nList shopping items, hiding items completed before today by default.\n\nEach item carries its store's name (``store_name``, null for Anywhere).\n\n``include_hidden=true`` returns open and purchased items mixed in one list \u2014\na \"show me everything\" escape hatch for scripted clients, with no caller in\nthe UI. The archive view is `GET /api/shopping/purchased`, which is the\nexact complement of the default listing rather than a superset of it.\n\nBounded by the retention purge that runs (at most once per local day) here.",
     "operationId": "shopping_list_items",
     "parameters": [
      {
@@ -13380,6 +13551,36 @@
        "description": "Include items completed before today (local time)",
        "title": "Include Hidden",
        "type": "boolean"
+      }
+     },
+     {
+      "description": "Only items not yet bought",
+      "in": "query",
+      "name": "open_only",
+      "required": false,
+      "schema": {
+       "default": false,
+       "description": "Only items not yet bought",
+       "title": "Open Only",
+       "type": "boolean"
+      }
+     },
+     {
+      "description": "Only this store's items; 0 for \"Anywhere\" (no store)",
+      "in": "query",
+      "name": "store_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Only this store's items; 0 for \"Anywhere\" (no store)",
+       "title": "Store Id"
       }
      }
     ],
@@ -14054,6 +14255,60 @@
     }
    }
   },
+  "/api/todos/changes": {
+   "get": {
+    "description": "To-dos: Todo Changes.\n\nWhether the to-do list may have changed since ``since``.\n\n``changed: false`` means a list fetched at ``since`` is still current, so a\nwidget polling every half hour need not fetch it again. Any write to a\nto-do, and a new local day, count as changes.",
+    "operationId": "todo_changes",
+    "parameters": [
+     {
+      "description": "ISO 8601 instant the caller last read the list at",
+      "in": "query",
+      "name": "since",
+      "required": true,
+      "schema": {
+       "description": "ISO 8601 instant the caller last read the list at",
+       "format": "date-time",
+       "title": "Since",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Todo Changes",
+    "tags": [
+     "todos"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "scope": "todos:read",
+     "untrusted": false
+    }
+   }
+  },
   "/api/todos/completed": {
    "get": {
     "description": "To-dos: List Completed Todos.\n\nList todos completed before today (local time), newest completion first.\n\nThis is the exact complement of the default `GET /api/todos` listing: a todo\ncompleted today stays on the current tasks page and appears here only once\nthe local date rolls over. Read-only \u2014 recurring processing is deliberately\nnot run here.\n\nSorting, searching and pagination are server-side because the client only\never holds one page of results.",
@@ -14231,6 +14486,7 @@
   "list_events": "calendar:read",
   "list_todos": "todos:read",
   "search_events": "calendar:read",
-  "update_todo": "todos:write"
+  "update_todo": "todos:write",
+  "widget_today": "widget:read"
  }
 }

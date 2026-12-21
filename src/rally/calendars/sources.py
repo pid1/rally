@@ -81,6 +81,7 @@ def collect_occurrences(
     config: dict | None = None,
     sources: set[str] | None = None,
     use_cache: bool = False,
+    cache_only: bool = False,
 ) -> FetchResult:
     """Every occurrence in the window, from every configured source.
 
@@ -96,7 +97,9 @@ def collect_occurrences(
 
     A calendar with no cache row yet is fetched live and left for the next sync
     to store, so a fresh install still renders rather than showing an empty
-    calendar until the first background pass.
+    calendar until the first background pass. ``cache_only`` (the widget, with
+    a hard time budget) never goes to the network: such a calendar is named in
+    ``failures`` instead.
     """
     window_start, window_end = window_bounds(start_day, end_day_exclusive, local_tz)
     result = FetchResult()
@@ -149,6 +152,11 @@ def collect_occurrences(
         if sources is not None and "external" not in sources:
             continue
         if calendar.id in cached_ids:
+            continue
+        if cache_only:
+            result.failures.append(
+                owner_display_label(calendar.label, owner.name if owner else None)
+            )
             continue
 
         member = owner.name if owner else None

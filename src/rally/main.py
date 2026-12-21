@@ -1,3 +1,4 @@
+import datetime
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -31,6 +32,7 @@ from rally.routers import (
     settings,
     shopping,
     todos,
+    widget,
 )
 from rally.templating import templates
 from rally.utils.settings import local_timezone_name
@@ -95,6 +97,7 @@ app.include_router(packing_lists.days_router)
 app.include_router(packing_lists.template_schedules_router)
 app.include_router(packing_lists.bags_router)
 app.include_router(packing_lists.items_router)
+app.include_router(widget.router)
 
 
 @app.get("/", response_class=RedirectResponse)
@@ -109,6 +112,17 @@ def todo_page(request: Request):
     return templates.TemplateResponse(request, "todo.html")
 
 
+@app.get("/todos/{todo_id}", response_class=HTMLResponse)
+def todo_deep_link(request: Request, todo_id: int):
+    """One to-do: the To-dos page, scrolled to it and highlighted.
+
+    The address widgets and other links open (``RALLY_PUBLIC_URL`` +
+    ``/todos/<id>``). A completed or deleted to-do lands on the page with a
+    note instead.
+    """
+    return templates.TemplateResponse(request, "todo.html", {"focus_id": todo_id})
+
+
 @app.get("/todo/completed", response_class=HTMLResponse)
 def todo_completed_page(request: Request):
     """Serve the read-only page of previously completed tasks."""
@@ -116,7 +130,7 @@ def todo_completed_page(request: Request):
 
 
 @app.get("/calendar", response_class=HTMLResponse)
-def calendar_page(request: Request):
+def calendar_page(request: Request, date: str | None = None):
     """Serve the calendar page (month and agenda views).
 
     The behavioral catalog is rendered into the page for the same reason the
@@ -126,8 +140,33 @@ def calendar_page(request: Request):
     would be a visible flicker on a screen and a full repaint on e-ink.
     """
     return templates.TemplateResponse(
-        request, "calendar.html", {"behavior_catalog": member_prefs.catalog()}
+        request,
+        "calendar.html",
+        # ``?date=YYYY-MM-DD`` opens on that day (an external event's deep link).
+        {"behavior_catalog": member_prefs.catalog(), "focus_date": _valid_date(date)},
     )
+
+
+@app.get("/calendar/events/{event_id}", response_class=HTMLResponse)
+def calendar_event_deep_link(request: Request, event_id: int, date: str | None = None):
+    """One Rally event: the calendar on its day (``?date=``), with it open."""
+    return templates.TemplateResponse(
+        request,
+        "calendar.html",
+        {
+            "behavior_catalog": member_prefs.catalog(),
+            "focus_event_id": event_id,
+            "focus_date": _valid_date(date),
+        },
+    )
+
+
+def _valid_date(value: str | None) -> str | None:
+    """``value`` when it is a YYYY-MM-DD date, else None (never echoed raw)."""
+    try:
+        return datetime.date.fromisoformat(value).isoformat() if value else None
+    except ValueError:
+        return None
 
 
 @app.get("/calendar/search", response_class=HTMLResponse)
@@ -144,6 +183,12 @@ def calendar_search_page(request: Request):
 def shopping_page(request: Request):
     """Serve the shopping list page."""
     return templates.TemplateResponse(request, "shopping.html")
+
+
+@app.get("/shopping/items/{item_id}", response_class=HTMLResponse)
+def shopping_item_deep_link(request: Request, item_id: int):
+    """One shopping item: the list, scrolled to it and highlighted."""
+    return templates.TemplateResponse(request, "shopping.html", {"focus_id": item_id})
 
 
 @app.get("/shopping/purchased", response_class=HTMLResponse)

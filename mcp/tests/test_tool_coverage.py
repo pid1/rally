@@ -29,6 +29,7 @@ SAMPLE_ARGS = {
     "search_events": {"search": "swim"},
     "create_event": {"title": "x", "start": "2026-10-27T10:00"},
     "get_daily_summary": {},
+    "widget_today": {},
     "check_availability": {
         "start": "2026-10-29T00:00:00-05:00",
         "end": "2026-10-30T00:00:00-05:00",
@@ -50,6 +51,7 @@ READ_ONLY = {
     "list_events",
     "search_events",
     "get_daily_summary",
+    "widget_today",
     "check_availability",
     "find_free_slots",
 }

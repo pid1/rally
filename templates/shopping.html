@@ -103,6 +103,7 @@
     <script src="{{ static_url('list_group.js') }}"></script>
     <script src="{{ static_url('drag_reorder.js') }}"></script>
     <script src="{{ static_url('autocomplete.js') }}"></script>
+    <script src="{{ static_url('focus_item.js') }}"></script>
     <script>
         // ── State ──
         let items = [];
@@ -131,10 +132,15 @@
             renderStoreOptions();
         }
 
+        const LINKED_ITEM_ID = {{ focus_id | default(none) | tojson }};
+
         async function fetchItems() {
             const response = await fetch('/api/shopping/items');
             items = await response.json();
             renderItems();
+            // Opened as /shopping/items/<id>: show that one.
+            revealItem(document.getElementById('groups-container'), LINKED_ITEM_ID,
+                'That item is bought, deleted, or hidden by a filter.');
         }
 
         // `created` is false when the item was already open in that store: the
