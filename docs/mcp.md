@@ -96,7 +96,9 @@ refresh, so the reads it uses are built for that. To build one in Rally's own
 look, see [Home Screen widgets](widgets.md), which has a prompt to copy:
 
 - `widget_today` returns everything a glance needs in one call of a few
-  kilobytes, in the household's time zone: the next event, today's and
+  kilobytes, in the household's time zone: the next event (a timed event of 24
+  hours or more, such as "Out of office", leads only when nothing else is
+  left), today's and
   tomorrow's events (no notes), open to-dos in reading order (late up to three
   weeks, due today, dated, undated, then the stale ones) with counts, and the
   open shopping list by store. It reads only Rally's tables and the calendar
