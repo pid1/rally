@@ -39,6 +39,10 @@ LATE_WINDOW_DAYS = 21
 # unless it only just began itself.
 NEXT_EVENT_HANDOFF = timedelta(minutes=10)
 
+# A timed event this long ("Out of office" for two weeks) is a backdrop, not
+# something to be on time for: it never hides the shorter events inside it.
+BACKDROP_EVENT = timedelta(hours=24)
+
 
 # --- Deep links ----------------------------------------------------------------
 
@@ -126,16 +130,16 @@ def pick_next_event(events: list[dict], now: datetime) -> dict | None:
 
     ``events`` carry ``start``/``end`` as aware datetimes and ``all_day``.
     Timed events are preferred: an all-day event is only "next" when nothing
-    timed is left today or tomorrow. An event under way stays next until the
+    timed is left today or tomorrow, and a timed event of 24 hours or more only
+    when there is nothing else at all. An event under way stays next until the
     following one starts within ten minutes, unless the current one began
     less than ten minutes ago.
     """
-    timed = sorted(
-        (e for e in events if not e["all_day"] and e["end"] > now), key=lambda e: e["start"]
-    )
+    ahead = sorted((e for e in events if e["end"] > now), key=lambda e: e["start"])
+    timed = [e for e in ahead if not e["all_day"] and e["end"] - e["start"] < BACKDROP_EVENT]
     if not timed:
-        all_day = sorted((e for e in events if e["end"] > now), key=lambda e: e["start"])
-        return all_day[0] if all_day else None
+        all_day = [e for e in ahead if e["all_day"]]
+        return next(iter(all_day or ahead), None)
     current = [e for e in timed if e["start"] <= now]
     upcoming = [e for e in timed if e["start"] > now]
     if not current:
