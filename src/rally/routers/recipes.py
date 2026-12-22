@@ -81,17 +81,12 @@ def _allergies_for(db: Session, for_member: str | None) -> list[allergens.Allerg
     return [a for a in found if a.member_id == member.id]
 
 
-def _texts(recipe: Recipe) -> list[str | None]:
-    """The parts of a recipe that say what is in it."""
-    return [recipe.name, recipe.description, *recipe_text.ingredient_lines(recipe)]
-
-
 def _check(recipe: Recipe, allergies: list[allergens.Allergy] | None) -> dict:
     if allergies is None:
         return {}
     return {
         "allergen_warnings": [
-            AllergenWarning(**w) for w in allergens.check(_texts(recipe), allergies)
+            AllergenWarning(**w) for w in allergens.check(recipe_text.food_texts(recipe), allergies)
         ],
         "allergen_note": allergens.NOTE,
     }
@@ -109,7 +104,9 @@ def _last_meal_dates(db: Session, recipe_id: int | None = None) -> dict[int, str
 
 def allergy_note(db: Session, recipe: Recipe) -> str:
     """What the recipe's own page says about the household's allergies."""
-    return allergens.note_text(allergens.check(_texts(recipe), allergens.household(db)))
+    return allergens.note_text(
+        allergens.check(recipe_text.food_texts(recipe), allergens.household(db))
+    )
 
 
 def course_names(db: Session) -> list[str]:

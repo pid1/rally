@@ -123,6 +123,48 @@ def test_words_that_only_look_like_an_allergen(allergen, text):
     assert allergens.find(text, allergen) is None
 
 
+@pytest.mark.parametrize(
+    ("allergen", "text"),
+    [
+        ("milk", "Serve hot with some grated pecorino romano"),
+        ("milk", "Crumbled cotija"),
+        ("milk", "Swiss and ham sandwich"),
+        ("milk", "Chicken parm"),
+        ("milk", "Caesar salad"),
+        ("milk", "Mashed potatoes"),
+        ("milk", "Potatoes au gratin"),
+        ("milk", "Crème fraîche"),
+        ("milk", "Strawberry cheesecake"),
+        ("milk", "Texas toast"),
+        ("egg", "Caesar dressing"),
+        ("egg", "Breaded pork chops"),
+        ("egg", "Fish with tartar sauce"),
+        ("peanut", "Pad Thai"),
+        ("peanut", "Trail mix"),
+        ("almond", "Granola"),
+        ("cashew", "Chicken korma"),
+        ("cashew", "Mixed nuts"),
+    ],
+)
+def test_foods_that_usually_hold_one(allergen, text):
+    assert allergens.find(text, allergen)
+
+
+@pytest.mark.parametrize(
+    ("allergen", "text"),
+    [
+        ("milk", "Blend until smooth and creamy."),
+        ("milk", "Spread on a cookie sheet."),
+        ("milk", "Pour into a greased cake pan"),
+        ("egg", "Line a muffin tin"),
+        ("milk", "Sauteed Swiss chard"),
+        ("milk", "Cook until the onions are caramelized"),
+    ],
+)
+def test_kitchen_words_in_steps_do_not_warn(allergen, text):
+    assert allergens.find(text, allergen) is None
+
+
 def test_every_allergen_has_words():
     assert set(allergens.KEYWORDS) == set(allergens.ALLERGENS)
     assert all(allergens.KEYWORDS[key] for key in allergens.ALLERGENS)
@@ -489,6 +531,17 @@ def test_recipes_are_checked_for_a_member(client, household, make_recipe):
     assert {w["member"] for w in everyone["items"][0]["allergen_warnings"]} == {"Emma", "Kit"}
     missing = client.get(f"/api/recipes/{recipe.id}", params={"for_member": "Nobody"})
     assert missing.status_code == 422
+
+
+def test_a_recipes_steps_and_notes_are_checked(client, db_session, household, make_recipe):
+    recipe = make_recipe("Garden pasta", ingredients=[{"heading": None, "items": ["1 lb penne"]}])
+    recipe.steps = ["Boil the pasta.", "Top with grated pecorino."]
+    recipe.notes = "Good with a fried egg."
+    db_session.commit()
+    found = client.get(f"/api/recipes/{recipe.id}", params={"for_member": "Kit"}).json()
+    assert [w["allergen"] for w in found["allergen_warnings"]] == ["milk", "egg"]
+    planned = meal(client, "Pasta night", [household.kit.id], recipe_id=recipe.id)
+    assert [w["allergen"] for w in planned["allergen_warnings"]] == ["milk", "egg"]
 
 
 def test_a_new_shopping_item_is_checked_against_everyone(client, household):

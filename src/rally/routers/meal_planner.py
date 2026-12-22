@@ -77,7 +77,7 @@ def _checked(db: Session, plan: MealPlan) -> MealPlanResponse:
     """The meal, checked against its attendees' allergies: name, notes, recipe."""
     texts = [plan.plan, plan.notes]
     if plan.recipe is not None:
-        texts += [plan.recipe.name, *recipe_text.ingredient_lines(plan.recipe)]
+        texts += recipe_text.food_texts(plan.recipe)
     body = MealPlanResponse.model_validate(plan)
     for key, value in allergen_fields(db, texts, plan.attendee_ids).items():
         setattr(body, key, value)
