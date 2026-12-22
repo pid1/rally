@@ -327,6 +327,8 @@ allergen. Rally checks food against them with a word list
 - `create_meal_plan`, `update_meal_plan` and `get_meal_plan` check the meal's
   name, notes and linked recipe against its attendees, or everyone when it
   has none.
+- A recipe is checked whole: name, description, ingredients, steps and notes,
+  since "serve with grated pecorino" may be the only place a cheese is named.
 - `get_recipe` and `list_recipes` check against `for_member` (a name, an id,
   or `everyone`) when it is given.
 - `shopping_create_item` checks the new item against everyone.
