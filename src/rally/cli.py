@@ -1,12 +1,16 @@
 """Rally CLI commands."""
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from rally import packing_lists as packing_lists_logic
 from rally.calendars import reminders as event_reminders
 from rally.calendars import series_end_date
 from rally.calendars.inputs import resolve_event_times
+from rally.calendars.occurrence import resolve_local
 from rally.database import SessionLocal, init_db
+from rally.medications import instant as dose_instant
+from rally.medications import scheduled_times
 from rally.models import (
     Calendar,
     DashboardSnapshot,
@@ -15,6 +19,10 @@ from rally.models import (
     EventPackingList,
     FamilyMember,
     MealPlan,
+    Medication,
+    MedicationDose,
+    MedicationRecipient,
+    MedicationReminder,
     MemberAllergy,
     Note,
     PackingListBag,
@@ -76,6 +84,8 @@ def seed():
         db.query(ShoppingStore).delete()
         db.query(PrepItem).delete()
         db.query(PrepLocation).delete()
+        for model in (MedicationReminder, MedicationDose, MedicationRecipient, Medication):
+            db.query(model).delete()
         db.query(MemberAllergy).delete()
         db.query(FamilyMember).delete()
         db.commit()
@@ -560,6 +570,108 @@ def seed():
         ]
         for prep_item in prep_items:
             db.add(prep_item)
+
+        # Medications, one of each kind: every day, twice a day for a course
+        # that ends, weekdays only, as needed, and one that is paused. The last
+        # week is answered with a miss and a skip in it. Today's doses are
+        # answered only where their time has passed, and Emma's never is, so
+        # the page shows one waiting whenever the demo is opened after 8 AM.
+        week_ago = resolve_local(
+            datetime.combine(today_date - timedelta(days=7), time.min), ZoneInfo(seed_tz)
+        ).astimezone(UTC)
+        emma_allergy = Medication(
+            member_id=emma.id,
+            name="Cetirizine",
+            dose="5 mL",
+            instructions="Use the oral syringe in the kitchen drawer",
+            times=["08:00"],
+            follow_up_minutes=30,
+        )
+        jake_course = Medication(
+            member_id=jake.id,
+            name="Amoxicillin",
+            dose="7.5 mL",
+            instructions="With food. Keep it in the fridge.",
+            times=["08:00", "20:00"],
+            start_date=in_days(-7),
+            end_date=in_days(2),
+            follow_up_minutes=30,
+        )
+        mom_vitamin = Medication(
+            member_id=mom.id,
+            name="Vitamin D",
+            dose="1 tablet",
+            times=["07:30"],
+            weekdays=[0, 1, 2, 3, 4],
+        )
+        dad_evening = Medication(
+            member_id=dad.id, name="Magnesium", dose="1 capsule", times=["21:00"]
+        )
+        jake_fever = Medication(
+            member_id=jake.id,
+            name="Children's ibuprofen",
+            dose="5 mL",
+            instructions="For a fever or sore throat",
+            schedule="as_needed",
+            min_hours_between=6,
+        )
+        emma_paused = Medication(
+            member_id=emma.id,
+            name="Saline nasal spray",
+            dose="1 spray each side",
+            times=["19:30"],
+            active=False,
+        )
+        medications = [
+            emma_allergy, jake_course, mom_vitamin, dad_evening, jake_fever, emma_paused,
+        ]  # fmt: skip
+        for med in medications:
+            med.settled_at = week_ago
+        db.add_all(medications)
+        db.flush()
+        for med in medications:
+            # The children's reminders go to both parents.
+            people = [mom, dad] if med.member_id in (emma.id, jake.id) else [None]
+            for person in people:
+                db.add(
+                    MedicationRecipient(
+                        medication_id=med.id,
+                        member_id=person.id if person else med.member_id,
+                    )
+                )
+        seeded_now = now_utc()
+        for med in (emma_allergy, jake_course, mom_vitamin, dad_evening):
+            for days_ago in range(7, -1, -1):
+                day = today_date - timedelta(days=days_ago)
+                for hhmm in scheduled_times(med, day):
+                    due = dose_instant(day, hhmm, ZoneInfo(seed_tz))
+                    answered_at = due + timedelta(minutes=4 + days_ago * 3)
+                    if answered_at > seeded_now or (med is emma_allergy and days_ago == 0):
+                        continue
+                    status = "taken"
+                    if med is jake_course and (days_ago, hhmm) == (4, "20:00"):
+                        status = "missed"
+                    elif med is dad_evening and days_ago == 2:
+                        status = "skipped"
+                    db.add(
+                        MedicationDose(
+                            medication_id=med.id,
+                            dose_date=day.isoformat(),
+                            dose_time=hhmm,
+                            status=status,
+                            taken_at=answered_at if status == "taken" else None,
+                        )
+                    )
+        ibuprofen_at = seeded_now - timedelta(hours=2)
+        db.add(
+            MedicationDose(
+                medication_id=jake_fever.id,
+                dose_date=ibuprofen_at.astimezone(ZoneInfo(seed_tz)).date().isoformat(),
+                status="taken",
+                taken_at=ibuprofen_at,
+                note="Sore throat",
+            )
+        )
 
         # Past meals across all meal types with a range of ratings (and some
         # unrated) so the Previous Meals page and its meal-type/rating filters
@@ -1243,6 +1355,7 @@ def seed():
         print(f"   - {len(meal_plans)} upcoming meal plans")
         print(f"   - {len(past_meals)} past meal plans")
         print(f"   - {len(prep_items)} preparedness items across 3 locations")
+        print(f"   - {len(medications)} medications with a week of doses")
         print(
             f"   - {len(seeded_packing_lists)} packing lists with {len(packing_list_items)} items,"
             f" on {len(packing_list_days)} days (one a one-off), plus two weekday schedules"

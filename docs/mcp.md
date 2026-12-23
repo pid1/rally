@@ -45,7 +45,7 @@ Claude ──HTTPS──▶ Cloudflare edge ──▶ Cloudflare Access (Managed
 
 Claude can do almost anything in Rally that a person can in the web UI: about
 120 tools across to-dos and recurring to-dos, the calendar, daily notes, the
-meal planner, the recipe book, the shopping list, packing lists, emergency preparedness,
+meal planner, the recipe book, the shopping list, packing lists, medications, emergency preparedness,
 followed teams, the AI briefing's settings and the dashboard.
 
 **Hand-written tools** cover the everyday requests, tuned for Claude: names
@@ -184,14 +184,14 @@ stays off by default as before: nothing works until both are on.
 Every tool touches one **scope**: `<area>:read` or `<area>:write` for each
 area (`todos`, `calendar`, `notes`, `meals`, `recipes`, `shopping`, `packing`,
 `preparedness`, `sports`, `dashboard`, `briefing`, `notifications`,
-`preferences`, `family`, `family_context`, `family_allergies`), plus
+`preferences`, `family`, `family_context`, `family_allergies`, `medications`), plus
 `calendar:busy` for the busy-only tools, which answer free/busy and book
 pending appointments but never reveal what is on the calendar.
 
 | Preset | Tools |
 |---|---|
 | **Full access** | Every tool, including ones Rally adds later |
-| **Read-only** | Every tool whose scope is `:read`, except the household context and allergies (see [Household context and allergies](#household-context-and-allergies)) |
+| **Read-only** | Every tool whose scope is `:read`, except the household context, allergies (see [Household context and allergies](#household-context-and-allergies)) and medications |
 | **Busy-only** | `check_availability`, `find_free_slots`, `book_appointment` (scope `calendar:busy`) and nothing else |
 | **Custom** | Exactly the tools ticked |
 
@@ -310,6 +310,12 @@ with `get_family_context` but not `list_family_allergies` gets the text and
 never the allergies, anywhere (not in the instructions, `list_family_members`,
 `household` or warnings). Every read is made under the tool's name, so Rally
 checks it again and records it in the Audit Log against the connection.
+
+**Medications** are health data and opt-in the same way, with a permission of
+their own (`medications:read`, `medications:write`). A connection on **Full
+access** gets the tools when Rally is updated; to leave them out, make it
+**Custom** and untick them. Nothing about medications is in the instructions or
+in any other tool's results.
 
 **Allergen warnings.** Allergies are set on the family member form in
 Settings (`member_allergies`: allergen, criticality, confirmed by testing,

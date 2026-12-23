@@ -53,6 +53,8 @@ PAGES = {
     "recipe-draft": "/recipes/grilled-burgers-and-corn-on-the-cob",
     "packing_lists": "/packing-lists",
     "packing-lists-previous": "/packing-lists/previous",
+    "medications": "/medications",
+    "medications-history": "/medications/history",
     "preparedness": "/preparedness",
     "go-list": "/go-list",
     # Folded, as it opens, and with every section open, so each control in
@@ -85,6 +87,7 @@ TOOLBAR_PAGES = [
     "meal-planner",
     "meal-planner-previous",
     "recipes",
+    "medications-history",
     "preparedness",
     "audit",
 ]

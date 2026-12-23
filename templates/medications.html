@@ -1,0 +1,600 @@
+{% extends "base.html" %}
+{% set nav_active = "medications" %}
+{% block title %}Medications{% endblock %}
+{% block subtitle %}Medications{% endblock %}
+
+{% block content %}
+    <div class="page stack">
+        <header class="page-header">
+            <div class="page-header-row">
+                <h2>Medications</h2>
+                <div class="page-header-actions">
+                    <button type="button" class="btn btn--primary" id="btn-add-medication">Add Medication</button>
+                </div>
+            </div>
+            <div class="page-header-meta">
+                <a class="link-quiet" href="/medications/history">View history</a>
+            </div>
+        </header>
+
+        <section aria-labelledby="today-heading">
+            <div class="prep-group-header">
+                <h3 id="today-heading">Today</h3>
+                <span class="prep-group-count" id="today-count"></span>
+            </div>
+            <div id="today-container">
+                <div class="container-loading-state">Loading today's doses…</div>
+            </div>
+        </section>
+
+        <section id="as-needed-section" aria-labelledby="as-needed-heading" hidden>
+            <div class="prep-group-header"><h3 id="as-needed-heading">As needed</h3></div>
+            <div class="list-container" id="as-needed-container"></div>
+        </section>
+
+        <section id="all-section" aria-labelledby="all-heading" hidden>
+            <div class="prep-group-header">
+                <h3 id="all-heading">All medications</h3>
+                <span class="prep-group-count" id="all-count"></span>
+            </div>
+            <div class="list-container" id="all-container"></div>
+        </section>
+
+        <p class="page-note">Rally reminds you and keeps a record. It doesn't check doses or interactions, so follow the label and your doctor or pharmacist.</p>
+    </div>
+
+    <!-- Add/edit. `novalidate`: every check runs at once on Save, each
+         under its own field, rather than the browser stopping at the first. -->
+    <div class="modal-overlay" id="medication-modal-overlay">
+        <div class="modal-content">
+            <h3 id="medication-modal-title">Add Medication</h3>
+            <div class="modal-scroll">
+            <div class="modal-body">
+                <form id="medication-form" autocomplete="off" novalidate>
+                    <div class="form-group">
+                        <label for="med-member">Who takes it</label>
+                        <select id="med-member"></select>
+                        <div class="form-message" id="med-member-message" role="alert" hidden></div>
+                    </div>
+                    <div class="form-group">
+                        <label for="med-name">Name</label>
+                        <input type="text" id="med-name" maxlength="200" placeholder="As on the label" required>
+                        <div class="form-message" id="med-name-message" role="alert" hidden></div>
+                    </div>
+                    <div class="form-group">
+                        <label for="med-dose">Dose</label>
+                        <input type="text" id="med-dose" maxlength="100" placeholder="e.g. 1 tablet, 5 mL">
+                    </div>
+                    <div class="form-group">
+                        <label for="med-instructions">Instructions</label>
+                        <textarea id="med-instructions" rows="2" maxlength="1000" placeholder="e.g. With food"></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label for="med-schedule">Schedule</label>
+                        <select id="med-schedule">
+                            <option value="scheduled">At set times</option>
+                            <option value="as_needed">As needed</option>
+                        </select>
+                    </div>
+                    <div data-for="scheduled">
+                        <div class="form-group" role="group" aria-labelledby="med-times-label">
+                            <label id="med-times-label">Times</label>
+                            <div id="med-times"></div>
+                            <button type="button" class="btn btn--sm" id="btn-add-time">Add a time</button>
+                            <div class="form-message" id="med-times-message" role="alert" hidden></div>
+                        </div>
+                        <div class="form-group">
+                            <label id="med-weekdays-label">Days</label>
+                            <div class="weekday-checkboxes" id="med-weekdays" role="group" aria-labelledby="med-weekdays-label">
+                                {%- for day in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] %}
+                                <label class="weekday-label"><input type="checkbox" value="{{ loop.index0 }}"> {{ day }}</label>
+                                {%- endfor %}
+                            </div>
+                            <div class="form-message" id="med-weekdays-message" role="alert" hidden></div>
+                        </div>
+                    </div>
+                    <div class="form-group" data-for="as_needed">
+                        <label for="med-gap">At least this many hours apart</label>
+                        <input type="number" id="med-gap" min="0.5" max="168" step="0.5" placeholder="e.g. 6">
+                        <small>From the label. Rally shows when the next dose can be given, and asks before logging one sooner. Leave blank for no limit.</small>
+                        <div class="form-message" id="med-gap-message" role="alert" hidden></div>
+                    </div>
+                    <div class="form-group">
+                        <label for="med-start">First day</label>
+                        <input type="date" id="med-start">
+                    </div>
+                    <div class="form-group">
+                        <label for="med-end">Last day</label>
+                        <input type="date" id="med-end">
+                        <small>For a course that finishes. Leave both blank for one that's ongoing.</small>
+                        <div class="form-message" id="med-end-message" role="alert" hidden></div>
+                    </div>
+                    <div data-for="scheduled">
+                        <div class="form-group">
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="med-remind">
+                                <span>Send reminders</span>
+                            </label>
+                        </div>
+                        <div id="med-remind-fields">
+                            <div class="form-group">
+                                <label id="med-recipients-label">Remind</label>
+                                <div class="weekday-checkboxes" id="med-recipients" role="group" aria-labelledby="med-recipients-label"></div>
+                                <small id="med-recipients-note" role="status"></small>
+                                <div class="form-message" id="med-recipients-message" role="alert" hidden></div>
+                            </div>
+                            <div class="form-group">
+                                <label for="med-follow-up">If it isn't marked, remind once more</label>
+                                <select id="med-follow-up">
+                                    <option value="">Never</option>
+                                    <option value="15">After 15 minutes</option>
+                                    <option value="30">After 30 minutes</option>
+                                    <option value="60">After 1 hour</option>
+                                    <option value="120">After 2 hours</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </form>
+                <div class="form-message" id="medication-message" role="alert" hidden></div>
+                <div class="modal-actions">
+                    <button type="submit" form="medication-form" class="btn btn--primary">Save</button>
+                    <button type="button" class="btn" id="btn-cancel-medication">Cancel</button>
+                    <button type="button" class="btn modal-delete" id="btn-delete-medication" style="display:none">Delete</button>
+                </div>
+            </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Log an as-needed dose -->
+    <div class="modal-overlay" id="log-modal-overlay">
+        <div class="modal-content">
+            <h3>Log a Dose</h3>
+            <div class="modal-scroll">
+            <div class="modal-body">
+                <form id="log-form" autocomplete="off" novalidate>
+                    <p class="form-group" id="log-what"></p>
+                    <div class="form-group">
+                        <label for="log-when">When</label>
+                        <select id="log-when">
+                            <option value="now">Just now</option>
+                            <option value="earlier">Earlier</option>
+                        </select>
+                    </div>
+                    <div class="form-group" id="log-at-group" hidden>
+                        <label for="log-at">Taken at</label>
+                        <input type="datetime-local" id="log-at">
+                    </div>
+                    <div class="form-group">
+                        <label for="log-note">Note</label>
+                        <input type="text" id="log-note" maxlength="200" placeholder="e.g. Fever of 101">
+                    </div>
+                </form>
+                <div class="form-message" id="log-message" role="alert" hidden></div>
+                <div class="modal-actions">
+                    <button type="submit" form="log-form" class="btn btn--primary">Save</button>
+                    <button type="button" class="btn" id="btn-cancel-log">Cancel</button>
+                </div>
+            </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="{{ static_url('list_group.js') }}"></script>
+    <script src="{{ static_url('medications.js') }}"></script>
+    <script>
+        const { request, pill, nameHtml, nameList, doseKey, doseRowHtml, wireDoses, focusDose } = Medications;
+        const REFRESH_MS = 60000;   // a dose comes due, or somebody marks one elsewhere
+
+        let members = [];
+        let medications = [];
+        let today = { doses: [], as_needed: [] };
+        let editingId = null;
+        let loggingMed = null;
+        // Until somebody picks who to remind, it follows who takes it.
+        let recipientsPicked = false;
+
+        const el = (id) => document.getElementById(id);
+
+        // ── Loading ──
+        async function load() {
+            try {
+                [members, medications, today] = await Promise.all([
+                    request('/api/family'), request('/api/medications'), request('/api/medications/today'),
+                ]);
+            } catch (error) {
+                console.error(error);
+                // What is on screen stays; only a page with nothing yet says so.
+                if (!medications.length) {
+                    el('today-container').innerHTML =
+                        '<div class="container-empty-state">Could not load medications. Please try again.</div>';
+                }
+                return;
+            }
+            render();
+        }
+
+        // ── Rendering ──
+        function render() {
+            renderToday();
+            renderAsNeeded();
+            renderAll();
+        }
+
+        function renderToday() {
+            const scheduled = today.doses.filter(d => d.time);
+            const answered = scheduled.filter(d => d.status === 'taken' || d.status === 'skipped').length;
+            el('today-count').textContent = scheduled.length ? `${answered} of ${scheduled.length} marked` : '';
+            if (!today.doses.length) {
+                el('today-container').innerHTML = `<div class="container-empty-state">${medications.length
+                    ? 'Nothing scheduled for the rest of today.'
+                    : 'No medications yet. Add the first one, and Rally will remind whoever you choose.'}</div>`;
+                return;
+            }
+            const people = new Map();
+            today.doses.forEach(dose => {
+                if (!people.has(dose.member_id)) people.set(dose.member_id, []);
+                people.get(dose.member_id).push(dose);
+            });
+            el('today-container').innerHTML = [...people]
+                .sort((a, b) => a[1][0].member_name.localeCompare(b[1][0].member_name))
+                .map(([id, doses]) => listGroupHtml({
+                    key: String(id),
+                    name: doses[0].member_name,
+                    rowsHtml: doses.map(dose => doseRowHtml(dose)).join(''),
+                })).join('');
+        }
+
+        function renderAsNeeded() {
+            el('as-needed-section').hidden = !today.as_needed.length;
+            el('as-needed-container').innerHTML = today.as_needed.map(med => {
+                const meta = [`<span>${escapeHtml(med.member_name)}</span>`,
+                    `<span>${med.last_taken_label ? `Last taken ${escapeHtml(med.last_taken_label)}` : 'Not taken yet'}</span>`];
+                if (med.next_ok_label) meta.push(pill('due', `Wait until ${med.next_ok_label}`));
+                const about = med.instructions
+                    ? `<div class="editable-item-description">${escapeHtml(med.instructions)}</div>` : '';
+                return `
+                    <div class="editable-item">
+                        <div class="editable-item-content">
+                            ${nameHtml(med)}
+                            <div class="prep-meta">${meta.join('')}</div>
+                            ${about}
+                        </div>
+                        <div class="editable-item-actions">
+                            <button type="button" class="btn btn--quiet btn--sm" data-log="${med.id}"
+                                aria-label="${escapeHtml(`Log a dose: ${med.member_name}'s ${med.name}`)}">Log dose</button>
+                        </div>
+                    </div>`;
+            }).join('');
+        }
+
+        function reminderText(med) {
+            if (med.schedule !== 'scheduled' || !med.active || med.ended) return '';
+            if (!med.remind) return 'No reminders';
+            const parts = [];
+            if (med.reminds.length) parts.push(`Reminds ${nameList(med.reminds)}`);
+            if (med.not_reached.length) parts.push(`Can't reach ${nameList(med.not_reached)}`);
+            return parts.join(' · ') || 'Reminds nobody';
+        }
+
+        function renderAll() {
+            el('all-section').hidden = !medications.length;
+            el('all-count').textContent = `${medications.length} medication${medications.length === 1 ? '' : 's'}`;
+            el('all-container').innerHTML = medications.map(med => {
+                const meta = [`<span>${escapeHtml(med.member_name)}</span>`];
+                if (med.ended) meta.push(pill('ok', 'Finished'));
+                else if (!med.active) meta.push(pill('ok', 'Paused'));
+                meta.push(`<span>${escapeHtml(med.schedule_label)}</span>`);
+                const reminder = reminderText(med);
+                if (reminder) meta.push(`<span>${escapeHtml(reminder)}</span>`);
+                const label = escapeHtml(`${med.member_name}'s ${med.name}`);
+                const toggle = med.ended ? '' : `<button type="button" class="btn btn--quiet btn--sm" data-toggle="${med.id}"
+                    aria-label="${med.active ? 'Pause' : 'Resume'}: ${label}">${med.active ? 'Pause' : 'Resume'}</button>`;
+                return `
+                    <div class="editable-item" data-medication="${med.id}">
+                        <div class="editable-item-content">
+                            ${nameHtml(med)}
+                            <div class="prep-meta">${meta.join('')}</div>
+                        </div>
+                        <div class="editable-item-actions">
+                            ${toggle}
+                            <button type="button" class="btn btn--quiet btn--sm" data-edit="${med.id}" aria-label="Edit: ${label}">Edit</button>
+                        </div>
+                    </div>`;
+            }).join('');
+        }
+
+        // ── The form ──
+        function addTimeRow(value) {
+            const row = document.createElement('div');
+            row.className = 'med-time-row';
+            row.innerHTML = `<input type="time" aria-label="Time" value="${escapeHtml(value)}">
+                <button type="button" class="btn btn--sm" data-remove-time>Remove</button>`;
+            el('med-times').append(row);
+            return row.querySelector('input');
+        }
+
+        function fillRecipients(ids) {
+            el('med-recipients').innerHTML = members.map(m => `
+                <label class="weekday-label"><input type="checkbox" value="${m.id}"${ids.includes(m.id) ? ' checked' : ''}> ${escapeHtml(m.name)}</label>`).join('');
+            noteUnreachable();
+        }
+
+        const checkedValues = (id) => [...document.querySelectorAll(`#${id} input:checked`)].map(i => parseInt(i.value, 10));
+
+        // A reminder nobody can receive looks exactly like one that works,
+        // so the form says so while it is being chosen.
+        function noteUnreachable() {
+            const chosen = checkedValues('med-recipients');
+            const without = members.filter(m => chosen.includes(m.id) && !(m.pushover_user_key || '').trim());
+            el('med-recipients-note').textContent = without.length
+                ? `${nameList(without.map(m => m.name))} ${without.length === 1 ? 'has' : 'have'} no Pushover key, so a reminder can't reach them. Add one under Settings → Family.`
+                : '';
+        }
+
+        function syncForm() {
+            const schedule = el('med-schedule').value;
+            document.querySelectorAll('#medication-form [data-for]').forEach(part => {
+                part.hidden = part.dataset.for !== schedule;
+            });
+            el('med-remind-fields').hidden = !el('med-remind').checked;
+            const scroll = document.querySelector('#medication-modal-overlay .modal-scroll');
+            if (window.updateModalFade) window.updateModalFade(scroll);
+        }
+
+        function openForm(med) {
+            editingId = med ? med.id : null;
+            recipientsPicked = Boolean(med);
+            el('medication-modal-title').textContent = med ? 'Edit Medication' : 'Add Medication';
+            el('med-member').innerHTML = (med ? '' : '<option value="">Choose…</option>')
+                + members.map(m => `<option value="${m.id}">${escapeHtml(m.name)}</option>`).join('');
+            const values = med || {
+                member_id: '', name: '', dose: '', instructions: '', schedule: 'scheduled', times: ['08:00'],
+                weekdays: null, start_date: '', end_date: '', min_hours_between: '', remind: true,
+                follow_up_minutes: 30, recipient_ids: [],
+            };
+            el('med-member').value = String(values.member_id);
+            el('med-name').value = values.name;
+            el('med-dose').value = values.dose || '';
+            el('med-instructions').value = values.instructions || '';
+            el('med-schedule').value = values.schedule;
+            el('med-times').innerHTML = '';
+            (values.times.length ? values.times : ['08:00']).forEach(addTimeRow);
+            document.querySelectorAll('#med-weekdays input').forEach(box => {
+                box.checked = values.weekdays == null || values.weekdays.includes(parseInt(box.value, 10));
+            });
+            el('med-start').value = values.start_date || '';
+            el('med-end').value = values.end_date || '';
+            el('med-gap').value = values.min_hours_between || '';
+            el('med-remind').checked = values.remind;
+            const followUp = values.follow_up_minutes == null ? '' : String(values.follow_up_minutes);
+            // One set through the API can be any number of minutes; keep it.
+            const select = el('med-follow-up');
+            select.querySelectorAll('[data-custom]').forEach(option => option.remove());
+            if (![...select.options].some(option => option.value === followUp)) {
+                select.insertAdjacentHTML('beforeend', `<option value="${followUp}" data-custom>After ${followUp} minutes</option>`);
+            }
+            select.value = followUp;
+            fillRecipients(values.recipient_ids);
+            el('btn-delete-medication').style.display = med ? '' : 'none';
+            clearFormMessages('medication-modal-overlay');
+            syncForm();
+            showModalOverlay('medication-modal-overlay');
+        }
+
+        function readForm() {
+            const scheduled = el('med-schedule').value === 'scheduled';
+            const gap = el('med-gap').value.trim();
+            return {
+                member_id: parseInt(el('med-member').value, 10) || null,
+                name: el('med-name').value.trim(),
+                dose: el('med-dose').value.trim() || null,
+                instructions: el('med-instructions').value.trim() || null,
+                schedule: el('med-schedule').value,
+                times: scheduled ? [...document.querySelectorAll('#med-times input')].map(i => i.value).filter(Boolean) : [],
+                weekdays: scheduled ? checkedValues('med-weekdays') : null,
+                start_date: el('med-start').value || null,
+                end_date: el('med-end').value || null,
+                min_hours_between: scheduled || !gap ? null : Number(gap),
+                remind: el('med-remind').checked,
+                follow_up_minutes: scheduled && el('med-follow-up').value ? parseInt(el('med-follow-up').value, 10) : null,
+                recipient_ids: checkedValues('med-recipients'),
+            };
+        }
+
+        // Every problem at once, each under its field; the cursor goes to the first.
+        function refuse(data) {
+            const scheduled = data.schedule === 'scheduled';
+            const badGap = el('med-gap').validity.badInput
+                || (data.min_hours_between !== null && !(data.min_hours_between > 0 && data.min_hours_between <= 168));
+            const problems = [
+                [!data.member_id, 'med-member-message', 'Choose who takes it.', 'med-member'],
+                [!data.name, 'med-name-message', "A name can't be empty.", 'med-name'],
+                [scheduled && !data.times.length, 'med-times-message', 'Add at least one time.', 'btn-add-time'],
+                [scheduled && !data.weekdays.length, 'med-weekdays-message', 'Pick at least one day.', null],
+                [!scheduled && badGap, 'med-gap-message', 'Enter a number of hours, up to 168.', 'med-gap'],
+                [data.start_date && data.end_date && data.end_date < data.start_date,
+                    'med-end-message', "The last day can't be before the first.", 'med-end'],
+                [scheduled && data.remind && !data.recipient_ids.length,
+                    'med-recipients-message', 'Choose who to remind, or turn reminders off.', null],
+            ].filter(([wrong]) => wrong);
+            problems.forEach(([, id, text]) => showFormMessage(id, text));
+            if (problems.length) {
+                const [, messageId, , focusId] = problems[0];
+                (focusId ? el(focusId) : el(messageId).parentElement.querySelector('input')).focus();
+            }
+            return problems.length > 0;
+        }
+
+        el('medication-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            clearFormMessages('medication-modal-overlay');
+            const data = readForm();
+            if (refuse(data)) return;
+            const save = document.querySelector('[form="medication-form"]');
+            save.disabled = true;
+            try {
+                await request(editingId ? `/api/medications/${editingId}` : '/api/medications', {
+                    method: editingId ? 'PUT' : 'POST', body: JSON.stringify(data),
+                });
+            } catch (error) {
+                if (error.refusal) showFormMessage('medication-message', error.refusal);
+                else await alertModal({ messageHtml: escapeHtml(error.message) });
+                return;
+            } finally {
+                save.disabled = false;
+            }
+            hideModalOverlay('medication-modal-overlay');
+            await load();
+            announce(`${data.name} saved.`);
+        });
+        ['input', 'change'].forEach(type => el('medication-form').addEventListener(type,
+            () => clearFormMessages('medication-modal-overlay')));
+
+        el('med-schedule').addEventListener('change', syncForm);
+        el('med-remind').addEventListener('change', syncForm);
+        el('med-recipients').addEventListener('change', () => { recipientsPicked = true; noteUnreachable(); });
+        el('med-member').addEventListener('change', () => {
+            if (recipientsPicked) return;
+            const id = parseInt(el('med-member').value, 10);
+            fillRecipients(id ? [id] : []);
+        });
+        el('btn-add-time').addEventListener('click', () => {
+            clearFormMessage('med-times-message');
+            addTimeRow('').focus();
+            syncForm();
+        });
+        el('med-times').addEventListener('click', (e) => {
+            if (!e.target.closest('[data-remove-time]')) return;
+            e.target.closest('.med-time-row').remove();
+            syncForm();
+            el('btn-add-time').focus();
+        });
+
+        el('btn-add-medication').addEventListener('click', async () => {
+            if (!members.length) {
+                await alertModal({ messageHtml: 'Add a family member first, under Settings → Family.' });
+                return;
+            }
+            openForm(null);
+        });
+        el('btn-cancel-medication').addEventListener('click', () => hideModalOverlay('medication-modal-overlay'));
+
+        el('btn-delete-medication').addEventListener('click', async () => {
+            const med = medications.find(m => m.id === editingId);
+            if (!med) return;
+            const confirmed = await confirmModal({
+                title: 'Delete medication',
+                messageHtml: `Delete <strong>${escapeHtml(med.name)}</strong> and every dose recorded for it? To stop it and keep the history, pause it instead.`,
+                confirmLabel: 'Delete',
+            });
+            if (!confirmed) return;
+            try {
+                await request(`/api/medications/${med.id}`, { method: 'DELETE' });
+            } catch (error) {
+                await alertModal({ messageHtml: escapeHtml(`${med.name} could not be deleted. Please try again.`) });
+                return;
+            }
+            hideModalOverlay('medication-modal-overlay');
+            await load();
+            announce(`${med.name} deleted.`);
+        });
+
+        el('all-container').addEventListener('click', async (e) => {
+            const edit = e.target.closest('[data-edit]');
+            if (edit) {
+                openForm(medications.find(m => m.id === parseInt(edit.dataset.edit, 10)));
+                return;
+            }
+            const toggle = e.target.closest('[data-toggle]');
+            if (!toggle) return;
+            const med = medications.find(m => m.id === parseInt(toggle.dataset.toggle, 10));
+            toggle.disabled = true;
+            try {
+                await request(`/api/medications/${med.id}`, { method: 'PUT', body: JSON.stringify({ active: !med.active }) });
+                announce(`${med.name} ${med.active ? 'paused' : 'resumed'}.`);
+            } catch (error) {
+                await alertModal({ messageHtml: escapeHtml(error.refusal || error.message) });
+            }
+            await load();
+            const again = document.querySelector(`[data-toggle="${med.id}"]`);
+            if (again) again.focus({ preventScroll: true });
+        });
+
+        // ── Logging an as-needed dose ──
+        el('as-needed-container').addEventListener('click', (e) => {
+            const button = e.target.closest('[data-log]');
+            if (!button) return;
+            loggingMed = today.as_needed.find(m => m.id === parseInt(button.dataset.log, 10));
+            el('log-form').reset();
+            el('log-at-group').hidden = true;
+            el('log-what').textContent = `${loggingMed.member_name}'s ${loggingMed.name}${loggingMed.dose ? ', ' + loggingMed.dose : ''}`;
+            clearFormMessages('log-modal-overlay');
+            showModalOverlay('log-modal-overlay');
+        });
+        el('log-when').addEventListener('change', () => {
+            const earlier = el('log-when').value === 'earlier';
+            el('log-at-group').hidden = !earlier;
+            if (earlier && !el('log-at').value) el('log-at').value = `${today.date}T`;
+        });
+        el('log-form').addEventListener('input', () => clearFormMessage('log-message'));
+        el('btn-cancel-log').addEventListener('click', () => hideModalOverlay('log-modal-overlay'));
+
+        el('log-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            clearFormMessage('log-message');
+            const earlier = el('log-when').value === 'earlier';
+            if (earlier && !el('log-at').value) {
+                showFormMessage('log-message', 'Enter when it was taken.');
+                el('log-at').focus();
+                return;
+            }
+            const med = loggingMed;
+            const data = {
+                status: 'taken',
+                taken_at: earlier ? el('log-at').value : null,
+                note: el('log-note').value.trim() || null,
+            };
+            const send = (early) => request(`/api/medications/${med.id}/doses`, {
+                method: 'POST', body: JSON.stringify({ ...data, early }),
+            });
+            try {
+                try {
+                    await send(false);
+                } catch (error) {
+                    // Inside the gap: what was given and when is the whole
+                    // point, so it is asked in full before anything is saved.
+                    if (error.status !== 409) throw error;
+                    const anyway = await confirmModal({
+                        title: 'Too soon for another dose?',
+                        messageHtml: `${escapeHtml(error.refusal)} Log this dose anyway?`,
+                        confirmLabel: 'Log anyway',
+                    });
+                    if (!anyway) return;
+                    await send(true);
+                }
+            } catch (error) {
+                if (error.refusal) showFormMessage('log-message', error.refusal);
+                else await alertModal({ messageHtml: escapeHtml(error.message) });
+                return;
+            }
+            hideModalOverlay('log-modal-overlay');
+            await load();
+            announce(`${med.name} logged.`);
+        });
+
+        // ── Start ──
+        wireDoses(el('today-container'), key => today.doses.find(d => doseKey(d) === key), load);
+
+        async function refresh() {
+            if (document.hidden || document.documentElement.classList.contains('modal-open')) return;
+            const focused = document.activeElement.closest('[data-dose]');
+            await load();
+            if (focused) focusDose(el('today-container'), focused.dataset.dose);
+        }
+        setInterval(refresh, REFRESH_MS);
+        document.addEventListener('visibilitychange', refresh);
+        load();
+    </script>
+{% endblock %}

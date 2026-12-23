@@ -18,6 +18,7 @@ from rally.notification_prefs import (
     EVENT_REMINDER,
     KIND_KEYS,
     KINDS,
+    MEDICATION_REMINDER,
     PREP_REFRESH,
     SHOPPING_ADDED,
     TASK_ASSIGNMENT,
@@ -64,6 +65,7 @@ def test_the_catalogue_covers_every_kind_rally_sends():
         TASK_ASSIGNMENT,
         PREP_REFRESH,
         SHOPPING_ADDED,
+        MEDICATION_REMINDER,
     )
 
 
@@ -75,6 +77,7 @@ def test_defaults_preserve_what_rally_did_before_this_existed():
         TASK_ASSIGNMENT: True,
         PREP_REFRESH: True,
         SHOPPING_ADDED: False,
+        MEDICATION_REMINDER: True,
     }
 
 
