@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% set nav_active = "medications" %}
+{% block title %}Medication History{% endblock %}
+{% block subtitle %}Medications{% endblock %}
+
+{% block content %}
+    <div class="page stack">
+        <header class="page-header">
+            <div class="page-header-row">
+                <h2>Medication History</h2>
+            </div>
+            <div class="page-header-meta">
+                <a class="link-quiet" href="/medications">Back to today's medications</a>
+            </div>
+        </header>
+
+        <div class="toolbar">
+            <div class="toolbar-group">
+                <span class="toolbar-label" id="who-label">Who</span>
+                <div class="filter-chips" id="filter-who-chips" role="group" aria-labelledby="who-label"></div>
+            </div>
+            <div class="toolbar-group">
+                <span class="toolbar-label" id="status-label">Status</span>
+                <div class="filter-chips" id="filter-status-chips" role="group" aria-labelledby="status-label">
+                    <button type="button" class="filter-chip" data-status="taken" aria-pressed="false">Taken</button>
+                    <button type="button" class="filter-chip" data-status="skipped" aria-pressed="false">Skipped</button>
+                    <button type="button" class="filter-chip" data-status="missed" aria-pressed="false">Missed</button>
+                </div>
+            </div>
+            <div class="toolbar-search">
+                <label class="toolbar-label" for="search-input">Search</label>
+                <div class="toolbar-search-controls">
+                    <input type="text" id="search-input" class="search-input"
+                           placeholder="Medication or note" autocomplete="off">
+                    <button type="button" class="btn" id="search-btn" disabled>Search</button>
+                    <button type="button" class="btn btn--quiet" id="search-clear">Clear Search</button>
+                </div>
+            </div>
+            <div class="search-results-count" id="search-results-count" hidden></div>
+            <div class="toolbar-reset">
+                <button type="button" class="btn btn--quiet" id="filter-clear">Clear Filters</button>
+            </div>
+        </div>
+
+        <div id="history-container">
+            <div class="container-loading-state">Loading medication history…</div>
+        </div>
+
+        <div class="load-more-container" id="load-more-container" style="display:none;">
+            <button type="button" class="btn" id="btn-load-more">Load more</button>
+        </div>
+    </div>
+
+    <script src="{{ static_url('archive_list.js') }}"></script>
+    <script src="{{ static_url('medications.js') }}"></script>
+    <script>
+        const { doseKey, doseRowHtml, wireDoses } = Medications;
+        const LOCAL_TIMEZONE = {{ local_timezone | tojson }};
+        const who = new Set();
+        const statuses = new Set();
+
+        const archive = new ArchiveList({
+            endpoint: '/api/medications/doses',
+            container: 'history-container',
+            noun: ['dose', 'doses'],
+            loadingText: 'Loading medication history…',
+            errorText: 'Could not load medication history. Please try again.',
+            params: (params) => {
+                who.forEach(id => params.append('member_id', id));
+                statuses.forEach(status => params.append('status', status));
+            },
+            resetFilters: () => { who.clear(); statuses.clear(); syncChips(); },
+            emptyMessage: () => (archive.searchTerm || who.size || statuses.size
+                ? 'No doses match.'
+                : 'No history yet. Doses move here once their day is over.'),
+            render: (doses) => {
+                const days = new Map();
+                doses.forEach(dose => {
+                    if (!days.has(dose.date)) days.set(dose.date, []);
+                    days.get(dose.date).push(dose);
+                });
+                const today = todayLocal(LOCAL_TIMEZONE);
+                return [...days].map(([date, rows]) => `
+                    <section class="prep-group">
+                        <h3 class="date-label date-label--heading">${escapeHtml(formatDate(date, {
+                            weekday: true, month: 'short', year: 'unlessThisYear', relative: 'past', today,
+                        }))}</h3>
+                        <div class="list-container">${rows.map(dose => doseRowHtml(dose, { who: true })).join('')}</div>
+                    </section>`).join('');
+            },
+        });
+
+        function syncChips() {
+            document.querySelectorAll('.filter-chip').forEach(chip => {
+                const on = chip.dataset.member ? who.has(chip.dataset.member) : statuses.has(chip.dataset.status);
+                chip.classList.toggle('active', on);
+                chip.setAttribute('aria-pressed', String(on));
+            });
+        }
+
+        document.querySelector('.toolbar').addEventListener('click', (e) => {
+            const chip = e.target.closest('.filter-chip');
+            if (!chip) return;
+            const [set, value] = chip.dataset.member ? [who, chip.dataset.member] : [statuses, chip.dataset.status];
+            if (!set.delete(value)) set.add(value);
+            syncChips();
+            archive.reload();
+        });
+        document.getElementById('filter-clear').addEventListener('click', () => {
+            who.clear();
+            statuses.clear();
+            syncChips();
+            archive.reload();
+        });
+
+        wireDoses(document.getElementById('history-container'),
+            key => archive.items.find(dose => doseKey(dose) === key), () => archive.refresh());
+
+        (async function () {
+            const response = await fetch('/api/family');
+            const members = response.ok ? await response.json() : [];
+            document.getElementById('filter-who-chips').innerHTML = members.map(m =>
+                `<button type="button" class="filter-chip" data-member="${m.id}" aria-pressed="false">${escapeHtml(m.name)}</button>`).join('');
+            archive.reload();
+        })();
+    </script>
+{% endblock %}

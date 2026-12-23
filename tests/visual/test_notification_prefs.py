@@ -38,7 +38,7 @@ def test_what_rally_sends_lists_every_kind_without_overflowing(browser, live_ser
             "#notification-overview .editable-item",
             "els => els.map(e => e.getBoundingClientRect())",
         )
-        assert len(rows) == 5
+        assert len(rows) == 6
 
         overflow = page.evaluate(
             "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
@@ -76,7 +76,7 @@ def test_the_member_modal_switches_meet_the_touch_target(browser, live_server, v
             "#member-notify-options label",
             "els => els.map(e => e.getBoundingClientRect().height)",
         )
-        assert len(heights) == 5
+        assert len(heights) == 6
         assert all(h >= target - 0.5 for h in heights), (heights, target)
         if viewport == "mobile":
             assert target >= TARGET_MIN

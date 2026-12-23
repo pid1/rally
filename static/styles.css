@@ -1394,7 +1394,8 @@ html.modal-open {
     border-top: 1px solid var(--rule);
 }
 
-.list-group .list-container > .editable-item:first-child {
+.list-group .list-container > .editable-item:first-child,
+.prep-group-header + .list-container > .editable-item:first-child {
     border-top: 0;
 }
 
@@ -3683,6 +3684,19 @@ code {
 
 .prep-row--overdue .prep-name {
     color: var(--state-overdue);
+}
+
+/* Medications: one time field and its Remove, per time of day. */
+.med-time-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-2);
+}
+
+.med-time-row input {
+    flex: 1;
+    min-width: 0;
 }
 
 /* The AI review, at the foot of the inventory. It is a report about the rows

@@ -7,6 +7,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Float,
     Index,
     Integer,
     String,
@@ -1007,6 +1008,119 @@ class PrepReview(Base):
     model: Mapped[str | None] = mapped_column(String(100), nullable=True)  # Which model produced it
     item_count: Mapped[int] = mapped_column(Integer, default=0)  # Inventory size at review time
     created_at: Mapped[datetime] = mapped_column(default=now_utc)
+
+
+class Medication(Base):
+    """Something one family member takes: when, how much, and who is reminded.
+
+    ``schedule`` is ``scheduled`` (at ``times`` on ``weekdays``) or
+    ``as_needed`` (no times; logged when taken, optionally with a minimum gap
+    between doses). Name, dose and instructions are free text, as printed on
+    the label: Rally reminds and records, and never works out what is safe.
+
+    ``settled_at`` is what keeps history true. Every scheduled dose at or
+    before it either has a ``medication_doses`` row or was never expected;
+    only later ones are read from the schedule as it now stands. Changing the
+    times today therefore cannot invent missed doses last week.
+
+    Health data: it is kept out of The Briefing (nothing here reaches the LLM),
+    and an MCP connection gets it only on Full access or by name
+    (``mcp_policy.OPT_IN_SCOPES``).
+    """
+
+    __tablename__ = "medications"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    member_id: Mapped[int] = mapped_column(Integer, index=True)  # FK to family_members.id
+    name: Mapped[str] = mapped_column(String(200))
+    dose: Mapped[str | None] = mapped_column(String(100), nullable=True)  # "5 mL", as typed
+    instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    schedule: Mapped[str] = mapped_column(String(10), default="scheduled")
+    times: Mapped[list] = mapped_column(JSON, default=list)  # sorted local "HH:MM"
+    weekdays: Mapped[list | None] = mapped_column(JSON, nullable=True)  # 0-6, Monday first
+    start_date: Mapped[str | None] = mapped_column(String(10), nullable=True)  # YYYY-MM-DD
+    end_date: Mapped[str | None] = mapped_column(String(10), nullable=True)  # inclusive
+    min_hours_between: Mapped[float | None] = mapped_column(Float, nullable=True)  # as_needed
+    remind: Mapped[bool] = mapped_column(Boolean, default=True)
+    follow_up_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    settled_at: Mapped[datetime] = mapped_column(default=now_utc)
+    created_at: Mapped[datetime] = mapped_column(default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(default=now_utc, onupdate=now_utc)
+
+    __table_args__ = (
+        CheckConstraint("schedule IN ('scheduled','as_needed')", name="ck_medication_schedule"),
+    )
+
+
+class MedicationRecipient(Base):
+    """Who is reminded about a medication: the person taking it, a parent, or both."""
+
+    __tablename__ = "medication_recipients"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    medication_id: Mapped[int] = mapped_column(Integer, index=True)  # FK to medications.id
+    member_id: Mapped[int] = mapped_column(Integer, index=True)  # FK to family_members.id
+
+    __table_args__ = (
+        Index("ix_medication_recipients_unique", "medication_id", "member_id", unique=True),
+    )
+
+
+class MedicationDose(Base):
+    """What happened to one dose. A scheduled dose nobody has answered has no row.
+
+    The unique index is the double-dose guard: two parents marking the same
+    dose at once cannot both succeed. An as-needed dose has a NULL
+    ``dose_time``, which SQLite never counts as a duplicate.
+    """
+
+    __tablename__ = "medication_doses"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    medication_id: Mapped[int] = mapped_column(Integer, index=True)  # FK to medications.id
+    dose_date: Mapped[str] = mapped_column(String(10), index=True)  # local YYYY-MM-DD
+    dose_time: Mapped[str | None] = mapped_column(String(5), nullable=True)  # local HH:MM
+    status: Mapped[str] = mapped_column(String(10))  # taken | skipped | missed
+    # NULL when skipped or missed, or taken on an earlier day at a time nobody gave.
+    taken_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    note: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(default=now_utc, onupdate=now_utc)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('taken','skipped','missed')", name="ck_medication_dose_status"),
+        Index("ix_medication_doses_unique", "medication_id", "dose_date", "dose_time", unique=True),
+    )
+
+
+class MedicationReminder(Base):
+    """That one person was reminded about one dose. The unique index is the
+    send-once guarantee; a failed send is rewritten in place and tried again."""
+
+    __tablename__ = "medication_reminders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    medication_id: Mapped[int] = mapped_column(Integer, index=True)  # FK to medications.id
+    dose_date: Mapped[str] = mapped_column(String(10), index=True)
+    dose_time: Mapped[str] = mapped_column(String(5))
+    member_id: Mapped[int] = mapped_column(Integer)  # who was reminded
+    kind: Mapped[str] = mapped_column(String(10))  # reminder | follow_up
+    status: Mapped[str] = mapped_column(String(10))  # sending | sent | failed
+    detail: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(default=now_utc)
+
+    __table_args__ = (
+        Index(
+            "ix_medication_reminders_unique",
+            "medication_id",
+            "dose_date",
+            "dose_time",
+            "member_id",
+            "kind",
+            unique=True,
+        ),
+    )
 
 
 class CalendarCache(Base):

@@ -48,6 +48,18 @@ The morning briefing reminds you on the packing day (as many days ahead as each 
 
 ![The Swim at Nana's packing list in Saturday's day box, opened with View more and grouped by owner: each person's bags to grab first, then their items with the bag each goes in, partly packed](screenshots/readme-packing-lists.png)
 
+## Medications, and who has had what
+
+Add what each person takes, with the times, the days and the last day of a course. When a dose is due, Rally reminds the people you chose: Dad for his own, both parents for a child's. Mark it **Taken** or **Skip**, and anyone who looks can see it's done. If two parents reach for the same bottle, the second is told it's already been given. If nobody marks it, one more reminder can follow.
+
+Something taken only when it's needed, like a fever reducer, shows when the last dose was and when the next is allowed, and asks before logging one sooner. The history keeps every dose, so *did she finish the course?* has an answer.
+
+It stays private. Medications never go in the morning briefing or to your AI provider, and a reminder doesn't name the medication unless you ask it to. Rally reminds you and keeps a record. It doesn't check doses or interactions, so follow the label and your doctor or pharmacist.
+
+![The Medications page: today's doses grouped by person, with one not marked yet, then the as-needed medicine with when the next dose is allowed](screenshots/medications.png)
+
+![Marking a dose, being asked about one too soon, adding a ten-day course with both parents reminded, and the history](screenshots/medications-demo.gif)
+
 ## Emergency stock
 
 Track what is in the kit, where it lives, and when it needs replacing. A replacement date can be fixed (this case is stamped 2027-01-01) or a rotation (swap the water every six months). Rally pushes one digest a day covering everything due, keeps mentioning anything overdue in the morning briefing, and prints a go list grouped by location in the order you walk it.

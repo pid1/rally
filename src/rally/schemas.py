@@ -2422,3 +2422,183 @@ class PackingListTemplateScheduleResponse(BaseModel):
 
 # PackingListTemplateResponse names the schedule before it is defined.
 PackingListTemplateResponse.model_rebuild()
+
+
+# Medications
+
+MedicationSchedule = Literal["scheduled", "as_needed"]
+MAX_MEDICATION_TIMES = 12
+
+
+def _check_medication_times(values: list[str]) -> list[str]:
+    """Distinct local ``HH:MM`` times, earliest first."""
+    for value in values:
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value or ""):
+            raise ValueError("Times are HH:MM, on a 24-hour clock.")
+    times = sorted(set(values))
+    if len(times) > MAX_MEDICATION_TIMES:
+        raise ValueError(f"A medication can have at most {MAX_MEDICATION_TIMES} times a day.")
+    return times
+
+
+def _check_weekdays(values: list[int] | None) -> list[int] | None:
+    """Weekdays, Monday (0) first; None is every day, which all seven also mean."""
+    if values is None:
+        return None
+    if any(day < 0 or day > 6 for day in values):
+        raise ValueError("Weekdays are 0 (Monday) to 6 (Sunday).")
+    days = sorted(set(values))
+    if not days:
+        raise ValueError("Pick at least one day.")
+    return None if len(days) == 7 else days
+
+
+class MedicationFields(BaseModel):
+    """A medication as it is stored. An update is checked as a whole through
+    this too, merged over what is there."""
+
+    member_id: int = Field(description="The family member who takes it")
+    name: str = Field(max_length=200)
+    dose: str | None = Field(None, max_length=100, description='As on the label, e.g. "5 mL"')
+    instructions: str | None = Field(None, max_length=1000)
+    schedule: MedicationSchedule = "scheduled"
+    times: list[str] = Field([], description="Local HH:MM times; needed when scheduled")
+    weekdays: list[int] | None = Field(None, description="0-6, Monday first; null is every day")
+    start_date: str | None = Field(None, description="YYYY-MM-DD, the first day")
+    end_date: str | None = Field(None, description="YYYY-MM-DD, the last day, inclusive")
+    min_hours_between: float | None = Field(
+        None, gt=0, le=168, description="As needed only: the least time between doses"
+    )
+    remind: bool = True
+    follow_up_minutes: int | None = Field(
+        None, ge=5, le=240, description="Remind once more if it still isn't marked; null is never"
+    )
+    recipient_ids: list[int] | None = Field(
+        None, description="Members to remind. Left out on create: the person taking it"
+    )
+    active: bool = True
+
+    _name = field_validator("name")(_require_name)
+    _text = field_validator("dose", "instructions")(_blank_to_none)
+    _times = field_validator("times")(_check_medication_times)
+    _weekdays = field_validator("weekdays")(_check_weekdays)
+
+    @field_validator("start_date", "end_date")
+    @classmethod
+    def _dates(cls, value: str | None) -> str | None:
+        return _require_iso_date(value) if value else None
+
+    @model_validator(mode="after")
+    def _whole(self):
+        check_date_range(self.start_date, self.end_date)
+        if self.schedule == "as_needed":
+            self.times, self.weekdays, self.follow_up_minutes = [], None, None
+        else:
+            if not self.times:
+                raise ValueError("Add at least one time, or make it as needed.")
+            self.min_hours_between = None
+        if self.recipient_ids is not None:
+            self.recipient_ids = list(dict.fromkeys(self.recipient_ids))
+        return self
+
+
+class MedicationCreate(MedicationFields):
+    pass
+
+
+class MedicationUpdate(BaseModel):
+    """Partial update: only the fields sent change, and null clears one that can be empty."""
+
+    member_id: int | None = None
+    name: str | None = None
+    dose: str | None = None
+    instructions: str | None = None
+    schedule: MedicationSchedule | None = None
+    times: list[str] | None = None
+    weekdays: list[int] | None = None
+    start_date: str | None = None
+    end_date: str | None = None
+    min_hours_between: float | None = None
+    remind: bool | None = None
+    follow_up_minutes: int | None = None
+    recipient_ids: list[int] | None = None
+    active: bool | None = None
+
+
+class MedicationResponse(BaseModel):
+    id: int
+    member_id: int
+    member_name: str
+    name: str
+    dose: str | None = None
+    instructions: str | None = None
+    schedule: MedicationSchedule
+    times: list[str]
+    weekdays: list[int] | None = None
+    start_date: str | None = None
+    end_date: str | None = None
+    min_hours_between: float | None = None
+    remind: bool
+    follow_up_minutes: int | None = None
+    recipient_ids: list[int]
+    active: bool
+    created_at: datetime
+    updated_at: datetime
+
+    # Worked out for the reader; never stored.
+    schedule_label: str  # "Every day at 8:00 AM and 8:00 PM"
+    ended: bool = False  # past its last day
+    reminds: list[str] = []  # whose phone a reminder reaches
+    not_reached: list[str] = []  # to be reminded, but no Pushover key, or turned off
+    last_taken_at: datetime | None = None
+    last_taken_label: str | None = None  # "today 2:10 PM"
+    next_ok_at: datetime | None = None  # as needed, while the gap is still running
+    next_ok_label: str | None = None
+
+
+class MedicationDoseResponse(BaseModel):
+    """One dose. ``id`` is null while nobody has answered for it."""
+
+    id: int | None = None
+    medication_id: int
+    member_id: int
+    member_name: str
+    name: str
+    dose: str | None = None
+    instructions: str | None = None
+    date: str
+    time: str | None = None  # null for an as-needed dose
+    time_label: str | None = None
+    # upcoming | due | late | taken | skipped | missed
+    status: str
+    taken_at: datetime | None = None
+    taken_label: str | None = None  # "8:04 AM"
+    note: str | None = None
+
+
+class MedicationDay(BaseModel):
+    date: str
+    doses: list[MedicationDoseResponse]  # every dose scheduled today, plus as-needed ones taken
+    as_needed: list[MedicationResponse]
+
+
+class MedicationDoseCreate(BaseModel):
+    """Answer for a dose. A scheduled one is named by ``date`` and ``time``."""
+
+    status: Literal["taken", "skipped"] = "taken"
+    date: str | None = Field(None, description="YYYY-MM-DD; left out is today")
+    time: str | None = Field(None, description="The scheduled HH:MM; left out for as needed")
+    taken_at: datetime | None = Field(
+        None, description="When it was taken, if not now. With no offset, the family's local time"
+    )
+    note: str | None = Field(None, max_length=200)
+    early: bool = Field(
+        False, description="Log an as-needed dose sooner than its minimum gap. Ask the person first"
+    )
+
+    _note = field_validator("note")(_blank_to_none)
+
+    @field_validator("date")
+    @classmethod
+    def _date(cls, value: str | None) -> str | None:
+        return _require_iso_date(value) if value else None

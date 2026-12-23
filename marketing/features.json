@@ -19,7 +19,7 @@
       "A National Weather Service forecast link for where you live (US)"
     ]
   },
-  "updated": "2026-12-16",
+  "updated": "2026-12-23",
   "facts": [
     {
       "icon": "scale",
@@ -121,6 +121,15 @@
       "title": "The family cookbook",
       "line": "Your own recipes, found by what's in the fridge, with the overnight and slow cooker steps called out.",
       "icon": "book-open",
+      "section": "home",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "medications",
+      "title": "Medication reminders",
+      "line": "Whoever you choose hears when a dose is due, and anyone can see whether it's been given.",
+      "icon": "pill",
       "section": "home",
       "size": "feature",
       "status": "shipped"

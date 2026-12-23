@@ -243,6 +243,31 @@
         </div>
     </details>
 
+    <!-- Medications Section -->
+    <details class="settings-section" id="section-medications">
+        <summary><h3>Medications</h3><span class="settings-about">Dose reminders, and what they say</span></summary>
+        <div class="settings-body stack">
+        <form id="medications-form">
+            <div class="form-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="medication-notify-enabled">
+                    <span>Send medication reminders</span>
+                </label>
+                <small>Pushed when a dose is due, and once more if nobody marks it, to the people chosen on each medication. Turning this off stops them all.</small>
+            </div>
+            <div class="form-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="medication-notify-names">
+                    <span>Name the medication in the reminder</span>
+                </label>
+                <small>Off, a reminder says who and when: &ldquo;Time for Emma's 8:00 AM medication.&rdquo; On, it adds the name and dose, which then pass through Pushover and show on a lock screen.</small>
+            </div>
+            <button type="submit" class="btn btn--primary">Save</button>
+            <div class="form-message" id="medications-form-message" role="status" hidden></div>
+        </form>
+        </div>
+    </details>
+
     <!-- Preparedness Section -->
     <details class="settings-section" id="section-preparedness">
         <summary><h3>Preparedness</h3><span class="settings-about">Refresh reminders and the review</span></summary>
@@ -578,6 +603,7 @@
                         <span id="member-delete-solo-label"></span>
                     </label>
                 </div>
+                <div class="form-group" id="member-delete-medications" hidden></div>
                 <div class="form-group" id="member-delete-connections" role="group" aria-labelledby="member-delete-connections-label" hidden>
                     <label id="member-delete-connections-label">Connections</label>
                     <div id="member-delete-connections-list"></div>
@@ -1518,6 +1544,7 @@
             }
             // Nothing to settle or warn about: the shared dialog asks as it always has.
             if (question.calendars.length === 0 && question.solo_count === 0
+                && question.medication_count === 0
                 && question.connections.length === 0 && !question.last_alert_recipient
                 && actingFor.length === 0) {
                 const confirmed = await confirmModal({
@@ -1653,6 +1680,12 @@
             const events = question.solo_count === 1 ? 'event' : 'events';
             document.getElementById('member-delete-solo-label').textContent =
                 `Delete ${question.solo_count} ${events} only ${name} is on`;
+
+            const medications = document.getElementById('member-delete-medications');
+            medications.hidden = question.medication_count === 0;
+            medications.textContent = question.medication_count === 1
+                ? `${name}'s medication and its dose history are deleted too.`
+                : `${name}'s ${question.medication_count} medications and their dose history are deleted too.`;
 
             const packing = question.packing_lists;
             const packingGroup = document.getElementById('member-delete-packing-group');
@@ -2000,6 +2033,8 @@
 
             // Tasks
             document.getElementById('todo-notify-enabled').checked = s.todo_notify_enabled !== 'false';
+            document.getElementById('medication-notify-enabled').checked = s.medication_notify_enabled !== 'false';
+            document.getElementById('medication-notify-names').checked = s.medication_notify_names === 'true';
 
             // Learning
             document.getElementById('stem-concept-enabled').checked = s.stem_concept_enabled === 'true';
@@ -2766,6 +2801,22 @@
             } catch (error) {
                 console.error('Error saving task settings:', error);
                 alertModal({ messageHtml: 'Failed to save task settings' });
+            }
+        });
+
+        // Medications form
+        document.getElementById('medications-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            try {
+                await saveSettings({
+                    medication_notify_enabled: document.getElementById('medication-notify-enabled').checked ? 'true' : 'false',
+                    medication_notify_names: document.getElementById('medication-notify-names').checked ? 'true' : 'false'
+                });
+                await fetchNotificationOverview();
+                sectionSaved('medications-form-message', 'Medication settings saved.');
+            } catch (error) {
+                console.error('Error saving medication settings:', error);
+                alertModal({ messageHtml: 'Failed to save medication settings' });
             }
         });
 

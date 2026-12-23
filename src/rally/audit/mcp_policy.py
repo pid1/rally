@@ -115,13 +115,20 @@ HAND_WRITTEN_TOOLS: dict[str, str] = {
 
 # Private household data a connection gets only on Full access or by a custom
 # list that names the tool, never through the Read-only preset: the household
-# context the briefing reads (``get_family_context``) and members' food
-# allergies (``list_family_allergies``). Allergies are health data, so they are
-# a permission of their own, separate from the context.
+# context the briefing reads (``get_family_context``), members' food allergies
+# (``list_family_allergies``) and medications. Allergies and medications are
+# health data, so each is a permission of its own, separate from the context.
 FAMILY_CONTEXT_TOOL = "get_family_context"
 ALLERGIES_TOOL = "list_family_allergies"
+MEDICATIONS_TOOL = "list_medications"
 OPT_IN_SCOPES = frozenset(
-    {"family_context:read", "family_allergies:read", "family_allergies:write"}
+    {
+        "family_context:read",
+        "family_allergies:read",
+        "family_allergies:write",
+        "medications:read",
+        "medications:write",
+    }
 )
 
 # Routes whose scope is not ``<area>:read|write``. Everything under
@@ -213,6 +220,7 @@ AREAS = {
     "family": "family",
     "family-context": "family_context",
     "family-allergies": "family_allergies",
+    "medications": "medications",
 }
 
 
@@ -236,6 +244,7 @@ AREA_LABELS = {
     "family": "Family members",
     "family_context": "Household context",
     "family_allergies": "Household allergies",
+    "medications": "Medications",
     "widget": "Home Screen widgets",
 }
 
@@ -395,6 +404,7 @@ SCOPE_LABELS = {
     "family": "Family members",
     "family_context": "Household context",
     "family_allergies": "Household allergies",
+    "medications": "Medications",
     "widget": "Home Screen widgets",
 }
 
