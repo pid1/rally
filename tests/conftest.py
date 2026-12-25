@@ -723,7 +723,7 @@ def make_prep_item(db_session: Session):
             refresh_interval_months=refresh_interval_months,
             next_refresh_date=next_refresh_date,
             remind_days_before=remind_days_before,
-            **kwargs,
+            **{"schedule_date": next_refresh_date, **kwargs},
         )
         db_session.add(item)
         db_session.commit()

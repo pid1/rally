@@ -131,7 +131,8 @@ def build_inventory_text(db: Session) -> tuple[str, int]:
             if item.quantity:
                 bits.append(f"(qty: {item.quantity})")
             if item.notes:
-                bits.append(f"[{item.notes}]")
+                # One line per item: the list's shape is how the model reads it.
+                bits.append(f"[{' '.join(item.notes.split())}]")
             status = preparedness.status_of(item, today, default_lead)
             if status == "overdue":
                 bits.append(f"** OVERDUE for refresh since {item.next_refresh_date} **")

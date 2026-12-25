@@ -24,9 +24,10 @@ from sqlalchemy.orm import Session
 
 from rally.models import FamilyMember, PrepItem, PrepLocation, PrepRefreshNotice, Setting
 from rally.notification_prefs import PREP_REFRESH, filter_recipients
-from rally.utils.display import display_date
+from rally.schemas import validate_prep_schedule
+from rally.utils.display import MONTHS_LONG, display_date
 from rally.utils.settings import local_timezone_name
-from rally.utils.timezone import now_utc, today_local
+from rally.utils.timezone import ensure_utc, now_utc, today_local
 
 # The sweep only considers items whose refresh date falls inside this window.
 # It bounds the query regardless of table size; a reminder window longer than a
@@ -36,7 +37,23 @@ HORIZON_DAYS = 365
 MODE_NONE = "none"
 MODE_DATE = "date"
 MODE_INTERVAL = "interval"
-MODES = (MODE_NONE, MODE_DATE, MODE_INTERVAL)
+MODE_ANNUAL = "annual"
+MODES = (MODE_NONE, MODE_DATE, MODE_INTERVAL, MODE_ANNUAL)
+
+# Stock swapped this close to a yearly date is fresh enough to skip it and wait
+# for the next one.
+FRESH_DAYS = 30
+
+# The fields of a request that decide a refresh date; see ``apply_schedule``.
+SCHEDULE_FIELDS = frozenset(
+    {
+        "refresh_mode",
+        "refresh_interval_months",
+        "refresh_months",
+        "next_refresh_date",
+        "expires_on",
+    }
+)
 
 # Settings keys. `prep_last_digest_date` is internal bookkeeping and is never
 # surfaced in the UI, exactly like `shopping_last_purge_date`.
@@ -73,6 +90,15 @@ def add_months(anchor: date, months: int) -> date:
     """
     y, m = _advance_months(anchor.year, anchor.month, months)
     return date(y, m, min(anchor.day, cal_module.monthrange(y, m)[1]))
+
+
+def next_month_start(months: list[int], not_before: date) -> date:
+    """The first of the earliest listed month that is on or after a date."""
+    for ahead in range(14):
+        first = date(*_advance_months(not_before.year, not_before.month, ahead), 1)
+        if first.month in months and first >= not_before:
+            return first
+    raise ValueError("refresh_months must hold a month from 1 to 12")
 
 
 def parse_date(value: str | None) -> date | None:
@@ -140,6 +166,103 @@ def today_for(db: Session) -> date:
     return today_local(local_timezone_name(db))
 
 
+# ── Working out the next refresh date ────────────────────────────────────────
+
+
+def settle(item: PrepItem) -> None:
+    """Store the date that counts: the schedule's or the printed one, whichever is first.
+
+    A printed date counts under every mode, ``none`` included. Stock that
+    expires without anybody hearing about it is the one failure this feature
+    cannot have.
+    """
+    item.next_refresh_date = min(filter(None, (item.schedule_date, item.expires_on)), default=None)
+
+
+def _in_stock_since(item: PrepItem, today: date, tz_name: str) -> date:
+    """When the stock on the shelf went on it, as near as Rally knows."""
+    refreshed = parse_date(item.last_refreshed_on)
+    if refreshed:
+        return refreshed
+    if item.created_at is None:  # not saved yet
+        return today
+    return ensure_utc(item.created_at).astimezone(_zone(tz_name)).date()
+
+
+def apply_schedule(item: PrepItem, changes: dict, today: date, tz_name: str) -> None:
+    """Merge a request's schedule fields into an item and work out its dates.
+
+    ``changes`` holds only what the request named. The merged result is what is
+    validated, so a patch that flips the mode alone still has to leave a
+    coherent item behind. Raises ``ValueError`` when it would not.
+
+    A yearly date is worked out when the item starts being yearly or its months
+    change, and otherwise left alone: editing the notes of an item that is a
+    week overdue must not send it to next year.
+    """
+    old_mode, old_months = item.refresh_mode or MODE_NONE, item.refresh_months
+    mode = changes.get("refresh_mode") or old_mode
+    interval = changes.get("refresh_interval_months", item.refresh_interval_months)
+    months = changes.get("refresh_months", old_months)
+    chosen = changes.get("next_refresh_date", item.schedule_date)
+
+    # What Rally worked out goes with the schedule that worked it out, without
+    # the request having to clear it by hand.
+    if mode == MODE_ANNUAL or old_mode == MODE_ANNUAL != mode:
+        if "next_refresh_date" not in changes:
+            chosen = None
+        if "refresh_interval_months" not in changes:
+            interval = None
+    if mode != MODE_ANNUAL and "refresh_months" not in changes:
+        months = None
+    # An item read and sent back whole carries the date it was read with, which
+    # may be the printed one. That is not somebody choosing a date.
+    if mode == old_mode and chosen and chosen == item.next_refresh_date:
+        chosen = None if mode == MODE_ANNUAL else item.schedule_date
+
+    if chosen and parse_date(chosen) is None:
+        raise ValueError("next_refresh_date must be YYYY-MM-DD")
+    validate_prep_schedule(mode, interval, chosen, months)
+
+    if mode == MODE_INTERVAL and not chosen:
+        # No date given: the stock is assumed fresh today.
+        chosen = add_months(today, interval).isoformat()
+    elif mode == MODE_ANNUAL:
+        if old_mode == MODE_ANNUAL and months == old_months and item.schedule_date:
+            chosen = item.schedule_date
+        else:
+            fresh_until = _in_stock_since(item, today, tz_name) + timedelta(days=FRESH_DAYS)
+            chosen = next_month_start(months, max(fresh_until, today)).isoformat()
+
+    item.refresh_mode = mode
+    item.refresh_interval_months = interval
+    item.refresh_months = months
+    item.schedule_date = chosen
+    if "expires_on" in changes:
+        item.expires_on = changes["expires_on"]
+    settle(item)
+
+
+def refresh_reason(item: PrepItem) -> str | None:
+    """Where the next refresh date came from, as people read it."""
+    if not item.next_refresh_date:
+        return None
+    if item.expires_on == item.next_refresh_date != item.schedule_date:
+        return "Printed date"
+    if item.refresh_mode == MODE_ANNUAL:
+        return f"Every {month_list(item.refresh_months)}"
+    if item.refresh_mode == MODE_INTERVAL:
+        n = item.refresh_interval_months
+        return "Every month" if n == 1 else f"Every {n} months"
+    return "Chosen date"
+
+
+def month_list(months: list[int]) -> str:
+    """``October``, ``April and October``, ``January, May and September``."""
+    names = [MONTHS_LONG[m - 1] for m in months]
+    return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
+
+
 # ── Settings helpers ─────────────────────────────────────────────────────────
 
 
@@ -172,7 +295,9 @@ def notify_time(db: Session) -> tuple[int, int]:
 # ── Marking an item refreshed ────────────────────────────────────────────────
 
 
-def mark_refreshed(db: Session, item: PrepItem, on: date) -> PrepItem:
+def mark_refreshed(
+    db: Session, item: PrepItem, on: date, expires_on: str | None = None
+) -> PrepItem:
     """Record a refresh and recompute the next one.
 
     An ``interval`` item re-anchors on the *actual* refresh date: for physical
@@ -186,16 +311,33 @@ def mark_refreshed(db: Session, item: PrepItem, on: date) -> PrepItem:
     the packaging and is not derivable — and guessing would put a confidently
     wrong date in the one feature whose whole job is being right about dates.
 
+    An ``annual`` item goes to its next month that is at least ``FRESH_DAYS``
+    away, and always past the date it was just refreshed for: with a long
+    reminder, a swap made the week the reminder arrived would otherwise be due
+    again on the date it was made for.
+
+    ``expires_on`` is the new stock's printed date. The old one is always
+    dropped, because it was printed on what just went in the bin.
+
     Notices are deliberately untouched: the new date yields a new notice key,
     which is what re-arms the item.
     """
     item.last_refreshed_on = on.isoformat()
 
     if item.refresh_mode == MODE_INTERVAL and item.refresh_interval_months:
-        item.next_refresh_date = add_months(on, item.refresh_interval_months).isoformat()
-    elif item.refresh_mode == MODE_DATE:
-        item.next_refresh_date = None
+        item.schedule_date = add_months(on, item.refresh_interval_months).isoformat()
+    elif item.refresh_mode == MODE_ANNUAL:
+        start = on + timedelta(days=FRESH_DAYS)
+        answered = parse_date(item.schedule_date)
+        lead = timedelta(days=lead_days(item, default_lead_days(db)))
+        if answered and on >= answered - lead:
+            start = max(start, answered + timedelta(days=1))
+        item.schedule_date = next_month_start(item.refresh_months, start).isoformat()
+    else:
+        item.schedule_date = None
         item.refresh_mode = MODE_NONE
+    item.expires_on = expires_on
+    settle(item)
 
     db.commit()
     db.refresh(item)

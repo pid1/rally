@@ -61,7 +61,7 @@ EXPECTED_COUNTS = {
     "shopping_items": 7,
     "item_history": 6,
     "prep_locations": 3,
-    "prep_items": 8,
+    "prep_items": 10,
 }
 
 

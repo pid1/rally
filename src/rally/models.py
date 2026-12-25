@@ -935,11 +935,22 @@ class PrepItem(Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # --- refresh schedule ---
-    refresh_mode: Mapped[str] = mapped_column(String(10), default="none")  # none | date | interval
+    refresh_mode: Mapped[str] = mapped_column(
+        String(10), default="none"
+    )  # none | date | interval | annual
     refresh_interval_months: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    refresh_months: Mapped[list[int] | None] = mapped_column(
+        JSON, nullable=True
+    )  # `annual` only: the months of every year it is replaced in, e.g. [4, 10]
+    expires_on: Mapped[str | None] = mapped_column(
+        String(10), nullable=True
+    )  # YYYY-MM-DD; the date printed on the stock itself
+    schedule_date: Mapped[str | None] = mapped_column(
+        String(10), nullable=True
+    )  # YYYY-MM-DD; what the schedule alone says, before `expires_on` is considered
     next_refresh_date: Mapped[str | None] = mapped_column(
         String(10), nullable=True, index=True
-    )  # YYYY-MM-DD; the only column the sweep reads
+    )  # YYYY-MM-DD; the earlier of the two above, and the only column the sweep reads
     remind_days_before: Mapped[int | None] = mapped_column(
         Integer, nullable=True
     )  # Lead time, same name and semantics as Todo.remind_days_before
@@ -950,7 +961,10 @@ class PrepItem(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "refresh_mode IN ('none','date','interval')", name="ck_prep_item_refresh_mode"
+            # `inherit` (a location's default rule) is allowed here ahead of the
+            # code that writes it, so adding it needs no second table rebuild.
+            "refresh_mode IN ('none','date','interval','annual','inherit')",
+            name="ck_prep_item_refresh_mode",
         ),
     )
 
