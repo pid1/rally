@@ -1125,6 +1125,28 @@ label.weekday-label,
     background: var(--surface);
 }
 
+/* Twelve months read as a calendar does, in even columns. */
+.month-checkboxes {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: var(--space-2);
+    margin-top: var(--space-1);
+}
+
+/* The date on a package: month, day, year. The two numbers are only as wide
+   as they need, which leaves a phone room for "September". */
+.printed-date-row {
+    display: grid;
+    grid-template-columns: 1fr 4rem 4.5rem;
+    gap: var(--space-2);
+}
+
+@media (max-width: 767px) {
+    .month-checkboxes {
+        grid-template-columns: repeat(auto-fill, minmax(5.25rem, 1fr));
+    }
+}
+
 .radio-options {
     display: flex;
     flex-direction: column;
@@ -3673,6 +3695,9 @@ code {
     margin-top: var(--space-1);
     font-size: var(--text-sm);
     color: var(--ink-subtle);
+    /* Notes are often a short list, one thing to a line. */
+    white-space: pre-line;
+    overflow-wrap: anywhere;
 }
 
 .prep-actions {

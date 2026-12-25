@@ -5515,6 +5515,18 @@
    },
    "PrepItemCreate": {
     "properties": {
+     "expires_on": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Printed expiration date, YYYY-MM-DD, or YYYY-MM for a month alone",
+      "title": "Expires On"
+     },
      "location_id": {
       "anyOf": [
        {
@@ -5579,10 +5591,28 @@
       "enum": [
        "none",
        "date",
-       "interval"
+       "interval",
+       "annual"
       ],
       "title": "Refresh Mode",
       "type": "string"
+     },
+     "refresh_months": {
+      "anyOf": [
+       {
+        "description": "For refresh_mode 'annual': months of every year, 1 to 12",
+        "items": {
+         "maximum": 12.0,
+         "minimum": 1.0,
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Months"
      },
      "remind_days_before": {
       "anyOf": [
@@ -5603,8 +5633,20 @@
     "type": "object"
    },
    "PrepItemRefresh": {
-    "description": "Mark an item refreshed. Defaults to today in the family's timezone.",
+    "description": "Mark an item refreshed. Defaults to today in the family's timezone.\n\n``expires_on`` is the date printed on the **new** stock. Left out, the item\nhas no printed date: the old one went out with the old stock.",
     "properties": {
+     "expires_on": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Printed expiration date, YYYY-MM-DD, or YYYY-MM for a month alone",
+      "title": "Expires On"
+     },
      "on": {
       "anyOf": [
        {
@@ -5637,6 +5679,18 @@
        }
       ],
       "title": "Days Until"
+     },
+     "expires_on": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Printed expiration date, YYYY-MM-DD, or YYYY-MM for a month alone",
+      "title": "Expires On"
      },
      "id": {
       "title": "Id",
@@ -5728,10 +5782,39 @@
       "enum": [
        "none",
        "date",
-       "interval"
+       "interval",
+       "annual"
       ],
       "title": "Refresh Mode",
       "type": "string"
+     },
+     "refresh_months": {
+      "anyOf": [
+       {
+        "description": "For refresh_mode 'annual': months of every year, 1 to 12",
+        "items": {
+         "maximum": 12.0,
+         "minimum": 1.0,
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Months"
+     },
+     "refresh_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Reason"
      },
      "remind_days_before": {
       "anyOf": [
@@ -5743,6 +5826,17 @@
        }
       ],
       "title": "Remind Days Before"
+     },
+     "schedule_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Schedule Date"
      },
      "status": {
       "default": "ok",
@@ -5767,6 +5861,18 @@
    "PrepItemUpdate": {
     "description": "Partial update. Nullable fields use the UNSET sentinel, so an explicit\n``null`` clears the value while omission leaves it alone.",
     "properties": {
+     "expires_on": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Printed expiration date, YYYY-MM-DD, or YYYY-MM for a month alone",
+      "title": "Expires On"
+     },
      "location_id": {
       "anyOf": [
        {
@@ -5839,7 +5945,8 @@
         "enum": [
          "none",
          "date",
-         "interval"
+         "interval",
+         "annual"
         ],
         "type": "string"
        },
@@ -5848,6 +5955,23 @@
        }
       ],
       "title": "Refresh Mode"
+     },
+     "refresh_months": {
+      "anyOf": [
+       {
+        "description": "For refresh_mode 'annual': months of every year, 1 to 12",
+        "items": {
+         "maximum": 12.0,
+         "minimum": 1.0,
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Months"
      },
      "remind_days_before": {
       "anyOf": [
@@ -6116,6 +6240,124 @@
      "created_at"
     ],
     "title": "PrepReviewResponse",
+    "type": "object"
+   },
+   "PrepSchedulePreviewRequest": {
+    "description": "An unsaved schedule. With ``item_id``, fields left out are the item's own.",
+    "properties": {
+     "expires_on": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Printed expiration date, YYYY-MM-DD, or YYYY-MM for a month alone",
+      "title": "Expires On"
+     },
+     "item_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Item Id"
+     },
+     "next_refresh_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next Refresh Date"
+     },
+     "refresh_interval_months": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Interval Months"
+     },
+     "refresh_mode": {
+      "anyOf": [
+       {
+        "enum": [
+         "none",
+         "date",
+         "interval",
+         "annual"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Mode"
+     },
+     "refresh_months": {
+      "anyOf": [
+       {
+        "description": "For refresh_mode 'annual': months of every year, 1 to 12",
+        "items": {
+         "maximum": 12.0,
+         "minimum": 1.0,
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Months"
+     }
+    },
+    "title": "PrepSchedulePreviewRequest",
+    "type": "object"
+   },
+   "PrepSchedulePreviewResponse": {
+    "properties": {
+     "next_refresh_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next Refresh Date"
+     },
+     "refresh_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Reason"
+     }
+    },
+    "required": [
+     "next_refresh_date",
+     "refresh_reason"
+    ],
+    "title": "PrepSchedulePreviewResponse",
     "type": "object"
    },
    "PublicUrl": {
@@ -13274,7 +13516,7 @@
     }
    },
    "post": {
-    "description": "Emergency preparedness: Create Item.\n\nCreate an item.\n\nOn ``interval`` mode with no explicit date the first refresh is seeded as\ntoday + interval: a newly added item is assumed fresh today, which is more\nuseful than rejecting the request.",
+    "description": "Emergency preparedness: Create Item.\n\nCreate an item.\n\nOn ``interval`` mode with no explicit date the first refresh is seeded as\ntoday + interval: a newly added item is assumed fresh today, which is more\nuseful than rejecting the request.\n\n``annual`` replaces it on the 1st of ``refresh_months`` every year, and the\nfirst is at least 30 days away. ``expires_on`` is the date printed on the\npackage. ``next_refresh_date`` in the answer is whichever comes first, and\n``refresh_reason`` says which.",
     "operationId": "prep_create_item",
     "requestBody": {
      "content": {
@@ -13421,7 +13663,7 @@
     }
    },
    "put": {
-    "description": "Emergency preparedness: Update Item.\n\nPartially update an item.",
+    "description": "Emergency preparedness: Update Item.\n\nPartially update an item.\n\n``next_refresh_date`` sets the schedule's own date, for the modes that take\none. A printed ``expires_on`` that is sooner still wins.",
     "operationId": "prep_update_item",
     "parameters": [
      {
@@ -13484,7 +13726,7 @@
   },
   "/api/preparedness/items/{item_id}/refresh": {
    "post": {
-    "description": "Emergency preparedness: Refresh Item.\n\nMark an item refreshed and recompute its next refresh date.",
+    "description": "Emergency preparedness: Refresh Item.\n\nMark an item refreshed and recompute its next refresh date.\n\nSend ``expires_on`` when the new stock has a printed date. Without it the\nold printed date is cleared, since it belonged to the stock just replaced.",
     "operationId": "prep_refresh_item",
     "parameters": [
      {
@@ -13804,6 +14046,58 @@
      },
      "scope": "preparedness:write",
      "untrusted": true
+    }
+   }
+  },
+  "/api/preparedness/schedule/preview": {
+   "post": {
+    "description": "Emergency preparedness: Preview Schedule.\n\nWork out the next refresh date of an unsaved schedule. Changes nothing.\n\nThe form shows this answer instead of doing the date arithmetic a second\ntime in JavaScript.",
+    "operationId": "prep_preview_schedule",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PrepSchedulePreviewRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PrepSchedulePreviewResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Preview Schedule",
+    "tags": [
+     "preparedness"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "scope": "preparedness:write",
+     "untrusted": false
     }
    }
   },

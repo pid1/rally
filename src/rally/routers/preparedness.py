@@ -34,8 +34,10 @@ from rally.schemas import (
     PrepLocationUpdate,
     PrepNoticeResponse,
     PrepReviewResponse,
-    validate_prep_schedule,
+    PrepSchedulePreviewRequest,
+    PrepSchedulePreviewResponse,
 )
+from rally.utils.settings import local_timezone_name
 
 router = APIRouter(prefix="/api/preparedness", tags=["preparedness"])
 
@@ -95,7 +97,11 @@ def _to_response(
         notes=item.notes,
         refresh_mode=item.refresh_mode,
         refresh_interval_months=item.refresh_interval_months,
+        refresh_months=item.refresh_months,
         next_refresh_date=item.next_refresh_date,
+        expires_on=item.expires_on,
+        schedule_date=item.schedule_date,
+        refresh_reason=preparedness.refresh_reason(item),
         remind_days_before=item.remind_days_before,
         last_refreshed_on=item.last_refreshed_on,
         created_at=item.created_at,
@@ -104,6 +110,20 @@ def _to_response(
         days_until=preparedness.days_until(item, on_date),
         location_name=names.get(item.location_id, "Unassigned"),
     )
+
+
+def _apply_schedule(db: Session, item: PrepItem, request) -> None:
+    """Merge the schedule fields a request named into an item, or refuse with a 422."""
+    changes = request.model_dump(
+        include=preparedness.SCHEDULE_FIELDS & request.model_fields_set, warnings=False
+    )
+    try:
+        preparedness.apply_schedule(
+            item, changes, preparedness.today_for(db), local_timezone_name(db)
+        )
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 # --- Locations -----------------------------------------------------------------
@@ -241,27 +261,24 @@ def create_item(item: PrepItemCreate, db: Session = Depends(get_db)):
     On ``interval`` mode with no explicit date the first refresh is seeded as
     today + interval: a newly added item is assumed fresh today, which is more
     useful than rejecting the request.
+
+    ``annual`` replaces it on the 1st of ``refresh_months`` every year, and the
+    first is at least 30 days away. ``expires_on`` is the date printed on the
+    package. ``next_refresh_date`` in the answer is whichever comes first, and
+    ``refresh_reason`` says which.
     """
     name = _clean_name(item.name, "Item name")
     _require_location(db, item.location_id)
     on_date = preparedness.today_for(db)
-
-    next_date = item.next_refresh_date
-    if item.refresh_mode == "interval" and not next_date:
-        next_date = preparedness.add_months(on_date, item.refresh_interval_months).isoformat()
-    if next_date:
-        _parse_iso(next_date, "next_refresh_date")
 
     db_item = PrepItem(
         name=name,
         quantity=item.quantity,
         location_id=item.location_id,
         notes=item.notes,
-        refresh_mode=item.refresh_mode,
-        refresh_interval_months=item.refresh_interval_months,
-        next_refresh_date=next_date,
         remind_days_before=item.remind_days_before,
     )
+    _apply_schedule(db, db_item, item)
     db.add(db_item)
     db.commit()
     db.refresh(db_item)
@@ -280,7 +297,11 @@ def get_item(item_id: int, db: Session = Depends(get_db)):
 
 @router.put("/items/{item_id}", response_model=PrepItemResponse)
 def update_item(item_id: int, item: PrepItemUpdate, db: Session = Depends(get_db)):
-    """Partially update an item."""
+    """Partially update an item.
+
+    ``next_refresh_date`` sets the schedule's own date, for the modes that take
+    one. A printed ``expires_on`` that is sooner still wins.
+    """
     db_item = db.query(PrepItem).filter(PrepItem.id == item_id).first()
     if not db_item:
         raise HTTPException(status_code=404, detail="Item not found")
@@ -296,23 +317,8 @@ def update_item(item_id: int, item: PrepItemUpdate, db: Session = Depends(get_db
         db_item.location_id = item.location_id
     if item.remind_days_before is not UNSET:
         db_item.remind_days_before = item.remind_days_before
-    if item.refresh_mode is not None:
-        db_item.refresh_mode = item.refresh_mode
-    if item.refresh_interval_months is not UNSET:
-        db_item.refresh_interval_months = item.refresh_interval_months
-    if item.next_refresh_date is not UNSET:
-        _parse_iso(item.next_refresh_date, "next_refresh_date")
-        db_item.next_refresh_date = item.next_refresh_date
-
-    # Validate the merged state, not the patch: a request that only flips the
-    # mode still has to leave a coherent item behind.
-    try:
-        validate_prep_schedule(
-            db_item.refresh_mode, db_item.refresh_interval_months, db_item.next_refresh_date
-        )
-    except ValueError as exc:
-        db.rollback()
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if preparedness.SCHEDULE_FIELDS & item.model_fields_set:
+        _apply_schedule(db, db_item, item)
 
     db.commit()
     db.refresh(db_item)
@@ -335,15 +341,40 @@ def delete_item(item_id: int, db: Session = Depends(get_db)):
 
 @router.post("/items/{item_id}/refresh", response_model=PrepItemResponse)
 def refresh_item(item_id: int, body: PrepItemRefresh | None = None, db: Session = Depends(get_db)):
-    """Mark an item refreshed and recompute its next refresh date."""
+    """Mark an item refreshed and recompute its next refresh date.
+
+    Send ``expires_on`` when the new stock has a printed date. Without it the
+    old printed date is cleared, since it belonged to the stock just replaced.
+    """
     db_item = db.query(PrepItem).filter(PrepItem.id == item_id).first()
     if not db_item:
         raise HTTPException(status_code=404, detail="Item not found")
 
     on = _parse_iso(body.on, "on") if body and body.on else preparedness.today_for(db)
-    preparedness.mark_refreshed(db, db_item, on)
+    preparedness.mark_refreshed(db, db_item, on, body.expires_on if body else None)
     return _to_response(
         db_item, preparedness.today_for(db), _location_names(db), preparedness.default_lead_days(db)
+    )
+
+
+@router.post("/schedule/preview", response_model=PrepSchedulePreviewResponse)
+def preview_schedule(request: PrepSchedulePreviewRequest, db: Session = Depends(get_db)):
+    """Work out the next refresh date of an unsaved schedule. Changes nothing.
+
+    The form shows this answer instead of doing the date arithmetic a second
+    time in JavaScript.
+    """
+    probe = PrepItem(name="", refresh_mode="none")
+    if request.item_id is not None:
+        saved = db.query(PrepItem).filter(PrepItem.id == request.item_id).first()
+        if not saved:
+            raise HTTPException(status_code=404, detail="Item not found")
+        # A copy that never joins the session, so nothing here can be saved.
+        probe = PrepItem(**{c.key: getattr(saved, c.key) for c in PrepItem.__table__.columns})
+    _apply_schedule(db, probe, request)
+    return PrepSchedulePreviewResponse(
+        next_refresh_date=probe.next_refresh_date,
+        refresh_reason=preparedness.refresh_reason(probe),
     )
 
 

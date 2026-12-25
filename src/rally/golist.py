@@ -81,7 +81,8 @@ def render_markdown(groups, generated_on: date) -> str:
         for item in items:
             out.append(f"- [ ] {_line(item)}")
             if item.notes:
-                out.append(f"      {item.notes}")
+                # Every line indented, so a second one stays with its item.
+                out += [f"      {line}".rstrip() for line in item.notes.splitlines()]
             if item.next_refresh_date:
                 refresh = refresh_date_label(item.next_refresh_date, generated_on)
                 out.append(f"      _Refresh: {refresh}_")
@@ -180,10 +181,14 @@ def render_pdf(groups, generated_on: date) -> bytes:
                 refresh = refresh_date_label(item.next_refresh_date, generated_on)
                 detail.append(f"Refresh: {refresh}")
             if detail:
+                # Notes of several lines keep them, and the date gets its own.
+                separator = "\n" if "\n" in (item.notes or "") else " | "
                 pdf.set_font("Helvetica", "I", 8)
                 pdf.set_text_color(110, 110, 110)
                 pdf.set_x(pdf.l_margin + 6)
-                pdf.multi_cell(0, 4.5, _latin1(" | ".join(detail)), new_x="LMARGIN", new_y="NEXT")
+                pdf.multi_cell(
+                    0, 4.5, _latin1(separator.join(detail)), new_x="LMARGIN", new_y="NEXT"
+                )
                 pdf.set_text_color(0, 0, 0)
             total += 1
         pdf.ln(3)

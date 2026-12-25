@@ -46,7 +46,9 @@
             const bits = [];
             if (item.notes) bits.push(escapeHtmlWithPhoneLinks(item.notes));
             if (item.next_refresh_date) bits.push(`Refresh: ${refreshDate(item.next_refresh_date)}`);
-            const detail = bits.length ? `<div class="prep-notes">${bits.join(' &middot; ')}</div>` : '';
+            // Notes of several lines keep them, and the date gets its own.
+            const separator = (item.notes || '').includes('\n') ? '\n' : ' &middot; ';
+            const detail = bits.length ? `<div class="prep-notes">${bits.join(separator)}</div>` : '';
             return `
                 <div class="prep-row">
                     <div class="golist-checkbox" aria-hidden="true"></div>

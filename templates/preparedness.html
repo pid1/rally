@@ -1,9 +1,11 @@
 {% extends "base.html" %}
+{% from "_printed_date_fields.html" import printed_date_fields %}
 {% set nav_active = "preparedness" %}
 {% block title %}Preparedness{% endblock %}
 {% block subtitle %}Preparedness{% endblock %}
 {% block head %}
 <script src="{{ static_url('phone_links.js') }}"></script>
+<script src="{{ static_url('printed_date.js') }}"></script>
 {% endblock %}
 
 {% block content %}
@@ -74,7 +76,7 @@
                 <form id="item-form" autocomplete="off">
                     <div class="form-group">
                         <label for="item-name">Name</label>
-                        <input type="text" id="item-name" placeholder="What is it?" required>
+                        <input type="text" id="item-name" placeholder="What is it?" aria-required="true">
                         <div class="form-message" id="item-name-message" role="alert" hidden></div>
                     </div>
                     <div class="form-group">
@@ -92,13 +94,21 @@
                         <label for="item-notes">Notes</label>
                         <textarea id="item-notes" rows="3" placeholder="Anything worth remembering"></textarea>
                     </div>
+                    {{ printed_date_fields("item-printed", "Printed date", "The expiration date on the package. Leave the day blank if it shows only a month.") }}
                     <div class="form-group">
                         <label for="item-mode">Refresh schedule</label>
                         <select id="item-mode">
                             <option value="none">No refresh schedule</option>
                             <option value="date">On a specific date</option>
                             <option value="interval">Every N months</option>
+                            <option value="annual">In the same months every year</option>
                         </select>
+                    </div>
+                    <div class="form-group" id="group-months" style="display:none" role="group" aria-labelledby="item-months-label">
+                        <label id="item-months-label">Refresh every</label>
+                        <div class="month-checkboxes" id="item-months"></div>
+                        <small>Due on the 1st. New stock skips a date less than 30 days away.</small>
+                        <div class="form-message" id="item-months-message" role="alert" hidden></div>
                     </div>
                     <div class="form-group" id="group-date" style="display:none">
                         <label for="item-date">Refresh on</label>
@@ -119,12 +129,32 @@
                         <input type="number" id="item-remind" min="0" step="1" placeholder="14">
                         <small>Blank uses the household default from Settings. 0 means the day itself.</small>
                     </div>
+                    <div class="recurrence-preview" id="item-schedule-preview" aria-live="polite"></div>
                 </form>
                 <div class="form-message" id="item-message" role="alert" hidden></div>
                 <div class="modal-actions">
                     <button type="submit" form="item-form" class="btn btn--primary">Save</button>
                     <button type="button" class="btn" id="btn-cancel-item">Cancel</button>
                     <button type="button" class="btn modal-delete" id="btn-delete-item" style="display:none">Delete</button>
+                </div>
+            </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Refreshed, for an item with a printed date: the new stock has its own. -->
+    <div class="modal-overlay" id="refresh-modal-overlay">
+        <div class="modal-content">
+            <h3>Mark Refreshed</h3>
+            <div class="modal-scroll">
+            <div class="modal-body">
+                <form id="refresh-form" autocomplete="off">
+                    <p class="form-group" id="refresh-about"></p>
+                    {{ printed_date_fields("refresh-printed", "New printed date", "Leave blank if the new one has no date on it.") }}
+                </form>
+                <div class="modal-actions">
+                    <button type="submit" form="refresh-form" class="btn btn--primary">Refreshed</button>
+                    <button type="button" class="btn" id="btn-cancel-refresh">Cancel</button>
                 </div>
             </div>
             </div>
@@ -163,6 +193,11 @@
         let selectedStatus = null;
         let editingItemId = null;
         let searchTerm = '';
+        let refreshingItemId = null;
+        // Notes somebody opened or closed, by item id, kept across the re-render
+        // every minute. An item not in here is open only when a search found
+        // something in its notes.
+        const notesOpen = new Map();
 
         const UNASSIGNED = 'unassigned';
         const REFRESH_MS = 60000;   // multi-device sync + the local-midnight rollover
@@ -220,13 +255,18 @@
             return r.json();
         }
 
-        async function markRefreshed(id) {
-            await fetch(`/api/preparedness/items/${id}/refresh`, {
+        async function markRefreshed(id, expiresOn = null) {
+            const r = await fetch(`/api/preparedness/items/${id}/refresh`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({}),
-            });
+                body: JSON.stringify({ expires_on: expiresOn }),
+            }).catch(() => null);
+            if (!r || !r.ok) {
+                await alertModal({ messageHtml: 'Could not mark this item refreshed.' });
+                return false;
+            }
             await load();
+            return true;
         }
 
         // ── Rendering ──
@@ -240,16 +280,35 @@
         function scheduleText(item) {
             if (!item.next_refresh_date) return 'No refresh scheduled';
             const d = refreshDate(item.next_refresh_date);
-            if (item.status === 'overdue') return `Overdue since ${d}`;
-            if (item.days_until === 0) return 'Refresh today';
-            if (item.days_until === 1) return 'Refresh tomorrow';
-            return `Refresh ${d} · ${item.days_until} days`;
+            // Where the date came from, when nobody typed it or can see it in
+            // the row: a yearly schedule, or the package.
+            const printed = item.refresh_reason === 'Printed date';
+            const why = printed || item.refresh_mode === 'annual' ? ` · ${item.refresh_reason}` : '';
+            if (item.status === 'overdue') return `Overdue since ${d}${why}`;
+            if (item.days_until === 0) return `Refresh today${why}`;
+            if (item.days_until === 1) return `Refresh tomorrow${why}`;
+            return `Refresh ${d} · ${item.days_until} days${why}`;
+        }
+
+        // Folded, so a kit with a page of notes still reads as a list. The
+        // summary is also the mark that an item has any.
+        function notesHtml(item) {
+            if (!item.notes) return '';
+            const found = searchTerm !== '' && item.notes.toLowerCase().includes(searchTerm.toLowerCase());
+            const open = notesOpen.has(item.id) ? notesOpen.get(item.id) : found;
+            return `
+                <details class="disclosure" data-notes="${item.id}"${open ? ' open' : ''}>
+                    <summary>
+                        <span class="disclosure-more">Show notes</span>
+                        <span class="disclosure-less">Hide notes</span>
+                    </summary>
+                    <div class="prep-notes">${escapeHtmlWithPhoneLinks(item.notes)}</div>
+                </details>`;
         }
 
         function renderRow(item) {
             const overdue = item.status === 'overdue' ? ' prep-row--overdue' : '';
             const qty = item.quantity ? `<span class="prep-qty"> — ${escapeHtml(item.quantity)}</span>` : '';
-            const notes = item.notes ? `<div class="prep-notes">${escapeHtmlWithPhoneLinks(item.notes)}</div>` : '';
             const refreshBtn = item.next_refresh_date
                 ? `<button type="button" class="btn btn--quiet btn--sm" data-refresh="${item.id}">Refreshed</button>`
                 : '';
@@ -261,7 +320,7 @@
                             ${statusPill(item)}
                             <span>${escapeHtml(scheduleText(item))}</span>
                         </div>
-                        ${notes}
+                        ${notesHtml(item)}
                     </div>
                     <div class="prep-actions">
                         ${refreshBtn}
@@ -362,9 +421,55 @@
             document.getElementById('group-date').style.display = mode === 'date' ? '' : 'none';
             document.getElementById('group-interval').style.display = mode === 'interval' ? '' : 'none';
             document.getElementById('group-interval-date').style.display = mode === 'interval' ? '' : 'none';
-            document.getElementById('group-remind').style.display = mode === 'none' ? 'none' : '';
+            document.getElementById('group-months').style.display = mode === 'annual' ? '' : 'none';
+            // A printed date reminds under every schedule, none included.
+            const reminds = mode !== 'none' || readPrintedDate('item-printed').value;
+            document.getElementById('group-remind').style.display = reminds ? '' : 'none';
             const scroll = document.querySelector('#item-modal-overlay .modal-scroll');
             if (scroll && window.updateModalFade) window.updateModalFade(scroll);
+        }
+
+        document.getElementById('item-months').innerHTML = MONTHS_SHORT.map((name, i) =>
+            `<label class="weekday-label"><input type="checkbox" value="${i + 1}" aria-label="${MONTHS[i]}"> ${name}</label>`).join('');
+
+        function monthBoxes() {
+            return [...document.querySelectorAll('#item-months input')];
+        }
+
+        // The next date the form as it stands would give, worked out by the
+        // server so the rules live in one place. An unfinished form shows none.
+        let previewTimer = null;
+        let previewAsked = 0;
+        function schedulePreview(delay = 150) {
+            clearTimeout(previewTimer);
+            const asked = ++previewAsked;
+            previewTimer = setTimeout(async () => {
+                const box = document.getElementById('item-schedule-preview');
+                const data = readModal();
+                const unfinished = readPrintedDate('item-printed').error
+                    || (data.refresh_mode === 'date' && !data.next_refresh_date)
+                    || (data.refresh_mode === 'annual' && !data.refresh_months.length);
+                let next = null;
+                if (!unfinished && (data.refresh_mode !== 'none' || data.expires_on)) {
+                    const { refresh_mode, refresh_interval_months, refresh_months, next_refresh_date, expires_on } = data;
+                    const r = await fetch('/api/preparedness/schedule/preview', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            item_id: editingItemId, refresh_mode, refresh_interval_months,
+                            refresh_months, next_refresh_date, expires_on,
+                        }),
+                    }).catch(() => null);
+                    next = r && r.ok ? await r.json() : null;
+                }
+                if (asked !== previewAsked) return;
+                box.innerHTML = next && next.next_refresh_date
+                    ? `<div class="recurrence-preview-lead">Next refresh: ${escapeHtml(refreshDate(next.next_refresh_date))}</div>
+                       <div class="recurrence-preview-rest">${escapeHtml(next.refresh_reason)}</div>`
+                    : '';
+                const scroll = document.querySelector('#item-modal-overlay .modal-scroll');
+                if (scroll && window.updateModalFade) window.updateModalFade(scroll);
+            }, delay);
         }
 
         function fillLocationSelect(selected) {
@@ -386,6 +491,7 @@
             document.getElementById('btn-delete-item').style.display = 'none';
             clearFormMessages('item-modal-overlay');
             syncModeFields();
+            schedulePreview(0);
             showModalOverlay('item-modal-overlay');
         }
 
@@ -398,21 +504,27 @@
             fillLocationSelect(item.location_id);
             document.getElementById('item-mode').value = item.refresh_mode;
             document.getElementById('item-date').value =
-                item.refresh_mode === 'date' ? (item.next_refresh_date || '') : '';
+                item.refresh_mode === 'date' ? (item.schedule_date || '') : '';
             document.getElementById('item-interval').value = item.refresh_interval_months || 6;
             document.getElementById('item-interval-start').value =
-                item.refresh_mode === 'interval' ? (item.next_refresh_date || '') : '';
+                item.refresh_mode === 'interval' ? (item.schedule_date || '') : '';
+            monthBoxes().forEach(box => {
+                box.checked = (item.refresh_months || []).includes(Number(box.value));
+            });
+            fillPrintedDate('item-printed', item.expires_on);
             document.getElementById('item-remind').value =
                 item.remind_days_before == null ? '' : item.remind_days_before;
             document.getElementById('btn-delete-item').style.display = '';
             clearFormMessages('item-modal-overlay');
             syncModeFields();
+            schedulePreview(0);
             showModalOverlay('item-modal-overlay');
         }
 
         function readModal() {
             const mode = document.getElementById('item-mode').value;
             const remindRaw = document.getElementById('item-remind').value.trim();
+            const expiresOn = readPrintedDate('item-printed').value;
             const data = {
                 name: document.getElementById('item-name').value.trim(),
                 quantity: document.getElementById('item-quantity').value.trim() || null,
@@ -422,8 +534,13 @@
                     : null,
                 refresh_mode: mode,
                 refresh_interval_months: null,
+                refresh_months: mode === 'annual'
+                    ? monthBoxes().filter(box => box.checked).map(box => Number(box.value))
+                    : null,
                 next_refresh_date: null,
-                remind_days_before: mode === 'none' || remindRaw === '' ? null : parseInt(remindRaw, 10),
+                expires_on: expiresOn,
+                remind_days_before: (mode === 'none' && !expiresOn) || remindRaw === ''
+                    ? null : parseInt(remindRaw, 10),
             };
             if (mode === 'date') {
                 data.next_refresh_date = document.getElementById('item-date').value || null;
@@ -454,6 +571,29 @@
         document.getElementById('btn-add-item').addEventListener('click', openAddModal);
         document.getElementById('btn-cancel-item').addEventListener('click', () => hideModalOverlay('item-modal-overlay'));
         document.getElementById('item-mode').addEventListener('change', syncModeFields);
+        document.getElementById('btn-cancel-refresh').addEventListener('click', () => hideModalOverlay('refresh-modal-overlay'));
+
+        function openRefreshModal(item) {
+            refreshingItemId = item.id;
+            document.getElementById('refresh-about').innerHTML =
+                `The old <strong>${escapeHtml(item.name)}</strong> had ${escapeHtml(formatDate(item.expires_on, { month: 'short', year: 'always' }))} printed on it. What does the new one say?`;
+            fillPrintedDate('refresh-printed', null);
+            clearFormMessages('refresh-modal-overlay');
+            showModalOverlay('refresh-modal-overlay');
+        }
+
+        document.getElementById('refresh-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const printed = readPrintedDate('refresh-printed');
+            if (printed.error) {
+                showFormMessage('refresh-printed-message', printed.error);
+                document.getElementById('refresh-printed-month').focus();
+                return;
+            }
+            if (await markRefreshed(refreshingItemId, printed.value)) hideModalOverlay('refresh-modal-overlay');
+        });
+        ['input', 'change'].forEach(type => document.getElementById('refresh-form')
+            .addEventListener(type, () => clearFormMessage('refresh-printed-message')));
 
         // A missing name is refused under its field, never by the browser's
         // bubble (`requireText()` in dialogs.js). The server refuses one too.
@@ -463,14 +603,28 @@
 
         document.getElementById('item-form').addEventListener('submit', async (e) => {
             e.preventDefault();
-            if (refuseBlankItemName()) return;
             const data = readModal();
             clearFormMessage('item-message');
-            // A date schedule needs its date; ask for it here rather than
-            // sending a save the server can only refuse.
+            // Everything missing is said at once, with the cursor in the first,
+            // rather than sending a save the server can only refuse.
+            const refused = [];
+            const refuse = (messageId, text, field) => {
+                showFormMessage(messageId, text);
+                refused.push(field);
+            };
+            if (refuseBlankItemName()) refused.push(document.getElementById('item-name'));
+            const printed = readPrintedDate('item-printed');
+            if (printed.error) {
+                refuse('item-printed-message', printed.error, document.getElementById('item-printed-month'));
+            }
             if (data.refresh_mode === 'date' && !data.next_refresh_date) {
-                showFormMessage('item-date-message', 'Enter the date to refresh on.');
-                document.getElementById('item-date').focus();
+                refuse('item-date-message', 'Enter the date to refresh on.', document.getElementById('item-date'));
+            }
+            if (data.refresh_mode === 'annual' && !data.refresh_months.length) {
+                refuse('item-months-message', 'Pick at least one month.', monthBoxes()[0]);
+            }
+            if (refused.length) {
+                refused[0].focus();
                 return;
             }
             try {
@@ -487,6 +641,10 @@
             .addEventListener(type, () => {
                 clearFormMessage('item-message');
                 clearFormMessage('item-date-message');
+                clearFormMessage('item-months-message');
+                clearFormMessage('item-printed-message');
+                syncModeFields();
+                schedulePreview();
             }));
 
         document.getElementById('btn-delete-item').addEventListener('click', async () => {
@@ -510,8 +668,19 @@
                 if (item) openEditModal(item);
                 return;
             }
+            const summary = e.target.closest('[data-notes] > summary');
+            if (summary) {
+                // The click has not toggled it yet.
+                const details = summary.parentElement;
+                notesOpen.set(parseInt(details.dataset.notes, 10), !details.open);
+                return;
+            }
             const refresh = e.target.closest('[data-refresh]');
-            if (refresh) await markRefreshed(parseInt(refresh.dataset.refresh, 10));
+            if (!refresh) return;
+            const item = items.find(i => i.id === parseInt(refresh.dataset.refresh, 10));
+            if (!item) return;
+            if (item.expires_on) openRefreshModal(item);
+            else await markRefreshed(item.id);
         });
 
         document.getElementById('filter-location-chips').addEventListener('click', async (e) => {
@@ -534,7 +703,11 @@
         document.getElementById('search-input').addEventListener('input', (e) => {
             clearTimeout(searchTimer);
             const value = e.target.value.trim();
-            searchTimer = setTimeout(async () => { searchTerm = value; await load(); }, 200);
+            searchTimer = setTimeout(async () => {
+                searchTerm = value;
+                notesOpen.clear();   // so each search can show what it found
+                await load();
+            }, 200);
         });
 
         document.getElementById('filter-clear').addEventListener('click', async () => {
@@ -753,6 +926,7 @@
         window.addEventListener('beforeprint', () => {
             const details = document.getElementById('review-details');
             if (details) details.open = true;
+            document.querySelectorAll('[data-notes]').forEach(notes => { notes.open = true; });
         });
 
         load();
