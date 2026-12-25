@@ -1151,6 +1151,16 @@ label.weekday-label,
     }
 }
 
+/* The narrowest phones: the month on a line of its own, or it reads "M". */
+@media (max-width: 374px) {
+    .printed-date-row {
+        grid-template-columns: 1fr 1fr;
+    }
+    .printed-date-row > :first-child {
+        grid-column: 1 / -1;
+    }
+}
+
 .radio-options {
     display: flex;
     flex-direction: column;

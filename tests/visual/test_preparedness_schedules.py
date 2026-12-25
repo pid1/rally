@@ -168,12 +168,13 @@ def test_the_month_fits_its_box_on_a_phone(browser, live_server):
         assert page.locator("#item-printed-month").bounding_box()["width"] >= 125
 
 
-def test_every_month_shows_whole_on_a_small_phone(browser, live_server):
+def test_months_show_whole_on_a_small_phone(browser, live_server):
     with _page(browser, live_server, "mobile") as page:
         page.set_viewport_size({"width": 320, "height": 700})
         page.click("#btn-add-item")
         page.select_option("#item-mode", "annual")
         edge = page.locator("#item-mode").bounding_box()
+        assert page.locator("#item-printed-month").bounding_box()["width"] >= 125
         for label in page.locator("#item-months label").all():
             box = label.bounding_box()
             assert box["x"] + box["width"] <= edge["x"] + edge["width"] + 1
