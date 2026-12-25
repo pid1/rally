@@ -1668,22 +1668,95 @@ class MemberPreferencesResponse(BaseModel):
 # Preparedness — locations
 
 
+PrepCategory = Annotated[
+    Literal["medicine", "sealed", "gear"],
+    Field(
+        description=(
+            "medicine: medicine, ointment, gel, wipes, electrolytes. "
+            "sealed: sterile or sealed supplies. gear: tools, bandages, tape, gloves"
+        )
+    ),
+]
+RefreshMonths = Annotated[
+    list[Annotated[int, Field(ge=1, le=12)]],
+    AfterValidator(lambda months: sorted(set(months))),
+    Field(description="For 'annual': months of every year, 1 to 12"),
+]
+
+
+class PrepRule(BaseModel):
+    """How a location refreshes one category, for the items that follow it.
+
+    ``annual`` is the 1st of ``months`` every year, ``printed`` is the date on
+    the package, and ``none`` is no date.
+    """
+
+    category: PrepCategory
+    mode: Literal["annual", "printed", "none"]
+    months: RefreshMonths | None = None
+
+    @model_validator(mode="after")
+    def check_months(self):
+        if self.mode == "annual" and not self.months:
+            raise ValueError("an 'annual' rule requires months")
+        if self.mode != "annual" and self.months:
+            raise ValueError(f"a '{self.mode}' rule cannot carry months")
+        return self
+
+
+class PrepRuleResponse(PrepRule):
+    label: str  # what it says: "April and October", "printed date", "no date"
+
+
+def _one_rule_each(rules: list[PrepRule]) -> list[PrepRule]:
+    if len({rule.category for rule in rules}) != len(rules):
+        raise ValueError("a location has one rule for each category")
+    return rules
+
+
+PrepRules = Annotated[list[PrepRule], AfterValidator(_one_rule_each)]
+
+
 class PrepLocationBase(BaseModel):
     name: str
     sort_order: int = 0
+    guidance: str | None = None
 
 
 class PrepLocationCreate(PrepLocationBase):
-    pass
+    rules: PrepRules = []
 
 
 class PrepLocationUpdate(BaseModel):
+    """Partial update. ``rules``, when sent, is the location's whole list."""
+
     name: str | None = None
     sort_order: int | None = None
+    guidance: str | None = UNSET  # None means "clear"; UNSET means "not provided"
+    rules: PrepRules | None = None
+
+
+class PrepRulesPreviewRequest(BaseModel):
+    """The whole list of rules a location would have."""
+
+    rules: PrepRules
+
+
+class PrepRuleChange(BaseModel):
+    item_id: int
+    name: str
+    current_date: str | None
+    new_date: str | None
+
+
+class PrepRulesPreviewResponse(BaseModel):
+    changes: list[PrepRuleChange]  # items whose next refresh date would move
+    released: int  # items whose rule goes away, and which keep their dates as their own
 
 
 class PrepLocationResponse(PrepLocationBase):
     id: int
+    rules: list[PrepRuleResponse] = []
     created_at: datetime
     updated_at: datetime
 
@@ -1692,7 +1765,7 @@ class PrepLocationResponse(PrepLocationBase):
 
 # Preparedness — items
 
-PrepRefreshMode = Literal["none", "date", "interval", "annual"]
+PrepRefreshMode = Literal["none", "date", "interval", "annual", "inherit"]
 
 
 def _printed_date(value: str | None) -> str | None:
@@ -1716,11 +1789,6 @@ PrintedDate = Annotated[
     str | None,
     BeforeValidator(_printed_date),
     Field(description="Printed expiration date, YYYY-MM-DD, or YYYY-MM for a month alone"),
-]
-RefreshMonths = Annotated[
-    list[Annotated[int, Field(ge=1, le=12)]],
-    AfterValidator(lambda months: sorted(set(months))),
-    Field(description="For refresh_mode 'annual': months of every year, 1 to 12"),
 ]
 
 
@@ -1757,6 +1825,8 @@ def validate_prep_schedule(
             raise ValueError("refresh_mode 'annual' cannot carry refresh_interval_months")
         if next_date:
             raise ValueError("refresh_mode 'annual' works out next_refresh_date from its months")
+    elif mode == "inherit" and (interval or next_date):
+        raise ValueError("refresh_mode 'inherit' takes its schedule from the location's rule")
     if months and mode != "annual":
         raise ValueError(f"refresh_mode '{mode}' cannot carry refresh_months")
 
@@ -1765,6 +1835,7 @@ class PrepItemBase(BaseModel):
     name: str
     quantity: str | None = None
     location_id: int | None = None
+    category: PrepCategory | None = None
     notes: str | None = None
     refresh_mode: PrepRefreshMode = "none"
     refresh_interval_months: int | None = None
@@ -1793,6 +1864,7 @@ class PrepItemUpdate(BaseModel):
     name: str | None = None
     quantity: str | None = UNSET  # None means "clear"; UNSET means "not provided"
     location_id: int | None = UNSET  # None means "Unassigned"
+    category: PrepCategory | None = UNSET
     notes: str | None = UNSET
     refresh_mode: PrepRefreshMode | None = None
     refresh_interval_months: int | None = UNSET
@@ -1809,6 +1881,12 @@ class PrepItemResponse(PrepItemBase):
     # and `expires_on`, and `refresh_reason` says which one it came from.
     schedule_date: str | None = None
     refresh_reason: str | None = None
+    # What the location's rule for this category says ("October"), whether the
+    # item follows it (`refresh_mode` is `inherit`) or has its own schedule.
+    location_rule: str | None = None
+    # The rule goes by the printed date and the item has none yet.
+    needs_printed_date: bool = False
+    location_guidance: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -1835,6 +1913,8 @@ class PrepSchedulePreviewRequest(BaseModel):
     """An unsaved schedule. With ``item_id``, fields left out are the item's own."""
 
     item_id: int | None = None
+    location_id: int | None = None
+    category: PrepCategory | None = None
     refresh_mode: PrepRefreshMode | None = None
     refresh_interval_months: int | None = None
     refresh_months: RefreshMonths | None = None
@@ -1845,6 +1925,7 @@ class PrepSchedulePreviewRequest(BaseModel):
 class PrepSchedulePreviewResponse(BaseModel):
     next_refresh_date: str | None
     refresh_reason: str | None
+    needs_printed_date: bool = False
 
 
 # Preparedness — go list

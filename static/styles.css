@@ -1126,6 +1126,10 @@ label.weekday-label,
 }
 
 /* Twelve months read as a calendar does, in even columns. */
+.month-checkboxes[hidden] {
+    display: none;
+}
+
 .month-checkboxes {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
@@ -2253,6 +2257,19 @@ a.editable-item:hover .editable-item-title {
 .manage-row-text {
     flex: 1;
     min-width: 0;
+}
+
+.manage-row-text > small {
+    display: block;
+    line-height: var(--leading-tight);
+    color: var(--ink-muted);
+}
+
+/* The items a change is about to touch, named in the dialog that asks. */
+.dialog-list {
+    margin: var(--space-2) 0 var(--space-3);
+    padding-left: var(--space-4);
+    list-style: disc;
 }
 
 /* A row unfolded to edit more than its name — a bag's owner and the bag it
@@ -3648,6 +3665,16 @@ code {
     text-transform: uppercase;
 }
 
+/* What to know about a place, under its heading: read before the rows. */
+.prep-guidance {
+    margin-bottom: var(--space-2);
+    font-size: var(--text-sm);
+    line-height: var(--leading-normal);
+    color: var(--ink-muted);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
 .prep-group-count {
     font-size: var(--text-sm);
     color: var(--ink-subtle);
@@ -4226,6 +4253,15 @@ code {
 }
 
 @media print {
+    /* Paper has nothing to tap: a place's guidance prints whole. */
+    .prep-guidance .long-text-full {
+        display: inline;
+    }
+    .prep-guidance .long-text-short,
+    .prep-guidance .long-text .long-text-toggle {
+        display: none;
+    }
+
     body {
         background: var(--surface);
         padding: 0;

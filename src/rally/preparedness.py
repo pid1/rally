@@ -22,7 +22,14 @@ from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
-from rally.models import FamilyMember, PrepItem, PrepLocation, PrepRefreshNotice, Setting
+from rally.models import (
+    FamilyMember,
+    PrepItem,
+    PrepLocation,
+    PrepLocationRule,
+    PrepRefreshNotice,
+    Setting,
+)
 from rally.notification_prefs import PREP_REFRESH, filter_recipients
 from rally.schemas import validate_prep_schedule
 from rally.utils.display import MONTHS_LONG, display_date
@@ -38,7 +45,13 @@ MODE_NONE = "none"
 MODE_DATE = "date"
 MODE_INTERVAL = "interval"
 MODE_ANNUAL = "annual"
-MODES = (MODE_NONE, MODE_DATE, MODE_INTERVAL, MODE_ANNUAL)
+MODE_INHERIT = "inherit"
+MODES = (MODE_NONE, MODE_DATE, MODE_INTERVAL, MODE_ANNUAL, MODE_INHERIT)
+# Modes whose date Rally works out and nobody types.
+DERIVED_MODES = (MODE_ANNUAL, MODE_INHERIT)
+
+# A location rule is `annual`, `none`, or goes by the printed date alone.
+RULE_PRINTED = "printed"
 
 # Stock swapped this close to a yearly date is fresh enough to skip it and wait
 # for the next one.
@@ -54,6 +67,8 @@ SCHEDULE_FIELDS = frozenset(
         "expires_on",
     }
 )
+# Which location rule an item can follow.
+PLACE_FIELDS = frozenset({"location_id", "category"})
 
 # Settings keys. `prep_last_digest_date` is internal bookkeeping and is never
 # surfaced in the UI, exactly like `shopping_last_purge_date`.
@@ -166,6 +181,125 @@ def today_for(db: Session) -> date:
     return today_local(local_timezone_name(db))
 
 
+# ── Location rules ───────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Rulebook:
+    """Every location and its refresh rules, read once for a request."""
+
+    locations: dict[int, PrepLocation]
+    rules: dict[tuple[int, str], PrepLocationRule]
+
+    @classmethod
+    def load(cls, db: Session) -> Rulebook:
+        return cls(
+            {loc.id: loc for loc in db.query(PrepLocation).all()},
+            {(rule.location_id, rule.category): rule for rule in db.query(PrepLocationRule).all()},
+        )
+
+    def name(self, location_id: int | None) -> str:
+        location = self.locations.get(location_id)
+        return location.name if location else "Unassigned"
+
+    def rule(self, item: PrepItem) -> PrepLocationRule | None:
+        """The rule for this item's place and category, whether it follows it or not."""
+        return self.rules.get((item.location_id, item.category))
+
+    def followed(self, item: PrepItem) -> PrepLocationRule | None:
+        return self.rule(item) if item.refresh_mode == MODE_INHERIT else None
+
+    def plan(self, item: PrepItem) -> tuple[str, list[int] | None]:
+        """The mode and months the item really goes by."""
+        if item.refresh_mode != MODE_INHERIT:
+            return item.refresh_mode or MODE_NONE, item.refresh_months
+        rule = self.rule(item)
+        return (rule.mode, rule.months) if rule else (MODE_NONE, None)
+
+
+def rule_label(rule: PrepLocationRule | None) -> str | None:
+    """What a rule says, to read after ``Truck rule:``."""
+    if rule is None:
+        return None
+    if rule.mode == MODE_ANNUAL:
+        return month_list(rule.months)
+    return "printed date" if rule.mode == RULE_PRINTED else "no date"
+
+
+def needs_printed_date(item: PrepItem, book: Rulebook) -> bool:
+    """The item goes by its printed date and has none, so nothing will remind anybody."""
+    rule = book.followed(item)
+    return rule is not None and rule.mode == RULE_PRINTED and not item.expires_on
+
+
+def unsaved_copy(item: PrepItem) -> PrepItem:
+    """A copy that never joins the session, to try a change on."""
+    return PrepItem(**{c.key: getattr(item, c.key) for c in PrepItem.__table__.columns})
+
+
+@dataclass
+class RuleEffect:
+    """What new rules would do to one item that follows them."""
+
+    item: PrepItem
+    after: PrepItem
+    released: bool  # its rule went away, so it keeps its schedule as its own
+
+    @property
+    def moves(self) -> bool:
+        return self.item.next_refresh_date != self.after.next_refresh_date
+
+
+def rule_effects(db: Session, location: PrepLocation, rules: list) -> list[RuleEffect]:
+    """What replacing a location's rules would do. Changes nothing.
+
+    Only items that follow a rule are here. Stock that is already due stays due
+    when its months change: a new rule says when to replace things, not that
+    somebody has.
+    """
+    book, today, tz_name = Rulebook.load(db), today_for(db), local_timezone_name(db)
+    new = {rule.category: rule for rule in rules}
+    effects = []
+    for item in (
+        db.query(PrepItem)
+        .filter(PrepItem.location_id == location.id, PrepItem.refresh_mode == MODE_INHERIT)
+        .order_by(PrepItem.name)
+    ):
+        mode, months = book.plan(item)
+        after, rule = unsaved_copy(item), new.get(item.category)
+        if rule is None:
+            after.refresh_mode = MODE_ANNUAL if mode == MODE_ANNUAL else MODE_NONE
+            after.refresh_months = months
+        elif (rule.mode, rule.months) != (mode, months):
+            already_due = item.schedule_date and item.schedule_date <= today.isoformat()
+            if rule.mode != MODE_ANNUAL:
+                after.schedule_date = None
+            elif not already_due:
+                after.schedule_date = _yearly_date(item, rule.months, today, tz_name)
+        settle(after)
+        effects.append(RuleEffect(item, after, released=rule is None))
+    return effects
+
+
+def replace_rules(db: Session, location: PrepLocation, rules: list) -> None:
+    """Give a location these rules and no others, and move the items that follow them."""
+    for effect in rule_effects(db, location, rules):
+        for name in ("refresh_mode", "refresh_months", "schedule_date", "next_refresh_date"):
+            setattr(effect.item, name, getattr(effect.after, name))
+    old = {
+        rule.category: rule
+        for rule in db.query(PrepLocationRule).filter(PrepLocationRule.location_id == location.id)
+    }
+    for rule in rules:
+        row = old.pop(rule.category, None)
+        if row is None:
+            row = PrepLocationRule(location_id=location.id, category=rule.category)
+            db.add(row)
+        row.mode, row.months = rule.mode, rule.months
+    for row in old.values():
+        db.delete(row)
+
+
 # ── Working out the next refresh date ────────────────────────────────────────
 
 
@@ -189,7 +323,14 @@ def _in_stock_since(item: PrepItem, today: date, tz_name: str) -> date:
     return ensure_utc(item.created_at).astimezone(_zone(tz_name)).date()
 
 
-def apply_schedule(item: PrepItem, changes: dict, today: date, tz_name: str) -> None:
+def _yearly_date(item: PrepItem, months: list[int], today: date, tz_name: str) -> str:
+    fresh_until = _in_stock_since(item, today, tz_name) + timedelta(days=FRESH_DAYS)
+    return next_month_start(months, max(fresh_until, today)).isoformat()
+
+
+def apply_schedule(
+    item: PrepItem, changes: dict, today: date, tz_name: str, book: Rulebook
+) -> None:
     """Merge a request's schedule fields into an item and work out its dates.
 
     ``changes`` holds only what the request named. The merged result is what is
@@ -198,9 +339,16 @@ def apply_schedule(item: PrepItem, changes: dict, today: date, tz_name: str) -> 
 
     A yearly date is worked out when the item starts being yearly or its months
     change, and otherwise left alone: editing the notes of an item that is a
-    week overdue must not send it to next year.
+    week overdue must not send it to next year. The same goes for following a
+    location's rule, and for a move to a place with the same rule.
     """
+    old_plan = book.plan(item)
     old_mode, old_months = item.refresh_mode or MODE_NONE, item.refresh_months
+    for name in PLACE_FIELDS & changes.keys():
+        setattr(item, name, changes[name])
+    if old_mode != MODE_INHERIT and changes.keys() <= PLACE_FIELDS:
+        return  # its schedule is its own, wherever it goes
+
     mode = changes.get("refresh_mode") or old_mode
     interval = changes.get("refresh_interval_months", item.refresh_interval_months)
     months = changes.get("refresh_months", old_months)
@@ -208,7 +356,7 @@ def apply_schedule(item: PrepItem, changes: dict, today: date, tz_name: str) -> 
 
     # What Rally worked out goes with the schedule that worked it out, without
     # the request having to clear it by hand.
-    if mode == MODE_ANNUAL or old_mode == MODE_ANNUAL != mode:
+    if mode in DERIVED_MODES or old_mode in DERIVED_MODES:
         if "next_refresh_date" not in changes:
             chosen = None
         if "refresh_interval_months" not in changes:
@@ -218,21 +366,28 @@ def apply_schedule(item: PrepItem, changes: dict, today: date, tz_name: str) -> 
     # An item read and sent back whole carries the date it was read with, which
     # may be the printed one. That is not somebody choosing a date.
     if mode == old_mode and chosen and chosen == item.next_refresh_date:
-        chosen = None if mode == MODE_ANNUAL else item.schedule_date
+        chosen = None if mode in DERIVED_MODES else item.schedule_date
 
     if chosen and parse_date(chosen) is None:
         raise ValueError("next_refresh_date must be YYYY-MM-DD")
     validate_prep_schedule(mode, interval, chosen, months)
+    plan_mode, plan_months = mode, months
+    if mode == MODE_INHERIT:
+        rule = book.rule(item)
+        if rule is None:
+            raise ValueError(
+                "refresh_mode 'inherit' needs a location with a rule for the item's category"
+            )
+        plan_mode, plan_months = rule.mode, rule.months
 
     if mode == MODE_INTERVAL and not chosen:
         # No date given: the stock is assumed fresh today.
         chosen = add_months(today, interval).isoformat()
-    elif mode == MODE_ANNUAL:
-        if old_mode == MODE_ANNUAL and months == old_months and item.schedule_date:
+    elif plan_mode == MODE_ANNUAL:
+        if old_plan == (plan_mode, plan_months) and item.schedule_date:
             chosen = item.schedule_date
         else:
-            fresh_until = _in_stock_since(item, today, tz_name) + timedelta(days=FRESH_DAYS)
-            chosen = next_month_start(months, max(fresh_until, today)).isoformat()
+            chosen = _yearly_date(item, plan_months, today, tz_name)
 
     item.refresh_mode = mode
     item.refresh_interval_months = interval
@@ -243,12 +398,16 @@ def apply_schedule(item: PrepItem, changes: dict, today: date, tz_name: str) -> 
     settle(item)
 
 
-def refresh_reason(item: PrepItem) -> str | None:
+def refresh_reason(item: PrepItem, book: Rulebook | None = None) -> str | None:
     """Where the next refresh date came from, as people read it."""
+    if item.next_refresh_date and item.expires_on == item.next_refresh_date != item.schedule_date:
+        return "Printed date"
+    rule = book.followed(item) if book else None
+    if rule:
+        missing = " needed" if needs_printed_date(item, book) else ""
+        return f"{book.name(item.location_id)} rule: {rule_label(rule)}{missing}"
     if not item.next_refresh_date:
         return None
-    if item.expires_on == item.next_refresh_date != item.schedule_date:
-        return "Printed date"
     if item.refresh_mode == MODE_ANNUAL:
         return f"Every {month_list(item.refresh_months)}"
     if item.refresh_mode == MODE_INTERVAL:
@@ -323,19 +482,21 @@ def mark_refreshed(
     which is what re-arms the item.
     """
     item.last_refreshed_on = on.isoformat()
+    plan_mode, plan_months = Rulebook.load(db).plan(item)
 
     if item.refresh_mode == MODE_INTERVAL and item.refresh_interval_months:
         item.schedule_date = add_months(on, item.refresh_interval_months).isoformat()
-    elif item.refresh_mode == MODE_ANNUAL:
+    elif plan_mode == MODE_ANNUAL:
         start = on + timedelta(days=FRESH_DAYS)
         answered = parse_date(item.schedule_date)
         lead = timedelta(days=lead_days(item, default_lead_days(db)))
         if answered and on >= answered - lead:
             start = max(start, answered + timedelta(days=1))
-        item.schedule_date = next_month_start(item.refresh_months, start).isoformat()
+        item.schedule_date = next_month_start(plan_months, start).isoformat()
     else:
         item.schedule_date = None
-        item.refresh_mode = MODE_NONE
+        if item.refresh_mode != MODE_INHERIT:
+            item.refresh_mode = MODE_NONE
     item.expires_on = expires_on
     settle(item)
 
