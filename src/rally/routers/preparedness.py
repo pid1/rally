@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from rally import golist, prep_review, preparedness
 from rally.database import get_db
 from rally.models import PrepItem, PrepLocation, PrepRefreshNotice, PrepReview
+from rally.preparedness import Rulebook
 from rally.schemas import (
     UNSET,
     GoListGroup,
@@ -34,6 +35,10 @@ from rally.schemas import (
     PrepLocationUpdate,
     PrepNoticeResponse,
     PrepReviewResponse,
+    PrepRuleChange,
+    PrepRuleResponse,
+    PrepRulesPreviewRequest,
+    PrepRulesPreviewResponse,
     PrepSchedulePreviewRequest,
     PrepSchedulePreviewResponse,
 )
@@ -81,19 +86,17 @@ def _parse_iso(value: str | None, label: str) -> date | None:
         raise HTTPException(status_code=422, detail=f"{label} must be YYYY-MM-DD") from exc
 
 
-def _location_names(db: Session) -> dict[int, str]:
-    return {loc.id: loc.name for loc in db.query(PrepLocation).all()}
-
-
 def _to_response(
-    item: PrepItem, on_date: date, names: dict[int, str], default_lead: int
+    item: PrepItem, on_date: date, book: Rulebook, default_lead: int
 ) -> PrepItemResponse:
     """Attach the fields the UI needs but the database never stores."""
+    location = book.locations.get(item.location_id)
     return PrepItemResponse(
         id=item.id,
         name=item.name,
         quantity=item.quantity,
         location_id=item.location_id,
+        category=item.category,
         notes=item.notes,
         refresh_mode=item.refresh_mode,
         refresh_interval_months=item.refresh_interval_months,
@@ -101,25 +104,59 @@ def _to_response(
         next_refresh_date=item.next_refresh_date,
         expires_on=item.expires_on,
         schedule_date=item.schedule_date,
-        refresh_reason=preparedness.refresh_reason(item),
+        refresh_reason=preparedness.refresh_reason(item, book),
+        location_rule=preparedness.rule_label(book.rule(item)),
+        needs_printed_date=preparedness.needs_printed_date(item, book),
+        location_guidance=location.guidance if location else None,
         remind_days_before=item.remind_days_before,
         last_refreshed_on=item.last_refreshed_on,
         created_at=item.created_at,
         updated_at=item.updated_at,
         status=preparedness.status_of(item, on_date, default_lead),
         days_until=preparedness.days_until(item, on_date),
-        location_name=names.get(item.location_id, "Unassigned"),
+        location_name=book.name(item.location_id),
     )
 
 
-def _apply_schedule(db: Session, item: PrepItem, request) -> None:
+def _location_response(location: PrepLocation, book: Rulebook) -> PrepLocationResponse:
+    return PrepLocationResponse(
+        id=location.id,
+        name=location.name,
+        sort_order=location.sort_order,
+        guidance=location.guidance,
+        rules=[
+            PrepRuleResponse(
+                category=category,
+                mode=rule.mode,
+                months=rule.months,
+                label=preparedness.rule_label(rule),
+            )
+            for (location_id, category), rule in book.rules.items()
+            if location_id == location.id
+        ],
+        created_at=location.created_at,
+        updated_at=location.updated_at,
+    )
+
+
+def _clean_guidance(raw: str | None) -> str | None:
+    return (raw or "").strip() or None
+
+
+def _apply_schedule(db: Session, item: PrepItem, request, book: Rulebook) -> None:
     """Merge the schedule fields a request named into an item, or refuse with a 422."""
     changes = request.model_dump(
-        include=preparedness.SCHEDULE_FIELDS & request.model_fields_set, warnings=False
+        include=(preparedness.SCHEDULE_FIELDS | preparedness.PLACE_FIELDS)
+        & request.model_fields_set,
+        warnings=False,
     )
+    # A new item that says nothing about its schedule follows its location's rule.
+    if item.id is None and changes.keys() <= preparedness.PLACE_FIELDS | {"expires_on"}:
+        if (changes.get("location_id"), changes.get("category")) in book.rules:
+            changes["refresh_mode"] = preparedness.MODE_INHERIT
     try:
         preparedness.apply_schedule(
-            item, changes, preparedness.today_for(db), local_timezone_name(db)
+            item, changes, preparedness.today_for(db), local_timezone_name(db), book
         )
     except ValueError as exc:
         db.rollback()
@@ -131,12 +168,14 @@ def _apply_schedule(db: Session, item: PrepItem, request) -> None:
 
 @router.get("/locations", response_model=list[PrepLocationResponse])
 def list_locations(db: Session = Depends(get_db)):
-    """Physical walking order, ties broken alphabetically."""
-    return (
-        db.query(PrepLocation)
-        .order_by(PrepLocation.sort_order.asc(), PrepLocation.name.asc())
-        .all()
-    )
+    """Physical walking order, ties broken alphabetically.
+
+    ``guidance`` is what to know when restocking a place, and ``rules`` is how
+    it refreshes each category of item.
+    """
+    book = Rulebook.load(db)
+    locations = sorted(book.locations.values(), key=lambda loc: (loc.sort_order, loc.name))
+    return [_location_response(location, book) for location in locations]
 
 
 @router.post("/locations", response_model=PrepLocationResponse, status_code=201)
@@ -146,15 +185,26 @@ def create_location(location: PrepLocationCreate, db: Session = Depends(get_db))
     if _find_location_by_name(db, name):
         raise HTTPException(status_code=409, detail="A location with that name already exists")
 
-    db_location = PrepLocation(name=name, sort_order=location.sort_order)
+    db_location = PrepLocation(
+        name=name, sort_order=location.sort_order, guidance=_clean_guidance(location.guidance)
+    )
     db.add(db_location)
+    db.flush()
+    preparedness.replace_rules(db, db_location, location.rules)
     db.commit()
     db.refresh(db_location)
-    return db_location
+    return _location_response(db_location, Rulebook.load(db))
 
 
 @router.put("/locations/{location_id}", response_model=PrepLocationResponse)
 def update_location(location_id: int, location: PrepLocationUpdate, db: Session = Depends(get_db)):
+    """Partially update a location.
+
+    ``rules``, when sent, replaces all of the location's rules, and every item
+    that follows one gets a new refresh date. Items with their own schedule are
+    left alone. Ask ``rules/preview`` first and tell the person how many items
+    would move.
+    """
     db_location = db.query(PrepLocation).filter(PrepLocation.id == location_id).first()
     if not db_location:
         raise HTTPException(status_code=404, detail="Location not found")
@@ -168,10 +218,38 @@ def update_location(location_id: int, location: PrepLocationUpdate, db: Session 
 
     if location.sort_order is not None:
         db_location.sort_order = location.sort_order
+    if location.guidance is not UNSET:
+        db_location.guidance = _clean_guidance(location.guidance)
+    if location.rules is not None:
+        preparedness.replace_rules(db, db_location, location.rules)
 
     db.commit()
     db.refresh(db_location)
-    return db_location
+    return _location_response(db_location, Rulebook.load(db))
+
+
+@router.post("/locations/{location_id}/rules/preview", response_model=PrepRulesPreviewResponse)
+def preview_location_rules(
+    location_id: int, request: PrepRulesPreviewRequest, db: Session = Depends(get_db)
+):
+    """List the items whose refresh date new rules would move. Changes nothing."""
+    db_location = db.query(PrepLocation).filter(PrepLocation.id == location_id).first()
+    if not db_location:
+        raise HTTPException(status_code=404, detail="Location not found")
+    effects = preparedness.rule_effects(db, db_location, request.rules)
+    return PrepRulesPreviewResponse(
+        changes=[
+            PrepRuleChange(
+                item_id=effect.item.id,
+                name=effect.item.name,
+                current_date=effect.item.next_refresh_date,
+                new_date=effect.after.next_refresh_date,
+            )
+            for effect in effects
+            if effect.moves
+        ],
+        released=sum(effect.released for effect in effects),
+    )
 
 
 @router.delete("/locations/{location_id}", status_code=204)
@@ -182,11 +260,15 @@ def delete_location(location_id: int, db: Session = Depends(get_db)):
     here, so an orphaned ``location_id`` would make those items silently vanish
     from every rendered group — including the go list, which is the failure
     that actually matters. Same reasoning as ``delete_store`` on shopping.
+
+    Items that followed one of its rules keep their dates as their own schedule.
     """
     db_location = db.query(PrepLocation).filter(PrepLocation.id == location_id).first()
     if not db_location:
         raise HTTPException(status_code=404, detail="Location not found")
 
+    preparedness.replace_rules(db, db_location, [])
+    db.flush()
     db.query(PrepItem).filter(PrepItem.location_id == location_id).update(
         {"location_id": None}, synchronize_session=False
     )
@@ -250,8 +332,8 @@ def list_items(
     else:  # location — unassigned sorts last
         items.sort(key=lambda i: (order.get(i.location_id, (10**6, "zzz")), i.name.lower()))
 
-    names = _location_names(db)
-    return [_to_response(i, on_date, names, default_lead) for i in items]
+    book = Rulebook.load(db)
+    return [_to_response(i, on_date, book, default_lead) for i in items]
 
 
 @router.post("/items", response_model=PrepItemResponse, status_code=201)
@@ -266,6 +348,10 @@ def create_item(item: PrepItemCreate, db: Session = Depends(get_db)):
     first is at least 30 days away. ``expires_on`` is the date printed on the
     package. ``next_refresh_date`` in the answer is whichever comes first, and
     ``refresh_reason`` says which.
+
+    With a ``location_id`` and ``category`` whose location has a rule for it,
+    leave the schedule out and the item follows the rule (``inherit``). Setting
+    a ``refresh_mode`` gives it its own schedule instead.
     """
     name = _clean_name(item.name, "Item name")
     _require_location(db, item.location_id)
@@ -274,15 +360,14 @@ def create_item(item: PrepItemCreate, db: Session = Depends(get_db)):
     db_item = PrepItem(
         name=name,
         quantity=item.quantity,
-        location_id=item.location_id,
         notes=item.notes,
         remind_days_before=item.remind_days_before,
     )
-    _apply_schedule(db, db_item, item)
+    _apply_schedule(db, db_item, item, Rulebook.load(db))
     db.add(db_item)
     db.commit()
     db.refresh(db_item)
-    return _to_response(db_item, on_date, _location_names(db), preparedness.default_lead_days(db))
+    return _to_response(db_item, on_date, Rulebook.load(db), preparedness.default_lead_days(db))
 
 
 @router.get("/items/{item_id}", response_model=PrepItemResponse)
@@ -291,7 +376,7 @@ def get_item(item_id: int, db: Session = Depends(get_db)):
     if not db_item:
         raise HTTPException(status_code=404, detail="Item not found")
     return _to_response(
-        db_item, preparedness.today_for(db), _location_names(db), preparedness.default_lead_days(db)
+        db_item, preparedness.today_for(db), Rulebook.load(db), preparedness.default_lead_days(db)
     )
 
 
@@ -300,7 +385,8 @@ def update_item(item_id: int, item: PrepItemUpdate, db: Session = Depends(get_db
     """Partially update an item.
 
     ``next_refresh_date`` sets the schedule's own date, for the modes that take
-    one. A printed ``expires_on`` that is sooner still wins.
+    one. A printed ``expires_on`` that is sooner still wins. ``refresh_mode``
+    ``inherit`` returns an item to its location's rule.
     """
     db_item = db.query(PrepItem).filter(PrepItem.id == item_id).first()
     if not db_item:
@@ -314,16 +400,15 @@ def update_item(item_id: int, item: PrepItemUpdate, db: Session = Depends(get_db
         db_item.notes = item.notes
     if item.location_id is not UNSET:
         _require_location(db, item.location_id)
-        db_item.location_id = item.location_id
     if item.remind_days_before is not UNSET:
         db_item.remind_days_before = item.remind_days_before
-    if preparedness.SCHEDULE_FIELDS & item.model_fields_set:
-        _apply_schedule(db, db_item, item)
+    if (preparedness.SCHEDULE_FIELDS | preparedness.PLACE_FIELDS) & item.model_fields_set:
+        _apply_schedule(db, db_item, item, Rulebook.load(db))
 
     db.commit()
     db.refresh(db_item)
     return _to_response(
-        db_item, preparedness.today_for(db), _location_names(db), preparedness.default_lead_days(db)
+        db_item, preparedness.today_for(db), Rulebook.load(db), preparedness.default_lead_days(db)
     )
 
 
@@ -353,7 +438,7 @@ def refresh_item(item_id: int, body: PrepItemRefresh | None = None, db: Session 
     on = _parse_iso(body.on, "on") if body and body.on else preparedness.today_for(db)
     preparedness.mark_refreshed(db, db_item, on, body.expires_on if body else None)
     return _to_response(
-        db_item, preparedness.today_for(db), _location_names(db), preparedness.default_lead_days(db)
+        db_item, preparedness.today_for(db), Rulebook.load(db), preparedness.default_lead_days(db)
     )
 
 
@@ -369,12 +454,13 @@ def preview_schedule(request: PrepSchedulePreviewRequest, db: Session = Depends(
         saved = db.query(PrepItem).filter(PrepItem.id == request.item_id).first()
         if not saved:
             raise HTTPException(status_code=404, detail="Item not found")
-        # A copy that never joins the session, so nothing here can be saved.
-        probe = PrepItem(**{c.key: getattr(saved, c.key) for c in PrepItem.__table__.columns})
-    _apply_schedule(db, probe, request)
+        probe = preparedness.unsaved_copy(saved)
+    book = Rulebook.load(db)
+    _apply_schedule(db, probe, request, book)
     return PrepSchedulePreviewResponse(
         next_refresh_date=probe.next_refresh_date,
-        refresh_reason=preparedness.refresh_reason(probe),
+        refresh_reason=preparedness.refresh_reason(probe, book),
+        needs_printed_date=preparedness.needs_printed_date(probe, book),
     )
 
 
@@ -388,7 +474,7 @@ def get_go_list(
 ):
     on_date = preparedness.today_for(db)
     default_lead = preparedness.default_lead_days(db)
-    names = _location_names(db)
+    book = Rulebook.load(db)
     groups = golist.build_groups(db, location or None)
 
     return GoListResponse(
@@ -398,7 +484,7 @@ def get_go_list(
             GoListGroup(
                 location_id=lid,
                 location_name=name,
-                items=[_to_response(i, on_date, names, default_lead) for i in items],
+                items=[_to_response(i, on_date, book, default_lead) for i in items],
             )
             for lid, name, items in groups
         ],
@@ -451,7 +537,7 @@ def run_digest(
     on_date = preparedness.today_for(db)
     default_lead = preparedness.default_lead_days(db)
     result = preparedness.send_digest(db, on_date, dry_run=dry_run)
-    names = _location_names(db)
+    book = Rulebook.load(db)
 
     return PrepDigestResponse(
         ran_on=on_date.isoformat(),
@@ -462,7 +548,7 @@ def run_digest(
             PrepDigestItem(
                 id=i.id,
                 name=i.name,
-                location_name=names.get(i.location_id, "Unassigned"),
+                location_name=book.name(i.location_id),
                 next_refresh_date=i.next_refresh_date,
                 status=preparedness.status_of(i, on_date, default_lead),
             )

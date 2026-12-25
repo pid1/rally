@@ -317,9 +317,28 @@ def _open_kit_notes(page):
 
 
 def _open_yearly_item(page):
-    """An item with both a yearly schedule and a printed date, and which wins."""
+    """An item that follows its location's rule, with a later printed date."""
     page.locator(".prep-row", has_text="Antihistamine").get_by_role("button", name="Edit").click()
     page.wait_for_selector("#item-schedule-preview .recurrence-preview-lead")
+    page.wait_for_timeout(300)
+
+
+def _open_location_rules(page):
+    """A location unfolded in `Manage locations`: its guidance and its rules."""
+    page.click("#btn-manage-locations")
+    page.get_by_role("button", name="Edit Truck").click()
+    page.wait_for_timeout(300)
+
+
+def _open_rule_change(page):
+    """New months for the truck's medicine, and the question about what moves."""
+    _open_location_rules(page)
+    months = page.get_by_role("group", name="Months for Medicine")
+    for box in months.locator("input:checked").all():
+        box.uncheck()
+    months.locator("input").nth(9).check()
+    page.locator("#location-manage-list [data-action=save]").click()
+    page.wait_for_selector("#dialog-modal-overlay .dialog-list", state="visible")
     page.wait_for_timeout(300)
 
 
@@ -851,6 +870,21 @@ SHOTS: tuple[Shot, ...] = (
         height=1300,
         element="#item-modal-overlay .modal-content",
         setup=_open_yearly_item,
+    ),
+    Shot(
+        "preparedness-location",
+        "/preparedness",
+        height=1500,
+        element="#location-modal-overlay .modal-content",
+        setup=_open_location_rules,
+    ),
+    Shot(
+        "preparedness-rule-change",
+        "/preparedness",
+        width=390,
+        height=844,
+        element="#dialog-modal-overlay .modal-content",
+        setup=_open_rule_change,
     ),
     Shot(
         "preparedness-refreshed",
