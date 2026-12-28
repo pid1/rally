@@ -23,8 +23,9 @@ connection that acts for them (#378) is disabled and set to act for
 Everyone; the page names those itself, from ``GET /api/connections``, so
 their names stay out of the delete question MCP can read.
 
-Their medications go with them, every recorded dose included, and they stop
-being reminded about anybody else's.
+The medications only they take go with them, every dose they took is deleted,
+shared medications lose them (never becoming Anyone's), and they stop being
+reminded about anybody else's.
 
 Deleting events takes their packing lists off days. A day nobody else uses is
 the #313 question, asked once for the whole delete (``ReleaseNeeded``) until

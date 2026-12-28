@@ -10,7 +10,7 @@ from rally.calendars.inputs import resolve_event_times
 from rally.calendars.occurrence import resolve_local
 from rally.database import SessionLocal, init_db
 from rally.medications import instant as dose_instant
-from rally.medications import scheduled_times
+from rally.medications import record_medication, scheduled_times
 from rally.models import (
     Calendar,
     DashboardSnapshot,
@@ -572,7 +572,7 @@ def seed():
             db.add(prep_item)
 
         # Medications, one of each kind: every day, twice a day for a course
-        # that ends, weekdays only, as needed, and one that is paused. The last
+        # that ends, weekdays only, as needed, and one that is suspended. The last
         # week is answered with a miss and a skip in it. Today's doses are
         # answered only where their time has passed, and Emma's never is, so
         # the page shows one waiting whenever the demo is opened after 8 AM.
@@ -580,17 +580,19 @@ def seed():
             datetime.combine(today_date - timedelta(days=7), time.min), ZoneInfo(seed_tz)
         ).astimezone(UTC)
         emma_allergy = Medication(
-            member_id=emma.id,
+            member_ids=[emma.id],
             name="Cetirizine",
-            dose="5 mL",
+            dose_amount="5",
+            dose_unit="mL",
             instructions="Use the oral syringe in the kitchen drawer",
             times=["08:00"],
             follow_up_minutes=30,
         )
         jake_course = Medication(
-            member_id=jake.id,
+            member_ids=[jake.id],
             name="Amoxicillin",
-            dose="7.5 mL",
+            dose_amount="7.5",
+            dose_unit="mL",
             instructions="With food. Keep it in the fridge.",
             times=["08:00", "20:00"],
             start_date=in_days(-7),
@@ -598,47 +600,79 @@ def seed():
             follow_up_minutes=30,
         )
         mom_vitamin = Medication(
-            member_id=mom.id,
+            member_ids=[mom.id],
             name="Vitamin D",
-            dose="1 tablet",
+            dose_amount="1/2",
+            dose_unit="tablet",
             times=["07:30"],
             weekdays=[0, 1, 2, 3, 4],
         )
         dad_evening = Medication(
-            member_id=dad.id, name="Magnesium", dose="1 capsule", times=["21:00"]
+            member_ids=[dad.id],
+            name="Magnesium",
+            dose_amount="2",
+            dose_unit="capsule",
+            times=["21:00"],
         )
         jake_fever = Medication(
-            member_id=jake.id,
+            member_ids=[jake.id],
             name="Children's ibuprofen",
-            dose="5 mL",
+            dose_amount="5",
+            dose_unit="mL",
             instructions="For a fever or sore throat",
             schedule="as_needed",
             min_hours_between=6,
         )
-        emma_paused = Medication(
-            member_id=emma.id,
+        emma_suspended = Medication(
+            member_ids=[emma.id],
             name="Saline nasal spray",
-            dose="1 spray each side",
+            dose_amount="1",
+            dose_unit="spray",
+            instructions="In each side",
             times=["19:30"],
             active=False,
         )
+        # Shared bottles: each person who takes it has their own gap.
+        adult_pain = Medication(
+            member_ids=sorted([mom.id, dad.id]),
+            name="Acetaminophen",
+            dose_amount="2",
+            dose_unit="tablet",
+            schedule="as_needed",
+            min_hours_between=6,
+        )
+        child_pain = Medication(
+            member_ids=sorted([emma.id, jake.id]),
+            name="Children's acetaminophen",
+            dose_amount="5",
+            dose_unit="mL",
+            instructions="Use the cup that comes with it",
+            schedule="as_needed",
+            min_hours_between=6,
+        )
+        # Nobody checked: anyone in the house.
+        anyone_antacid = Medication(
+            member_ids=[],
+            name="Antacid",
+            dose_amount="2",
+            dose_unit="chewable",
+            schedule="as_needed",
+        )
         medications = [
-            emma_allergy, jake_course, mom_vitamin, dad_evening, jake_fever, emma_paused,
+            emma_allergy, jake_course, mom_vitamin, dad_evening, jake_fever, emma_suspended,
+            adult_pain, child_pain, anyone_antacid,
         ]  # fmt: skip
         for med in medications:
             med.settled_at = week_ago
         db.add_all(medications)
         db.flush()
         for med in medications:
+            if med.person_id is None:
+                continue  # a shared medication reminds nobody
             # The children's reminders go to both parents.
-            people = [mom, dad] if med.member_id in (emma.id, jake.id) else [None]
-            for person in people:
-                db.add(
-                    MedicationRecipient(
-                        medication_id=med.id,
-                        member_id=person.id if person else med.member_id,
-                    )
-                )
+            people = [mom.id, dad.id] if med.person_id in (emma.id, jake.id) else [med.person_id]
+            for person_id in people:
+                db.add(MedicationRecipient(medication_id=med.id, member_id=person_id))
         seeded_now = now_utc()
         for med in (emma_allergy, jake_course, mom_vitamin, dad_evening):
             for days_ago in range(7, -1, -1):
@@ -653,25 +687,48 @@ def seed():
                         status = "missed"
                     elif med is dad_evening and days_ago == 2:
                         status = "skipped"
-                    db.add(
-                        MedicationDose(
-                            medication_id=med.id,
-                            dose_date=day.isoformat(),
-                            dose_time=hhmm,
-                            status=status,
-                            taken_at=answered_at if status == "taken" else None,
-                        )
+                    row = MedicationDose(
+                        medication_id=med.id,
+                        member_id=med.person_id,
+                        dose_date=day.isoformat(),
+                        dose_time=hhmm,
+                        status=status,
+                        taken_at=answered_at if status == "taken" else None,
                     )
+                    # Mom's vitamin D was a whole tablet until four days ago:
+                    # those doses keep reading "1 tablet" in history.
+                    record_medication(
+                        row, med, "1" if med is mom_vitamin and days_ago > 3 else None
+                    )
+                    db.add(row)
         ibuprofen_at = seeded_now - timedelta(hours=2)
-        db.add(
-            MedicationDose(
-                medication_id=jake_fever.id,
-                dose_date=ibuprofen_at.astimezone(ZoneInfo(seed_tz)).date().isoformat(),
-                status="taken",
-                taken_at=ibuprofen_at,
-                note="Sore throat",
-            )
+        ibuprofen = MedicationDose(
+            medication_id=jake_fever.id,
+            member_id=jake.id,
+            dose_date=ibuprofen_at.astimezone(ZoneInfo(seed_tz)).date().isoformat(),
+            status="taken",
+            taken_at=ibuprofen_at,
+            note="Sore throat",
         )
+        record_medication(ibuprofen, jake_fever)
+        db.add(ibuprofen)
+        # Mom took 1 tablet, not the usual 2: a dose's own amount.
+        shared_doses = (
+            (adult_pain, mom, 3, "1"),
+            (adult_pain, dad, 26, None),
+            (child_pain, emma, 4, None),
+        )
+        for med, member, hours_ago, amount in shared_doses:
+            taken = seeded_now - timedelta(hours=hours_ago)
+            row = MedicationDose(
+                medication_id=med.id,
+                member_id=member.id,
+                dose_date=taken.astimezone(ZoneInfo(seed_tz)).date().isoformat(),
+                status="taken",
+                taken_at=taken,
+            )
+            record_medication(row, med, amount)
+            db.add(row)
 
         # Past meals across all meal types with a range of ratings (and some
         # unrated) so the Previous Meals page and its meal-type/rating filters

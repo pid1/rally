@@ -1015,8 +1015,11 @@ class Medication(Base):
 
     ``schedule`` is ``scheduled`` (at ``times`` on ``weekdays``) or
     ``as_needed`` (no times; logged when taken, optionally with a minimum gap
-    between doses). Name, dose and instructions are free text, as printed on
-    the label: Rally reminds and records, and never works out what is safe.
+    between doses). ``member_ids`` is who takes it: one person, several (Mom
+    and Dad's acetaminophen) or none, which is Anyone. Several or none is as
+    needed only, and the gap is counted per person. Every dose says who took it. Name and instructions are free text, as printed on the
+    label; the dose is an amount and a unit from ``rally.dose.UNITS``. Rally
+    reminds and records, and never works out what is safe.
 
     ``settled_at`` is what keeps history true. Every scheduled dose at or
     before it either has a ``medication_doses`` row or was never expected;
@@ -1031,9 +1034,14 @@ class Medication(Base):
     __tablename__ = "medications"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    member_id: Mapped[int] = mapped_column(Integer, index=True)  # FK to family_members.id
+    # Who takes it (family_members ids, sorted). One person: scheduled or as
+    # needed. Several, or none (Anyone): as needed only.
+    member_ids: Mapped[list] = mapped_column(JSON, default=list)
     name: Mapped[str] = mapped_column(String(200))
-    dose: Mapped[str | None] = mapped_column(String(100), nullable=True)  # "5 mL", as typed
+    # "1 1/2" and "tablet"; read together by rally.dose.label(). Nullable only for
+    # a row made before the split: the API requires both.
+    dose_amount: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    dose_unit: Mapped[str | None] = mapped_column(String(20), nullable=True)  # rally.dose.UNITS
     instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
     schedule: Mapped[str] = mapped_column(String(10), default="scheduled")
     times: Mapped[list] = mapped_column(JSON, default=list)  # sorted local "HH:MM"
@@ -1052,6 +1060,12 @@ class Medication(Base):
         CheckConstraint("schedule IN ('scheduled','as_needed')", name="ck_medication_schedule"),
     )
 
+    @property
+    def person_id(self) -> int | None:
+        """The one person who takes it, or None when it is shared (several or Anyone)."""
+        ids = self.member_ids or []
+        return ids[0] if len(ids) == 1 else None
+
 
 class MedicationRecipient(Base):
     """Who is reminded about a medication: the person taking it, a parent, or both."""
@@ -1068,7 +1082,12 @@ class MedicationRecipient(Base):
 
 
 class MedicationDose(Base):
-    """What happened to one dose. A scheduled dose nobody has answered has no row.
+    """What happened to one dose. A scheduled dose nobody has answered has no
+    row, unless today's amount or note was planned for it: then it has a
+    ``missed`` row, which reads as unmarked until its day is over.
+
+    A row keeps the medication's name, amount and unit as they were when it
+    was written, so history stays true when the medication changes.
 
     The unique index is the double-dose guard: two parents marking the same
     dose at once cannot both succeed. An as-needed dose has a NULL
@@ -1079,6 +1098,21 @@ class MedicationDose(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     medication_id: Mapped[int] = mapped_column(Integer, index=True)  # FK to medications.id
+    # Who took it, or was to (FK to family_members.id). Nullable only for safety:
+    # every dose is written with one.
+    member_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    # The medication as it was when this dose was written: its name, the amount
+    # given (Dad took 2, not 1) and its unit. History reads these, so changing
+    # the medication (a GLP-1 stepping up from 0.25 mg to 0.5 mg) changes only
+    # the doses after it. Nullable only for safety: every dose is written with
+    # them (``medications.record_medication``).
+    med_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    dose_amount: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    dose_unit: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # A scheduled medication taken outside its schedule (no ``dose_time``). Kept
+    # on the dose, so it still reads "Extra dose" if the medication later
+    # becomes as needed.
+    extra: Mapped[bool] = mapped_column(Boolean, default=False)
     dose_date: Mapped[str] = mapped_column(String(10), index=True)  # local YYYY-MM-DD
     dose_time: Mapped[str | None] = mapped_column(String(5), nullable=True)  # local HH:MM
     status: Mapped[str] = mapped_column(String(10))  # taken | skipped | missed

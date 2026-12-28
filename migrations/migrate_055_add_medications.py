@@ -17,9 +17,10 @@ STATEMENTS = (
     """
     CREATE TABLE IF NOT EXISTS medications (
         id INTEGER NOT NULL PRIMARY KEY,
-        member_id INTEGER NOT NULL,
+        member_ids JSON NOT NULL,
         name VARCHAR(200) NOT NULL,
-        dose VARCHAR(100),
+        dose_amount VARCHAR(20),
+        dose_unit VARCHAR(20),
         instructions TEXT,
         schedule VARCHAR(10) NOT NULL,
         times JSON NOT NULL,
@@ -36,7 +37,6 @@ STATEMENTS = (
         CONSTRAINT ck_medication_schedule CHECK (schedule IN ('scheduled','as_needed'))
     )
     """,
-    "CREATE INDEX IF NOT EXISTS ix_medications_member_id ON medications (member_id)",
     """
     CREATE TABLE IF NOT EXISTS medication_recipients (
         id INTEGER NOT NULL PRIMARY KEY,
@@ -54,6 +54,11 @@ STATEMENTS = (
     CREATE TABLE IF NOT EXISTS medication_doses (
         id INTEGER NOT NULL PRIMARY KEY,
         medication_id INTEGER NOT NULL,
+        member_id INTEGER,
+        med_name VARCHAR(200),
+        dose_amount VARCHAR(20),
+        dose_unit VARCHAR(20),
+        extra BOOLEAN NOT NULL DEFAULT 0,
         dose_date VARCHAR(10) NOT NULL,
         dose_time VARCHAR(5),
         status VARCHAR(10) NOT NULL,
@@ -67,6 +72,7 @@ STATEMENTS = (
     "CREATE INDEX IF NOT EXISTS ix_medication_doses_medication_id "
     "ON medication_doses (medication_id)",
     "CREATE INDEX IF NOT EXISTS ix_medication_doses_dose_date ON medication_doses (dose_date)",
+    "CREATE INDEX IF NOT EXISTS ix_medication_doses_member_id ON medication_doses (member_id)",
     "CREATE UNIQUE INDEX IF NOT EXISTS ix_medication_doses_unique "
     "ON medication_doses (medication_id, dose_date, dose_time)",
     """

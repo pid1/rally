@@ -250,7 +250,7 @@ def test_over_filtered_inventory_does_blame_the_filters(browser, live_server):
     """With a filter actually applied, the filter message is the right one."""
     context, page = _open(browser, live_server, "/preparedness")
     try:
-        page.wait_for_selector("#groups-container .prep-group, #groups-container .editable-item")
+        page.wait_for_selector("#groups-container .section-group, #groups-container .editable-item")
         page.fill("#search-input", "kryptonite")
         page.wait_for_function(
             "() => document.querySelector('#groups-container .container-empty-state')"

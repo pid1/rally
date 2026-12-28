@@ -1,0 +1,52 @@
+{# Log a Dose, shared by Medications (Add Dose) and Manage Medications (a row's
+   Log dose), with static/log_dose.js. #}
+{% from "_medication_fields.html" import amount_field %}
+    <!-- Log a Dose: any current medication's from Add Dose (a Medication select),
+         or one medication's from its row on Manage Medications. -->
+    <div class="modal-overlay" id="log-modal-overlay">
+        <div class="modal-content">
+            <h3>Log a Dose</h3>
+            <div class="modal-scroll">
+            <div class="modal-body">
+                <form id="log-form" autocomplete="off" novalidate>
+                    <div class="form-group" id="log-med-group">
+                        <label for="log-med">Medication</label>
+                        <select id="log-med" required></select>
+                        <div class="form-message" id="log-med-message" role="alert" hidden></div>
+                    </div>
+                    <p class="form-group" id="log-what" hidden></p>
+                    <div class="form-group" id="log-extra-hint" hidden>
+                        <small>Taken outside its schedule: logged as an extra dose.</small>
+                    </div>
+                    <div class="form-group" id="log-who-group" hidden>
+                        <label for="log-who">Who took it</label>
+                        <select id="log-who" required></select>
+                        <div class="form-message" id="log-who-message" role="alert" hidden></div>
+                    </div>
+                    {{ amount_field("log") }}
+                    <div class="form-group">
+                        <label for="log-when">When</label>
+                        <select id="log-when">
+                            <option value="now">Just now</option>
+                            <option value="earlier">Earlier</option>
+                        </select>
+                    </div>
+                    <div class="form-group" id="log-at-group" hidden>
+                        <label for="log-at">Taken at, today</label>
+                        <input type="time" id="log-at">
+                        <div class="form-message" id="log-at-message" role="alert" hidden></div>
+                    </div>
+                    <div class="form-group">
+                        <label for="log-note">Note</label>
+                        <input type="text" id="log-note" maxlength="200" placeholder="e.g. Fever of 101">
+                    </div>
+                </form>
+                <div class="form-message" id="log-message" role="alert" hidden></div>
+                <div class="modal-actions">
+                    <button type="submit" form="log-form" class="btn btn--primary">Save</button>
+                    <button type="button" class="btn" id="btn-cancel-log">Cancel</button>
+                </div>
+            </div>
+            </div>
+        </div>
+    </div>

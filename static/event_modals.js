@@ -111,7 +111,7 @@ async function fetchNativeCalendars() {
 function renderAttendeeCheckboxes() {
     const box = document.getElementById('event-attendees');
     box.innerHTML = familyMembers
-        .map(m => `<label class="weekday-label"><input type="checkbox" id="event-attendee-${m.id}" value="${m.id}"> ${escapeHtml(m.name)}</label>`)
+        .map(m => `<label class="checkbox-label"><input type="checkbox" id="event-attendee-${m.id}" value="${m.id}"> ${escapeHtml(m.name)}</label>`)
         .join('') || '<small>No family members yet — add one in Settings.</small>';
     box.querySelectorAll('input').forEach(input => {
         input.addEventListener('change', updateNotifyHelp);

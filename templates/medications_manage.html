@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% set nav_active = "medications" %}
+{% block title %}Manage Medications{% endblock %}
+{% block subtitle %}Medications{% endblock %}
+
+{% block content %}
+    <div class="page stack">
+        <header class="page-header">
+            <div class="page-header-row">
+                <h2>Manage Medications</h2>
+                <div class="page-header-actions">
+                    <button type="button" class="btn btn--primary" id="btn-add-medication">Add Medication</button>
+                </div>
+            </div>
+            <div class="page-header-meta">
+                <a class="link-quiet" href="/medications">Back to today's medications</a>
+            </div>
+        </header>
+
+        <section aria-labelledby="all-heading">
+            <div class="section-header">
+                <h3 id="all-heading">All medications</h3>
+                <span class="section-count" id="all-count"></span>
+            </div>
+            <div class="list-container" id="all-container">
+                <div class="container-loading-state">Loading medications…</div>
+            </div>
+        </section>
+
+        <p class="page-note">Rally reminds you and keeps a record. It doesn't check doses or interactions, so follow the label and your doctor or pharmacist.</p>
+    </div>
+
+    {% include "_medication_modal.html" %}
+    {% include "_log_dose_modal.html" %}
+
+    <script src="{{ static_url('medications.js') }}"></script>
+    <script src="{{ static_url('medication_form.js') }}"></script>
+    <script src="{{ static_url('log_dose.js') }}"></script>
+    <script>
+        const { request, pill, nameHtml, isShared, whose, byName, reminderText } = Medications;
+        const el = (id) => document.getElementById(id);
+        const LOCAL_TIMEZONE = {{ local_timezone | tojson }};
+        const todayIso = () => todayLocal(LOCAL_TIMEZONE);
+
+        let members = [];
+        let medications = [];
+
+        async function load() {
+            try {
+                [members, medications] = await Promise.all([request('/api/family'), request('/api/medications')]);
+            } catch (error) {
+                console.error(error);
+                // What is on screen stays; only a page with nothing yet says so.
+                if (!medications.length) {
+                    el('all-container').innerHTML =
+                        '<div class="container-empty-state">Could not load medications. Please try again.</div>';
+                }
+                return;
+            }
+            medications.sort(byName);
+            MedicationForm.setData(members, medications);
+            LogDose.setData(members, medications, todayIso());
+            render();
+        }
+
+        // An as-needed medication's last dose and, while its gap runs, how long
+        // to wait: each person's own on a shared one (Mom's dose doesn't hold Dad back).
+        function lastTakenMeta(med) {
+            if (med.schedule !== 'as_needed') return [];
+            const current = med.active && !med.ended;
+            if (isShared(med)) {
+                if (!med.takers.length) return ['<span>Not taken yet</span>'];
+                return med.takers.flatMap(t => [
+                    `<span>${escapeHtml(`${t.member_name} last took it ${t.last_taken_label}`)}</span>`,
+                    ...(current && t.next_ok_label ? [pill('due', `${t.member_name}: wait until ${t.next_ok_label}`)] : []),
+                ]);
+            }
+            const meta = [`<span>${med.last_taken_label ? `Last taken ${escapeHtml(med.last_taken_label)}` : 'Not taken yet'}</span>`];
+            if (current && med.next_ok_label) meta.push(pill('due', `Wait until ${med.next_ok_label}`));
+            return meta;
+        }
+
+        function render() {
+            el('all-count').textContent = medications.length
+                ? `${medications.length} medication${medications.length === 1 ? '' : 's'}` : '';
+            if (!medications.length) {
+                el('all-container').innerHTML =
+                    '<div class="container-empty-state">No medications yet. Add the first one, and Rally will remind whoever you choose.</div>';
+                return;
+            }
+            el('all-container').innerHTML = medications.map(med => {
+                const meta = [`<span>${escapeHtml(med.member_name)}</span>`];
+                if (med.ended) meta.push('<span class="tag">Finished</span>');
+                else if (!med.active) meta.push('<span class="tag">Suspended</span>');
+                meta.push(`<span>${escapeHtml(med.schedule_label)}</span>`);
+                const reminder = reminderText(med);
+                if (reminder) meta.push(`<span>${escapeHtml(reminder)}</span>`);
+                meta.push(...lastTakenMeta(med));
+                const label = escapeHtml(whose(med));
+                // Only a medication taken today can be logged: active, started, not finished.
+                const current = med.active && !med.ended && !(med.start_date && med.start_date > todayIso());
+                const log = current ? `<button type="button" class="btn btn--quiet btn--sm" data-log="${med.id}"
+                    aria-label="Log a dose: ${label}">Log dose</button>` : '';
+                const toggle = med.ended ? '' : `<button type="button" class="btn btn--quiet btn--sm" data-toggle="${med.id}"
+                    aria-label="${med.active ? 'Suspend' : 'Resume'}: ${label}">${med.active ? 'Suspend' : 'Resume'}</button>`;
+                return `
+                    <div class="editable-item" data-medication="${med.id}">
+                        <div class="editable-item-content">
+                            ${nameHtml(med)}
+                            <div class="row-meta">${meta.join('')}</div>
+                        </div>
+                        <div class="editable-item-actions">
+                            ${log}
+                            ${toggle}
+                            <button type="button" class="btn btn--quiet btn--sm" data-edit="${med.id}" aria-label="Edit: ${label}">Edit</button>
+                        </div>
+                    </div>`;
+            }).join('');
+        }
+
+        el('all-container').addEventListener('click', async (e) => {
+            const log = e.target.closest('[data-log]');
+            if (log) {
+                LogDose.openFor(medications.find(m => m.id === parseInt(log.dataset.log, 10)));
+                return;
+            }
+            const edit = e.target.closest('[data-edit]');
+            if (edit) {
+                MedicationForm.open(medications.find(m => m.id === parseInt(edit.dataset.edit, 10)));
+                return;
+            }
+            const toggle = e.target.closest('[data-toggle]');
+            if (!toggle) return;
+            const med = medications.find(m => m.id === parseInt(toggle.dataset.toggle, 10));
+            toggle.disabled = true;
+            try {
+                await request(`/api/medications/${med.id}`, { method: 'PUT', body: JSON.stringify({ active: !med.active }) });
+                announce(`${med.name} ${med.active ? 'suspended' : 'resumed'}.`);
+            } catch (error) {
+                await alertModal({ messageHtml: escapeHtml(error.refusal || error.message) });
+            }
+            await load();
+            const again = document.querySelector(`[data-toggle="${med.id}"]`);
+            if (again) again.focus({ preventScroll: true });
+        });
+
+        MedicationForm.init({ onSaved: () => load() });
+        LogDose.init({ onSaved: () => load() });
+        el('btn-add-medication').addEventListener('click', () => MedicationForm.add());
+        load();
+    </script>
+{% endblock %}

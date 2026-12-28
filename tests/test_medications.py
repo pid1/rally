@@ -88,9 +88,10 @@ def pushes(monkeypatch):
 def add(client, home):
     def _add(**fields):
         body = {
-            "member_id": home["robin"],
+            "member_ids": [home["robin"]],
             "name": "Testamine",
-            "dose": "5 mL",
+            "dose_amount": "5",
+            "dose_unit": "mL",
             "times": ["08:00", "20:00"],
             "recipient_ids": [home["lee"]],
             **fields,
@@ -201,13 +202,15 @@ def test_an_unanswered_dose_is_missed_once_its_day_is_over(client, add, clock):
     assert history(client, search="nothing like it") == []
 
 
-def test_a_missed_dose_can_be_corrected_without_inventing_a_time(client, add, clock):
+def test_history_cannot_be_changed(client, add, clock):
     med = add()
+    dose = take(client, med, "08:00").json()
     clock(f"{TUESDAY} 07:00")
-    dose = take(client, med, "20:00", date=MONDAY).json()
-    assert (dose["status"], dose["taken_at"]) == ("taken", None)
-    client.delete(f"/api/medications/{med['id']}/doses/{dose['id']}")
-    assert history(client)[0] == (MONDAY, "20:00", "missed")
+    assert take(client, med, "20:00", date=MONDAY).status_code == 403
+    url = f"/api/medications/{med['id']}/doses/{dose['id']}"
+    assert client.put(url, json={"note": "x"}).status_code == 403
+    assert client.delete(url).status_code == 403
+    assert history(client)[:2] == [(MONDAY, "20:00", "missed"), (MONDAY, "08:00", "taken")]
 
 
 def test_changing_the_times_leaves_earlier_days_alone(client, add, clock):
@@ -306,14 +309,14 @@ def test_an_answered_dose_reminds_nobody(client, db_session, add, clock, pushes)
 
 def test_the_name_and_dose_leave_the_house_only_when_asked_to(db_session, add, pushes):
     add()
-    add(name="Placebin", dose=None)
+    add(name="Placebin", dose_amount="1 1/2", dose_unit="tablet")
     run(db_session, f"{MONDAY} 08:00")
     assert pushes[-1][2] == "Time for Robin's 2 medications at 8:00 AM."
     db_session.add(Setting(key="medication_notify_names", value="true"))
     db_session.commit()
     run(db_session, f"{MONDAY} 20:00")
     assert pushes[-1][2] == (
-        "Time for Robin's 2 medications at 8:00 PM:\n• Placebin\n• Testamine, 5 mL"
+        "Time for Robin's 2 medications at 8:00 PM:\n• Placebin, 1½ tablets\n• Testamine, 5 mL"
     )
 
 
@@ -387,7 +390,13 @@ def test_the_page_says_who_a_reminder_cannot_reach(add, home):
 
 
 def test_the_person_taking_it_is_reminded_unless_told_otherwise(client, home):
-    body = {"member_id": home["robin"], "name": "Testamine", "times": ["08:00"]}
+    body = {
+        "member_ids": [home["robin"]],
+        "name": "Testamine",
+        "dose_amount": "1",
+        "dose_unit": "tablet",
+        "times": ["08:00"],
+    }
     assert client.post("/api/medications", json=body).json()["recipient_ids"] == [home["robin"]]
 
 
@@ -404,12 +413,22 @@ def test_the_person_taking_it_is_reminded_unless_told_otherwise(client, home):
         {"weekdays": [7]},
         {"start_date": TUESDAY, "end_date": MONDAY},
         {"follow_up_minutes": 1},
-        {"member_id": 999},
+        {"member_ids": [999]},
         {"recipient_ids": [999]},
+        {"dose_amount": "1-2"},
+        {"dose_amount": "0"},
+        {"dose_unit": "tsp"},
+        {"member_ids": []},
     ],
 )
 def test_a_bad_medication_is_refused_on_create_and_update(client, add, home, change):
-    base = {"member_id": home["robin"], "name": "Testamine", "times": ["08:00"]}
+    base = {
+        "member_ids": [home["robin"]],
+        "name": "Testamine",
+        "dose_amount": "1",
+        "dose_unit": "tablet",
+        "times": ["08:00"],
+    }
     assert client.post("/api/medications", json={**base, **change}).status_code == 422
     med = add()
     response = client.put(f"/api/medications/{med['id']}", json=change)
@@ -432,7 +451,7 @@ def test_null_clears_what_can_be_empty_and_nothing_else(client, add):
     [
         ({}, "Every day at 8:00 AM and 8:00 PM"),
         ({"weekdays": [0, 1, 2, 3, 4]}, "Weekdays at 8:00 AM and 8:00 PM"),
-        ({"weekdays": [0, 2, 4], "times": ["12:00"]}, "Mon, Wed and Fri at 12:00 PM"),
+        ({"weekdays": [0, 2, 4], "times": ["12:00"]}, "Mon, Wed, and Fri at 12:00 PM"),
         ({"end_date": "2026-03-09"}, "Every day at 8:00 AM and 8:00 PM, until Mar 9"),
         ({"schedule": "as_needed", "min_hours_between": 6}, "As needed, at least 6 hours apart"),
     ],
@@ -468,13 +487,173 @@ def test_a_deleted_member_is_no_longer_reminded(client, db_session, add, home):
     assert client.get(f"/api/medications/{med['id']}").json()["recipient_ids"] == []
 
 
+# --- Several people, or Anyone -------------------------------------------------
+
+
+def shared(client, home, member_ids=None, **fields):
+    body = {
+        "member_ids": [home["lee"], home["robin"]] if member_ids is None else member_ids,
+        "name": "Acetaminophen",
+        "dose_amount": "2",
+        "dose_unit": "tablet",
+        "schedule": "as_needed",
+        "min_hours_between": 6,
+        **fields,
+    }
+    response = client.post("/api/medications", json=body)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_only_a_medication_for_one_person_can_be_at_set_times(client, home):
+    body = {"name": "Acetaminophen", "dose_amount": "2", "dose_unit": "tablet", "times": ["08:00"]}
+    for member_ids in ([home["lee"], home["robin"]], []):
+        response = client.post("/api/medications", json={**body, "member_ids": member_ids})
+        assert response.status_code == 422
+        assert "Only a medication for one person can be at set times." in response.text
+    assert shared(client, home)["member_name"] == "Lee and Robin"
+    anyone = shared(client, home, member_ids=[])
+    assert (anyone["member_name"], anyone["recipient_ids"]) == ("Anyone", [])
+
+
+def test_a_shared_dose_says_who_took_it_and_counts_its_own_gap(client, home):
+    med = shared(client, home)
+    log = lambda **fields: client.post(f"/api/medications/{med['id']}/doses", json=fields)  # noqa: E731
+    assert log().status_code == 422  # who took it?
+    assert log(member_id=home["lee"]).json()["member_id"] == home["lee"]
+    # Lee's dose doesn't hold Robin back; Lee's next one is too soon.
+    assert log(member_id=home["robin"]).status_code == 201
+    assert log(member_id=home["lee"]).status_code == 409
+    assert log(member_id=home["lee"], early=True).status_code == 201
+    takers = client.get(f"/api/medications/{med['id']}").json()["takers"]
+    assert [taker["member_name"] for taker in takers] == ["Lee", "Robin"]
+    assert all(taker["next_ok_label"] for taker in takers)
+
+
+def test_a_shared_dose_is_only_for_the_people_it_names(client, db_session, home):
+    sam = FamilyMember(name="Sam", color="#1f5fa8")
+    db_session.add(sam)
+    db_session.commit()
+    med = shared(client, home)
+    response = client.post(f"/api/medications/{med['id']}/doses", json={"member_id": sam.id})
+    assert response.status_code == 422
+    anyone = shared(client, home, member_ids=[])
+    response = client.post(f"/api/medications/{anyone['id']}/doses", json={"member_id": sam.id})
+    assert response.status_code == 201
+
+
+def test_a_deleted_member_leaves_a_shared_medication_and_their_doses(client, db_session, home):
+    med = shared(client, home)
+    client.post(f"/api/medications/{med['id']}/doses", json={"member_id": home["robin"]})
+    assert client.delete(f"/api/family/{home['robin']}").status_code == 204
+    left = db_session.get(Medication, med["id"])
+    assert left.member_ids == [home["lee"]]  # Lee's now, never Anyone's
+    assert db_session.query(MedicationDose).count() == 0
+
+
+# --- Extra doses, editing and planning ------------------------------------------
+
+
+def test_a_scheduled_medication_can_take_an_extra_dose(client, add):
+    med = add()
+    url = f"/api/medications/{med['id']}/doses"
+    assert client.post(url, json={}).status_code == 422  # which time, or extra?
+    assert client.post(url, json={"extra": True, "time": "08:00"}).status_code == 422
+    dose = client.post(url, json={"extra": True}).json()
+    assert (dose["extra"], dose["time"], dose["status"]) == (True, None, "taken")
+    # Kept on the dose: still extra once the medication is as needed.
+    client.put(f"/api/medications/{med['id']}", json={"schedule": "as_needed"})
+    extra = [d for d in today(client)["doses"] if d["time"] is None]
+    assert [d["extra"] for d in extra] == [True]
+    assert client.delete(f"{url}/{dose['id']}").status_code == 204
+    assert not [d for d in today(client)["doses"] if d["time"] is None]
+
+
+def test_a_dose_answered_today_can_be_corrected(client, add, clock):
+    med = add()
+    clock(f"{MONDAY} 08:05")
+    dose = take(client, med).json()
+    url = f"/api/medications/{med['id']}/doses/{dose['id']}"
+    fixed = client.put(url, json={"dose_amount": "7.5", "note": "Spat some out"}).json()
+    assert (fixed["dose"], fixed["note"]) == ("7.5 mL", "Spat some out")
+    moved = client.put(url, json={"taken_at": f"{MONDAY}T07:50"}).json()
+    assert moved["taken_time"] == "07:50"
+    assert client.put(url, json={"taken_at": f"{MONDAY}T09:00"}).status_code == 422  # future
+    skipped = take(client, med, "20:00", status="skipped").json()
+    url = f"/api/medications/{med['id']}/doses/{skipped['id']}"
+    assert client.put(url, json={"dose_amount": "2.5"}).json()["dose"] == "2.5 mL"
+    assert client.put(url, json={"taken_at": f"{MONDAY}T07:00"}).status_code == 422
+
+
+def test_an_unmarked_dose_can_be_planned_and_keeps_it_when_marked(client, add):
+    med = add()
+    plan = lambda **fields: client.put(f"/api/medications/{med['id']}/doses/plan", json=fields)  # noqa: E731
+    planned = plan(time="08:00", dose_amount="10", note="Bad allergy day").json()
+    assert (planned["status"], planned["dose"], planned["note"]) == (
+        "upcoming",
+        "10 mL",
+        "Bad allergy day",
+    )
+    assert plan(time="09:00", note="x").status_code == 422  # no dose then
+    dose = take(client, med).json()
+    assert (dose["status"], dose["dose"], dose["note"]) == ("taken", "10 mL", "Bad allergy day")
+    assert plan(time="08:00", note="x").status_code == 409  # answered: correct it instead
+
+
+def test_a_planned_dose_nobody_marks_is_missed_as_planned(client, add, clock):
+    med = add()
+    client.put(
+        f"/api/medications/{med['id']}/doses/plan", json={"time": "20:00", "dose_amount": "10"}
+    )
+    clock(f"{TUESDAY} 07:00")
+    page = client.get("/api/medications/doses").json()["items"]
+    assert [(d["time"], d["status"], d["dose"]) for d in page] == [
+        ("20:00", "missed", "10 mL"),
+        ("08:00", "missed", "5 mL"),
+    ]
+
+
+# --- History keeps the medication as it was -------------------------------------
+
+
+def test_a_dose_keeps_the_name_and_amount_it_was_taken_at(client, add, clock):
+    med = add()
+    clock(f"{MONDAY} 08:05")
+    take(client, med)
+    clock(f"{TUESDAY} 12:00")  # Monday's 20:00 and Tuesday's 08:00 were never marked
+    client.put(f"/api/medications/{med['id']}", json={"name": "Testamine XR", "dose_amount": "10"})
+    clock("2026-03-04 05:00")
+    page = client.get("/api/medications/doses").json()["items"]
+    assert [(d["date"], d["time"], d["name"], d["dose"]) for d in page] == [
+        (TUESDAY, "20:00", "Testamine XR", "10 mL"),
+        (TUESDAY, "08:00", "Testamine", "5 mL"),
+        (MONDAY, "20:00", "Testamine", "5 mL"),
+        (MONDAY, "08:00", "Testamine", "5 mL"),
+    ]
+    found = client.get("/api/medications/doses", params={"search": "Testamine"}).json()
+    assert found["total"] == 4  # the old name is found as well as the new
+
+
+# --- The pages -------------------------------------------------------------------
+
+
+def test_medications_are_managed_on_their_own_page(client, home):
+    main = client.get("/medications").text
+    manage = client.get("/medications/manage").text
+    assert 'href="/medications/manage"' in main
+    assert 'id="btn-add-dose"' in main and 'id="medication-modal-overlay"' not in main
+    assert 'id="btn-add-medication"' in manage
+    assert 'id="medication-modal-overlay"' in manage and 'id="log-modal-overlay"' in manage
+    assert '<option value="tablet">tablet(s)</option>' in manage
+
+
 # --- Privacy ---------------------------------------------------------------------
 
 
 def test_claude_gets_medications_only_by_full_access_or_by_name():
     catalog = mcp_policy.tool_catalog(app)
     tools = {name: tool.scope for name, tool in catalog.items() if "medication" in tool.scope}
-    assert len(tools) == 9
+    assert len(tools) == 11
     assert set(tools.values()) == {"medications:read", "medications:write"}
     assert set(tools.values()) <= mcp_policy.OPT_IN_SCOPES
 
@@ -502,6 +681,21 @@ def test_a_dose_is_audited(client, db_session, add):
     }
     assert ("medications", "medication.create") in kinds
     assert ("medication_doses", "medication_dose.create") in kinds
+
+
+def test_planning_and_correcting_a_dose_are_audited(client, db_session, add, clock):
+    med = add()
+    client.put(f"/api/medications/{med['id']}/doses/plan", json={"time": "08:00", "note": "x"})
+    clock(f"{MONDAY} 08:05")
+    dose = take(client, med).json()
+    client.put(f"/api/medications/{med['id']}/doses/{dose['id']}", json={"note": "y"})
+    actions = [
+        event.action
+        for event in db_session.query(AuditEvent).all()
+        if event.entity_type == "medication_doses"
+    ]
+    assert actions.count("medication_dose.create") == 1
+    assert actions.count("medication_dose.update") >= 2
 
 
 # --- The migration ---------------------------------------------------------------

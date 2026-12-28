@@ -55,6 +55,7 @@ PAGES = {
     "packing-lists-previous": "/packing-lists/previous",
     "medications": "/medications",
     "medications-history": "/medications/history",
+    "medications-manage": "/medications/manage",
     "preparedness": "/preparedness",
     "go-list": "/go-list",
     # Folded, as it opens, and with every section open, so each control in

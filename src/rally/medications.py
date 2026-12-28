@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from rally import notification_prefs
+from rally import dose, notification_prefs
 from rally.calendars.occurrence import resolve_local
 from rally.models import (
     FamilyMember,
@@ -73,6 +73,9 @@ NAMES_KEY = "medication_notify_names"
 _LAST_CHECK_KEY = "medication_last_check_at"
 
 WEEKDAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+# Who a medication nobody is checked for (member_ids empty) reads as being for.
+ANYONE = "Anyone"
 
 
 def zone(db: Session) -> ZoneInfo:
@@ -128,11 +131,15 @@ def settle(db: Session, med: Medication, until: datetime, tz: ZoneInfo) -> int:
         for hhmm in scheduled_times(med, day):
             key = (med.id, day.isoformat(), hhmm)
             if key not in known and since < instant(day, hhmm, tz) <= until:
-                db.add(
-                    MedicationDose(
-                        medication_id=med.id, dose_date=key[1], dose_time=hhmm, status=MISSED
-                    )
+                row = MedicationDose(
+                    medication_id=med.id,
+                    member_id=med.person_id,
+                    dose_date=key[1],
+                    dose_time=hhmm,
+                    status=MISSED,
                 )
+                record_medication(row, med)
+                db.add(row)
                 added += 1
         day += timedelta(days=1)
     med.settled_at = until
@@ -202,11 +209,15 @@ def after_schedule_change(
     moved_later = [hhmm for hhmm in times if hhmm not in pending and instant(today, hhmm, tz) > now]
     owed = min(len(behind), max(0, len(removed) - len(moved_later)))
     for hhmm in behind[len(behind) - owed :]:
-        db.add(
-            MedicationDose(
-                medication_id=med.id, dose_date=today.isoformat(), dose_time=hhmm, status=MISSED
-            )
+        row = MedicationDose(
+            medication_id=med.id,
+            member_id=med.person_id,
+            dose_date=today.isoformat(),
+            dose_time=hhmm,
+            status=MISSED,
         )
+        record_medication(row, med)
+        db.add(row)
 
 
 # --- A day's doses -------------------------------------------------------------
@@ -259,6 +270,22 @@ def doses_on(
     return views
 
 
+def record_medication(row: MedicationDose, med: Medication, amount: str | None = None) -> None:
+    """Save the medication on a dose as it is now: its name, the amount given
+    (``amount``, else the medication's) and its unit. Every dose written,
+    taken, skipped or missed, goes through here, so history never reads a
+    medication's later name or dose."""
+    row.med_name = med.name
+    row.dose_amount = amount or med.dose_amount
+    row.dose_unit = med.dose_unit
+
+
+def taker_id(med: Medication, row: MedicationDose) -> int | None:
+    """Who took a dose. Every dose records it; the medication's one person is
+    only a fallback."""
+    return row.member_id if row.member_id is not None else med.person_id
+
+
 def last_taken(db: Session, med_ids: Iterable[int]) -> dict[int, datetime]:
     """When each medication was last taken, where a time is known."""
     latest: dict[int, datetime] = {}
@@ -277,35 +304,66 @@ def last_taken(db: Session, med_ids: Iterable[int]) -> dict[int, datetime]:
     return latest
 
 
-def too_close(db: Session, med: Medication, taken_at: datetime) -> datetime | None:
+def last_taken_by(db: Session, med_ids: Iterable[int]) -> dict[int, dict[int, datetime]]:
+    """For shared medications (several people, or Anyone): when each person
+    last took each one."""
+    latest: dict[int, dict[int, datetime]] = defaultdict(dict)
+    rows = (
+        db.query(MedicationDose.medication_id, MedicationDose.member_id, MedicationDose.taken_at)
+        .filter(
+            MedicationDose.medication_id.in_(list(med_ids)),
+            MedicationDose.member_id.isnot(None),
+            MedicationDose.status == TAKEN,
+            MedicationDose.taken_at.isnot(None),
+        )
+        .order_by(MedicationDose.taken_at.asc())
+        .all()
+    )
+    for med_id, member_id, taken_at in rows:
+        latest[med_id][member_id] = ensure_utc(taken_at)
+    return latest
+
+
+def too_close(
+    db: Session,
+    med: Medication,
+    taken_at: datetime,
+    member_id: int | None = None,
+    *,
+    skip_id: int | None = None,
+) -> datetime | None:
     """The dose that ``taken_at`` would fall within the minimum gap of, if any.
 
-    Looks both ways, so a dose logged late is held to the same gap.
+    Looks both ways, so a dose logged late is held to the same gap. For a
+    shared medication the gap is ``member_id``'s own: Emma's dose doesn't
+    hold Jake back. The same holds for a medication several people take.
+    ``skip_id`` leaves out the dose being corrected.
     """
     if not med.min_hours_between:
         return None
     gap = timedelta(hours=med.min_hours_between)
-    row = (
-        db.query(MedicationDose)
-        .filter(
-            MedicationDose.medication_id == med.id,
-            MedicationDose.status == TAKEN,
-            MedicationDose.taken_at > taken_at - gap,
-            MedicationDose.taken_at < taken_at + gap,
-        )
-        .order_by(MedicationDose.taken_at.desc())
-        .first()
+    query = db.query(MedicationDose).filter(
+        MedicationDose.medication_id == med.id,
+        MedicationDose.status == TAKEN,
+        MedicationDose.taken_at > taken_at - gap,
+        MedicationDose.taken_at < taken_at + gap,
     )
+    if med.person_id is None:
+        query = query.filter(MedicationDose.member_id == member_id)
+    if skip_id is not None:
+        query = query.filter(MedicationDose.id != skip_id)
+    row = query.order_by(MedicationDose.taken_at.desc()).first()
     return ensure_utc(row.taken_at) if row else None
 
 
 # --- Words ---------------------------------------------------------------------
 
 
-def _join(words: list[str]) -> str:
+def join_names(words: list[str]) -> str:
+    """``Mom``, ``Mom and Dad``, ``Mom, Dad, and Emma``."""
     if len(words) < 3:
         return " and ".join(words)
-    return f"{', '.join(words[:-1])} and {words[-1]}"
+    return f"{', '.join(words[:-1])}, and {words[-1]}"
 
 
 def time_label(hhmm: str) -> str:
@@ -347,8 +405,8 @@ def schedule_label(med: Medication, today: date) -> str:
         elif med.weekdays == [0, 1, 2, 3, 4]:
             days = "Weekdays"
         else:
-            days = _join([WEEKDAY_NAMES[day] for day in med.weekdays])
-        label = f"{days} at {_join([time_label(hhmm) for hhmm in med.times])}"
+            days = join_names([WEEKDAY_NAMES[day] for day in med.weekdays])
+        label = f"{days} at {join_names([time_label(hhmm) for hhmm in med.times])}"
 
     def words(iso: str) -> str:
         return display_date(iso, weekday=False, year="unless_this_year", today=today)
@@ -389,7 +447,8 @@ def set_recipients(db: Session, med_id: int, member_ids: Iterable[int]) -> None:
 
 
 def count_for(db: Session, member_id: int) -> int:
-    return db.query(Medication).filter(Medication.member_id == member_id).count()
+    """Medications only this person takes, which deleting them deletes."""
+    return sum(1 for med in db.query(Medication).all() if med.member_ids == [member_id])
 
 
 def delete_medication(db: Session, med: Medication) -> None:
@@ -400,10 +459,15 @@ def delete_medication(db: Session, med: Medication) -> None:
 
 
 def clear_member(db: Session, member_id: int) -> None:
-    """Forget a member being deleted: their medications, and reminders to them."""
-    for med in db.query(Medication).filter(Medication.member_id == member_id).all():
-        delete_medication(db, med)
-    for model in (MedicationRecipient, MedicationReminder):
+    """Forget a member being deleted: the medications only they take, their
+    place on shared ones, every dose they took, and reminders to them."""
+    for med in db.query(Medication).all():
+        if med.member_ids == [member_id]:
+            delete_medication(db, med)
+        elif member_id in (med.member_ids or []):
+            # Mom and Dad's acetaminophen becomes Mom's; never Anyone's.
+            med.member_ids = [id for id in med.member_ids if id != member_id]
+    for model in (MedicationDose, MedicationRecipient, MedicationReminder):
         db.query(model).filter(model.member_id == member_id).delete(synchronize_session=False)
     db.flush()
 
@@ -479,7 +543,10 @@ def compose(person: str, views: list[DoseView], kind: str, *, named: bool) -> tu
         )
     if not named:
         return title, f"{head}."
-    lines = [f"• {view.med.name}{f', {view.med.dose}' if view.med.dose else ''}" for view in views]
+    lines = []
+    for view in views:
+        amount = dose.label(view.med.dose_amount, view.med.dose_unit)
+        lines.append(f"• {view.med.name}{f', {amount}' if amount else ''}")
     return title, "\n".join([f"{head}:", *lines])[:1024]
 
 
@@ -524,7 +591,7 @@ def send_due_reminders(db: Session, now: datetime | None = None) -> int:
             if kind is None:
                 continue
             for member_id in recipients.get(view.med.id, []):
-                owed[(member_id, view.med.member_id, view.at, kind)].append(view)
+                owed[(member_id, view.med.person_id, view.at, kind)].append(view)
 
     named = names_in_push(db)
     sent = 0

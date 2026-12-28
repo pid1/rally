@@ -54,7 +54,7 @@
     <script src="{{ static_url('archive_list.js') }}"></script>
     <script src="{{ static_url('medications.js') }}"></script>
     <script>
-        const { doseKey, doseRowHtml, wireDoses } = Medications;
+        const { doseRowHtml } = Medications;
         const LOCAL_TIMEZONE = {{ local_timezone | tojson }};
         const who = new Set();
         const statuses = new Set();
@@ -81,11 +81,11 @@
                 });
                 const today = todayLocal(LOCAL_TIMEZONE);
                 return [...days].map(([date, rows]) => `
-                    <section class="prep-group">
+                    <section class="section-group">
                         <h3 class="date-label date-label--heading">${escapeHtml(formatDate(date, {
                             weekday: true, month: 'short', year: 'unlessThisYear', relative: 'past', today,
                         }))}</h3>
-                        <div class="list-container">${rows.map(dose => doseRowHtml(dose, { who: true })).join('')}</div>
+                        <div class="list-container">${rows.map(dose => doseRowHtml(dose, { who: true, readOnly: true })).join('')}</div>
                     </section>`).join('');
             },
         });
@@ -112,9 +112,6 @@
             syncChips();
             archive.reload();
         });
-
-        wireDoses(document.getElementById('history-container'),
-            key => archive.items.find(dose => doseKey(dose) === key), () => archive.refresh());
 
         (async function () {
             const response = await fetch('/api/family');

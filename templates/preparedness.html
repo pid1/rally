@@ -231,9 +231,9 @@
 
         // ── Rendering ──
         function statusPill(item) {
-            if (item.status === 'overdue') return '<span class="pill pill--overdue">Overdue</span>';
-            if (item.status === 'due') return '<span class="pill pill--due">Due soon</span>';
-            if (item.next_refresh_date) return '<span class="pill pill--ok">OK</span>';
+            if (item.status === 'overdue') return '<span class="state-pill state-pill--overdue">Overdue</span>';
+            if (item.status === 'due') return '<span class="state-pill state-pill--due">Due soon</span>';
+            if (item.next_refresh_date) return '<span class="state-pill state-pill--ok">OK</span>';
             return '';
         }
 
@@ -257,7 +257,7 @@
                 <div class="prep-row${overdue}">
                     <div class="prep-main">
                         <div class="prep-name">${escapeHtml(item.name)}${qty}</div>
-                        <div class="prep-meta">
+                        <div class="row-meta">
                             ${statusPill(item)}
                             <span>${escapeHtml(scheduleText(item))}</span>
                         </div>
@@ -309,10 +309,10 @@
                 const attention = rows.filter(r => r.status !== 'ok').length;
                 const flag = attention ? ` · ${attention} need attention` : '';
                 html += `
-                    <div class="prep-group">
-                        <div class="prep-group-header">
+                    <div class="section-group">
+                        <div class="section-header">
                             <h3>${escapeHtml(name)}</h3>
-                            <span class="prep-group-count">${rows.length} item${rows.length === 1 ? '' : 's'}${flag}</span>
+                            <span class="section-count">${rows.length} item${rows.length === 1 ? '' : 's'}${flag}</span>
                         </div>
                         ${rows.map(renderRow).join('')}
                     </div>`;
@@ -635,7 +635,7 @@
 
         function priorityPill(priority) {
             const tone = priority === 'high' ? 'overdue' : (priority === 'low' ? 'ok' : 'due');
-            return `<span class="pill pill--${tone}">${escapeHtml(priority)}</span>`;
+            return `<span class="state-pill state-pill--${tone}">${escapeHtml(priority)}</span>`;
         }
 
         function reviewHeadline(payload) {
@@ -673,7 +673,7 @@
                 <div class="prep-row">
                     <div class="prep-main">
                         <div class="prep-name">${escapeHtml(g.item)}</div>
-                        <div class="prep-meta">
+                        <div class="row-meta">
                             ${priorityPill(g.priority)}
                             ${g.category ? `<span>${escapeHtml(g.category)}</span>` : ''}
                         </div>
@@ -686,10 +686,10 @@
                 : '';
 
             panel.innerHTML = `
-                <details class="prep-group prep-review" id="review-details"${open ? ' open' : ''}>
-                    <summary class="prep-group-header">
+                <details class="section-group prep-review" id="review-details"${open ? ' open' : ''}>
+                    <summary class="section-header">
                         <h3>What might be missing</h3>
-                        <span class="prep-group-count">${escapeHtml(reviewHeadline(payload))}</span>
+                        <span class="section-count">${escapeHtml(reviewHeadline(payload))}</span>
                     </summary>
                     <p class="page-note">Reviewed ${escapeHtml(when)}</p>
                     ${stale}

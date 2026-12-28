@@ -1,0 +1,117 @@
+{# The add/edit medication modal, shared by Medications and Manage Medications
+   with static/medication_form.js. Needs `dose_unit_groups` in the context. #}
+{% from "_medication_fields.html" import unit_options with context %}
+
+    <!-- Add/edit. `novalidate`: every check runs at once on Save, each
+         under its own field, rather than the browser stopping at the first. -->
+    <div class="modal-overlay" id="medication-modal-overlay">
+        <div class="modal-content">
+            <h3 id="medication-modal-title">Add Medication</h3>
+            <div class="modal-scroll">
+            <div class="modal-body">
+                <form id="medication-form" autocomplete="off" novalidate>
+                    <div class="form-group">
+                        <label id="med-members-label">Who takes it</label>
+                        <div class="checkbox-group" id="med-members" role="group" aria-labelledby="med-members-label" aria-describedby="med-members-hint"></div>
+                        <small id="med-members-hint">Leave everyone unchecked if anyone can take it.</small>
+                    </div>
+                    <div class="form-group">
+                        <label for="med-name">Name</label>
+                        <input type="text" id="med-name" maxlength="200" placeholder="As on the label" required>
+                        <div class="form-message" id="med-name-message" role="alert" hidden></div>
+                    </div>
+                    <div class="form-pair">
+                        <div class="form-group">
+                            <label for="med-amount">Amount</label>
+                            <input type="text" id="med-amount" maxlength="20" inputmode="decimal" placeholder="e.g. 1, 7.5, 1/2">
+                            <div class="form-message" id="med-amount-message" role="alert" hidden></div>
+                        </div>
+                        <div class="form-group">
+                            <label for="med-unit">Unit</label>
+                            <select id="med-unit" required>{{ unit_options() }}
+                            </select>
+                            <div class="form-message" id="med-unit-message" role="alert" hidden></div>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="med-instructions">Instructions</label>
+                        <textarea id="med-instructions" rows="2" maxlength="1000" placeholder="e.g. With food"></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label for="med-schedule">Schedule</label>
+                        <select id="med-schedule">
+                            <option value="scheduled">At set times</option>
+                            <option value="as_needed">As needed</option>
+                        </select>
+                        <small id="med-schedule-shared" hidden>Only a medication for one person can be at set times. Whoever takes this one is chosen when a dose is logged.</small>
+                    </div>
+                    <div data-for="scheduled">
+                        <div class="form-group" role="group" aria-labelledby="med-times-label">
+                            <label id="med-times-label">Times</label>
+                            <div class="picked-list" id="med-times"></div>
+                            <button type="button" class="btn btn--sm" id="btn-add-time">Add a time</button>
+                            <div class="form-message" id="med-times-message" role="alert" hidden></div>
+                        </div>
+                        <div class="form-group">
+                            <label id="med-weekdays-label">Days</label>
+                            <div class="weekday-checkboxes" id="med-weekdays" role="group" aria-labelledby="med-weekdays-label">
+                                {%- for day in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] %}
+                                <label class="weekday-label"><input type="checkbox" value="{{ loop.index0 }}"> {{ day }}</label>
+                                {%- endfor %}
+                            </div>
+                            <div class="form-message" id="med-weekdays-message" role="alert" hidden></div>
+                        </div>
+                    </div>
+                    <div class="form-group" data-for="as_needed">
+                        <label for="med-gap">At least this many hours apart</label>
+                        <input type="number" id="med-gap" min="0.5" max="168" step="0.5" placeholder="e.g. 6">
+                        <small>From the label. Rally shows when the next dose can be given, and asks before logging one sooner. Leave blank for no limit.</small>
+                        <div class="form-message" id="med-gap-message" role="alert" hidden></div>
+                    </div>
+                    <div class="form-group">
+                        <label for="med-start">First day</label>
+                        <input type="date" id="med-start">
+                    </div>
+                    <div class="form-group">
+                        <label for="med-end">Last day</label>
+                        <input type="date" id="med-end">
+                        <small>For a course that finishes. Leave both blank for one that's ongoing.</small>
+                        <div class="form-message" id="med-end-message" role="alert" hidden></div>
+                    </div>
+                    <div data-for="scheduled">
+                        <div class="form-group">
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="med-remind">
+                                <span>Send reminders</span>
+                            </label>
+                        </div>
+                        <div id="med-remind-fields">
+                            <div class="form-group">
+                                <label id="med-recipients-label">Remind</label>
+                                <div class="checkbox-group" id="med-recipients" role="group" aria-labelledby="med-recipients-label"></div>
+                                <small id="med-recipients-note" role="status"></small>
+                                <div class="form-message" id="med-recipients-message" role="alert" hidden></div>
+                            </div>
+                            <div class="form-group">
+                                <label for="med-follow-up">If it isn't marked, remind once more</label>
+                                <select id="med-follow-up">
+                                    <option value="">Never</option>
+                                    <option value="15">After 15 minutes</option>
+                                    <option value="30">After 30 minutes</option>
+                                    <option value="60">After 1 hour</option>
+                                    <option value="120">After 2 hours</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </form>
+                <div class="form-message" id="medication-message" role="alert" hidden></div>
+                <div class="modal-actions">
+                    <button type="submit" form="medication-form" class="btn btn--primary">Save</button>
+                    <button type="button" class="btn" id="btn-cancel-medication">Cancel</button>
+                    <button type="button" class="btn modal-delete" id="btn-delete-medication" style="display:none">Delete</button>
+                </div>
+            </div>
+            </div>
+        </div>
+    </div>

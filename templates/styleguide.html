@@ -325,11 +325,57 @@
                     <textarea id="sg-area" rows="3" placeholder="What's on the menu?"></textarea>
                 </div>
                 <div class="form-group">
-                    <label>Checkboxes</label>
-                    <div class="checkbox-group">
-                        <label class="checkbox-label"><input type="checkbox" checked> Jon</label>
-                        <label class="checkbox-label"><input type="checkbox"> Sarah</label>
+                    <label id="sg-people-label">Choosing people — .checkbox-group</label>
+                    <div class="checkbox-group" role="group" aria-labelledby="sg-people-label">
+                        <label class="checkbox-label"><input type="checkbox" checked> Mom</label>
+                        <label class="checkbox-label"><input type="checkbox" checked> Dad</label>
+                        <label class="checkbox-label"><input type="checkbox"> Emma</label>
+                        <label class="checkbox-label"><input type="checkbox"> Jake</label>
                     </div>
+                    <small>Plain checkboxes, wherever people are chosen: Who&rsquo;s involved, Who&rsquo;s eating, Who takes it, Remind.</small>
+                </div>
+                <div class="form-group">
+                    <label id="sg-days-label">Weekdays — .weekday-checkboxes</label>
+                    <div class="weekday-checkboxes" role="group" aria-labelledby="sg-days-label">
+                        <label class="weekday-label"><input type="checkbox" checked> Mon</label>
+                        <label class="weekday-label"><input type="checkbox"> Tue</label>
+                        <label class="weekday-label"><input type="checkbox" checked> Wed</label>
+                        <label class="weekday-label"><input type="checkbox"> Thu</label>
+                        <label class="weekday-label"><input type="checkbox" checked> Fri</label>
+                    </div>
+                    <small>Boxed, for days of the week only.</small>
+                </div>
+                <div class="form-pair">
+                    <div class="form-group">
+                        <label for="sg-pair-amount">Two fields, one question — .form-pair</label>
+                        <input type="text" id="sg-pair-amount" value="1 1/2">
+                    </div>
+                    <div class="form-group">
+                        <label for="sg-pair-unit">Unit</label>
+                        <select id="sg-pair-unit"><option>tablet(s)</option></select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="sg-suffix">Fixed words after a field — .field-suffix</label>
+                    <div class="field-suffix">
+                        <input type="text" id="sg-suffix" value="2">
+                        <span>tablet(s)</span>
+                    </div>
+                    <small>A dose&rsquo;s amount, then its medication&rsquo;s unit, which a dose can&rsquo;t change.</small>
+                </div>
+                <div class="form-group">
+                    <label id="sg-picked-label">Rows a form will save — .picked-list &gt; .manage-row</label>
+                    <div class="picked-list" role="group" aria-labelledby="sg-picked-label">
+                        <div class="manage-row">
+                            <input type="time" aria-label="Time" value="08:00">
+                            <button type="button" class="btn btn--sm btn--quiet" aria-label="Remove this time">Remove</button>
+                        </div>
+                        <div class="manage-row">
+                            <div class="manage-row-text">1 hour before</div>
+                            <button type="button" class="btn btn--sm btn--quiet" aria-label="Remove 1 hour before">Remove</button>
+                        </div>
+                    </div>
+                    <small>A medication&rsquo;s times, an event&rsquo;s reminders and packing lists.</small>
                 </div>
                 <div class="form-group">
                     <label>Radios</label>
@@ -492,29 +538,36 @@
         </section>
 
         <section>
-            <div class="card-header">Preparedness state and rows</div>
+            <div class="card-header">Sections, state pills and tags</div>
             <p class="page-note">
-                The one place the palette leaves grayscale. State is encoded in color
-                <em>and</em> in words, because the meaning is the message: an expired water filter
+                A titled section is <code>.section-group &gt; .section-header</code>, its count in
+                <code>.section-count</code>, and a row&rsquo;s muted line of facts is <code>.row-meta</code>:
+                Preparedness locations, the go list, Medications and Settings&rsquo; digest log.
+                A <code>.state-pill</code> is the one place the palette leaves grayscale. State is encoded
+                in color <em>and</em> in words, because the meaning is the message: an expired water filter
                 has to read as different in kind, not merely in wording. These pills report — they
-                do not filter — so they are deliberately not <code>.filter-chip</code>.
+                do not filter — so they are deliberately not <code>.filter-chip</code>. A word worth a
+                second look that is not a state (a medication that is Suspended or Finished) is a
+                <code>.tag</code>.
             </p>
             <p>
-                <span class="pill pill--ok">OK</span>
-                <span class="pill pill--due">Due soon</span>
-                <span class="pill pill--overdue">Overdue</span>
+                <span class="state-pill state-pill--ok">OK</span>
+                <span class="state-pill state-pill--due">Due soon</span>
+                <span class="state-pill state-pill--overdue">Overdue</span>
+                <span class="tag">Suspended</span>
+                <span class="tag">Finished</span>
             </p>
 
-            <div class="prep-group">
-                <div class="prep-group-header">
+            <div class="section-group">
+                <div class="section-header">
                     <h3>Water</h3>
-                    <span class="prep-group-count">3 items · 1 needs attention</span>
+                    <span class="section-count">3 items · 1 needs attention</span>
                 </div>
                 <div class="prep-row">
                     <div class="prep-main">
                         <div class="prep-name">Sawyer filters<span class="prep-qty"> — 2</span></div>
-                        <div class="prep-meta">
-                            <span class="pill pill--due">Due soon</span>
+                        <div class="row-meta">
+                            <span class="state-pill state-pill--due">Due soon</span>
                             <span>Refresh 2027-02-15 · 14 days</span>
                         </div>
                         <div class="prep-notes">Backflush and dry-store — freeze damage risk if stored wet.</div>
@@ -527,8 +580,8 @@
                 <div class="prep-row prep-row--overdue">
                     <div class="prep-main">
                         <div class="prep-name">Water drums<span class="prep-qty"> — 4 x 55gal</span></div>
-                        <div class="prep-meta">
-                            <span class="pill pill--overdue">Overdue</span>
+                        <div class="row-meta">
+                            <span class="state-pill state-pill--overdue">Overdue</span>
                             <span>Overdue since 2026-07-01</span>
                         </div>
                     </div>

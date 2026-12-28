@@ -1132,6 +1132,29 @@ label.weekday-label,
     margin-top: var(--space-1);
 }
 
+/* Two fields that answer one question side by side from 768px, stacked on a
+   phone: a recipe's course and yield, a medication's amount and unit. */
+@media (min-width: 768px) {
+    .form-pair {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-5);
+    }
+}
+
+/* A field with fixed words after it, the part that can't change: a dose's
+   amount, then its medication's unit. */
+.field-suffix {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.field-suffix input {
+    flex: 1;
+    min-width: 0;
+}
+
 .custom-recurrence-row {
     display: flex;
     flex-wrap: wrap;
@@ -1367,6 +1390,48 @@ html.modal-open {
     background: var(--surface-sunken);
 }
 
+/* ---- Sections ----
+   A titled section of a page: its heading over an ink rule, with a count at
+   the right (Preparedness locations, the go list, Medications' Today, Manage
+   Medications, Settings' digest log). `.row-meta` is a row's muted line of
+   facts under its name. */
+.section-group {
+    margin-bottom: var(--space-6);
+}
+
+.section-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+    border-bottom: 1px solid var(--ink);
+    padding-bottom: var(--space-2);
+    margin-bottom: var(--space-3);
+}
+
+.section-header h3 {
+    font-family: var(--font-display);
+    font-size: var(--text-lg);
+    letter-spacing: var(--tracking-wide);
+    text-transform: uppercase;
+}
+
+.section-count {
+    font-size: var(--text-sm);
+    color: var(--ink-subtle);
+    white-space: nowrap;
+}
+
+.row-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    margin-top: var(--space-1);
+    font-size: var(--text-sm);
+    color: var(--ink-muted);
+}
+
 /* ---- List rows ----
    `.list-row` is the same box for a row that cannot be acted on (an audit
    event): no hover, since nothing happens under the pointer. It takes the
@@ -1395,7 +1460,7 @@ html.modal-open {
 }
 
 .list-group .list-container > .editable-item:first-child,
-.prep-group-header + .list-container > .editable-item:first-child {
+.section-header + .list-container > .editable-item:first-child {
     border-top: 0;
 }
 
@@ -2192,7 +2257,8 @@ a.editable-item:hover .editable-item-title {
 /* A select in a row takes the room a text field would, and keeps the look
    `.form-group select` gives it — its caret padding and its border — which a
    shared rule with the text field above would override. */
-.manage-row select {
+.manage-row select,
+.manage-row input[type="time"] {
     flex: 1;
     min-width: 0;
 }
@@ -2347,10 +2413,11 @@ a.editable-item:hover .editable-item-title {
     max-width: 70ch;
 }
 
-/* State pill — Preparedness. A chip that reports rather than filters, so it
-   is deliberately not .filter-chip: it is not interactive and must not look
-   it. */
-.pill {
+/* State pill: a state that reports rather than filters (Preparedness' Due
+   soon, Medications' Due now and Wait until). Deliberately not .filter-chip:
+   it is not interactive and must not look it. A word worth a second look
+   that is not a state is a .tag. */
+.state-pill {
     display: inline-block;
     font-family: var(--font-body);
     font-size: var(--text-xs);
@@ -2362,15 +2429,15 @@ a.editable-item:hover .editable-item-title {
     white-space: nowrap;
 }
 
-.pill--ok {
+.state-pill--ok {
     color: var(--ink-subtle);
 }
 
-.pill--due {
+.state-pill--due {
     color: var(--state-due);
 }
 
-.pill--overdue {
+.state-pill--overdue {
     color: var(--state-overdue);
 }
 
@@ -3606,33 +3673,6 @@ code {
 /* Preparedness: inventory and go list.
    Both pages render the same location-grouped list, so the rows are shared and
    only the leading checkbox differs. */
-.prep-group {
-    margin-bottom: var(--space-6);
-}
-
-.prep-group-header {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-3);
-    border-bottom: 1px solid var(--ink);
-    padding-bottom: var(--space-2);
-    margin-bottom: var(--space-3);
-}
-
-.prep-group-header h3 {
-    font-family: var(--font-display);
-    font-size: var(--text-lg);
-    letter-spacing: var(--tracking-wide);
-    text-transform: uppercase;
-}
-
-.prep-group-count {
-    font-size: var(--text-sm);
-    color: var(--ink-subtle);
-    white-space: nowrap;
-}
-
 .prep-row {
     display: flex;
     align-items: flex-start;
@@ -3660,16 +3700,6 @@ code {
     white-space: nowrap;
 }
 
-.prep-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-3);
-    margin-top: var(--space-1);
-    font-size: var(--text-sm);
-    color: var(--ink-muted);
-}
-
 .prep-notes {
     margin-top: var(--space-1);
     font-size: var(--text-sm);
@@ -3684,19 +3714,6 @@ code {
 
 .prep-row--overdue .prep-name {
     color: var(--state-overdue);
-}
-
-/* Medications: one time field and its Remove, per time of day. */
-.med-time-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    margin-bottom: var(--space-2);
-}
-
-.med-time-row input {
-    flex: 1;
-    min-width: 0;
 }
 
 /* The AI review, at the foot of the inventory. It is a report about the rows
@@ -3865,14 +3882,6 @@ code {
    where there is room for both. */
 #recipe-form {
     max-width: 44rem;
-}
-
-@media (min-width: 768px) {
-    .form-pair {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: var(--space-5);
-    }
 }
 
 .form-group .textarea--short {
@@ -4237,7 +4246,7 @@ code {
     /* The go list is a print-first artifact: the copy that matters is the one
        taped inside a cabinet door, which has to work with no power and no
        Tailscale. A location must not split across a page break. */
-    .prep-group {
+    .section-group {
         page-break-inside: avoid;
     }
 
