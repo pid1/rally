@@ -1006,6 +1006,12 @@ input.toolbar-control:focus {
     max-width: 65ch;
 }
 
+/* Help text shown only in some states of a form (a shared medication's
+   schedule note): `display: block` above would otherwise outrank `hidden`. */
+.form-group small[hidden] {
+    display: none;
+}
+
 .form-group small a {
     color: var(--ink);
     text-underline-offset: 2px;

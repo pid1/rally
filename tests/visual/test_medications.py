@@ -136,6 +136,9 @@ def test_add_edit_suspend_and_delete(page):
     page.locator("#btn-add-medication").click()
     save = page.locator("#medication-modal-overlay").get_by_role("button", name="Save")
     page.locator("#med-members").get_by_text("Robin").click()
+    # One person: the schedule is theirs to choose, and the shared note is gone.
+    assert page.locator("#med-schedule").input_value() == "scheduled"
+    assert not page.locator("#med-schedule-shared").is_visible()
     page.locator("[data-remove-time]").click()
     save.click()
     # Every refusal at once.
@@ -183,6 +186,7 @@ def test_a_shared_medication_is_as_needed_and_asks_who(page):
     page.locator("#med-members").get_by_text("Robin").click()
     assert page.locator("#med-schedule").is_disabled()
     assert page.locator("#med-schedule").input_value() == "as_needed"
+    assert page.locator("#med-schedule-shared").is_visible()
     page.locator("#med-name").fill("Acetaminophen")
     page.locator("#med-amount").fill("2")
     page.locator("#med-unit").select_option("tablet")

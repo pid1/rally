@@ -615,8 +615,23 @@ def _packing_lists_settings_section(page):
 
 
 def _wait_for_medications(page):
+    page.wait_for_selector("#today-container [data-dose]")
+    _park_pointer(page)
+
+
+def _wait_for_medications_manage(page):
     page.wait_for_selector("#all-container [data-medication]")
     _park_pointer(page)
+
+
+def _pick_medication(page, starts_with):
+    """Choose, in Add Dose's Medication select, the option that starts so."""
+    value = page.evaluate(
+        "(start) => [...document.querySelectorAll('#log-med option')]"
+        ".find(o => o.textContent.startsWith(start)).value",
+        starts_with,
+    )
+    page.locator("#log-med").select_option(value)
 
 
 def _wait_for_medication_history(page):
@@ -626,7 +641,7 @@ def _wait_for_medication_history(page):
 
 def _open_medication_edit(page):
     """Jake's course: two times a day, a last day, and both parents reminded."""
-    _wait_for_medications(page)
+    _wait_for_medications_manage(page)
     row = page.locator("#all-container [data-medication]", has_text="Amoxicillin")
     row.get_by_role("button", name="Edit").click()
     page.wait_for_selector("#medication-modal-overlay .modal-content", state="visible")
@@ -639,9 +654,32 @@ def _open_medication_edit(page):
 def _open_early_dose(page):
     """Two hours after the last ibuprofen, inside its six-hour gap."""
     _wait_for_medications(page)
-    page.locator("#as-needed-container").get_by_role("button", name="Log a dose").click()
+    page.locator("#btn-add-dose").click()
+    _pick_medication(page, "Children's ibuprofen")
     page.locator("#log-modal-overlay").get_by_role("button", name="Save").click()
     page.wait_for_selector("#dialog-modal-overlay .modal-content", state="visible")
+    page.wait_for_timeout(300)
+
+
+def _open_add_dose(page):
+    """Add Dose for the parents' shared bottle: who took it, and the amount in its unit."""
+    _wait_for_medications(page)
+    page.locator("#btn-add-dose").click()
+    _pick_medication(page, "Acetaminophen (")
+    page.locator("#log-who").select_option(label="Mom")
+    page.evaluate("document.activeElement.blur()")
+    page.wait_for_timeout(300)
+
+
+def _open_dose_plan(page):
+    """Edit on a dose nobody has marked yet: today's amount and a note."""
+    _wait_for_medications(page)
+    row = page.locator("#today-container [data-dose]", has_text="Cetirizine").first
+    row.get_by_role("button", name="Edit").click()
+    page.wait_for_selector("#dose-edit-modal-overlay .modal-content", state="visible")
+    page.locator("#dose-edit-amount").fill("7.5")
+    page.locator("#dose-edit-note").fill("Bad allergy day")
+    page.evaluate("document.activeElement.blur()")
     page.wait_for_timeout(300)
 
 
@@ -971,9 +1009,31 @@ SHOTS: tuple[Shot, ...] = (
         element="#dialog-modal-overlay .modal-content",
         setup=_open_swim_remove,
     ),
-    # Medications: today, on a desk and a phone; the form; the question asked
-    # before a dose too soon; earlier days; and the Settings section.
+    # Medications: today, on a desk and a phone; Manage Medications; the form;
+    # Add Dose for a shared bottle; planning a dose not marked yet; the
+    # question asked before a dose too soon; earlier days; and Settings.
     Shot("medications", "/medications", width=1440, scale=1, setup=_wait_for_medications),
+    Shot(
+        "medications-manage",
+        "/medications/manage",
+        width=1440,
+        scale=1,
+        setup=_wait_for_medications_manage,
+    ),
+    Shot(
+        "medication-add-dose",
+        "/medications",
+        scale=1,
+        element="#log-modal-overlay .modal-content",
+        setup=_open_add_dose,
+    ),
+    Shot(
+        "medication-dose-plan",
+        "/medications",
+        scale=1,
+        element="#dose-edit-modal-overlay .modal-content",
+        setup=_open_dose_plan,
+    ),
     Shot(
         "medications-mobile",
         "/medications",
@@ -985,7 +1045,7 @@ SHOTS: tuple[Shot, ...] = (
     ),
     Shot(
         "medication-edit",
-        "/medications",
+        "/medications/manage",
         scale=1,
         element="#medication-modal-overlay .modal-content",
         setup=_open_medication_edit,
