@@ -207,6 +207,21 @@ def test_mcp_sees_no_pushover_keys(client, mcp_on):
     assert "u-secret-key" in client.get("/api/family").text
 
 
+def test_every_body_is_a_plain_object_so_no_argument_is_dropped():
+    """An optional body published as "X or null" cost its tool every field:
+    ``prep_refresh_item`` lost the new printed date and still said it worked."""
+    spec = mcp_policy.openapi_for_mcp(app)
+    bodies = {
+        op["operationId"]: op["requestBody"]["content"]["application/json"]["schema"]
+        for operations in spec["paths"].values()
+        for op in operations.values()
+        if "requestBody" in op
+    }
+    assert {name for name, schema in bodies.items() if "$ref" not in schema} == set()
+    assert bodies["prep_refresh_item"]["$ref"].endswith("/PrepItemRefresh")
+    assert bodies["notify_event"]["$ref"].endswith("/EventNotifyRequest")
+
+
 def test_rally_mcp_fixture_is_current():
     """rally-mcp's tests use a snapshot of this document; it must match Rally."""
     import importlib.util
