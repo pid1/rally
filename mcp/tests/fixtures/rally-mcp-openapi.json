@@ -3179,7 +3179,7 @@
       "type": "string"
      },
      "dose_unit": {
-      "description": "A unit key from rally.dose.UNITS, e.g. tablet, mL, drop",
+      "description": "One of: tablet, capsule, caplet, chewable, softgel, lozenge, packet, mL, drop, spray, puff, patch, application, pump, unit, injection, vial",
       "title": "Dose Unit",
       "type": "string"
      },
@@ -4080,6 +4080,7 @@
         "type": "null"
        }
       ],
+      "description": "One of: tablet, capsule, caplet, chewable, softgel, lozenge, packet, mL, drop, spray, puff, patch, application, pump, unit, injection, vial",
       "title": "Dose Unit"
      },
      "end_date": {
@@ -6610,6 +6611,35 @@
    },
    "PrepItemCreate": {
     "properties": {
+     "category": {
+      "anyOf": [
+       {
+        "description": "medicine: medicine, ointment, gel, wipes, electrolytes. sealed: sterile or sealed supplies. gear: tools, bandages, tape, gloves",
+        "enum": [
+         "medicine",
+         "sealed",
+         "gear"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Category"
+     },
+     "expires_on": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Printed expiration date, YYYY-MM-DD, or YYYY-MM for a month alone",
+      "title": "Expires On"
+     },
      "location_id": {
       "anyOf": [
        {
@@ -6674,10 +6704,29 @@
       "enum": [
        "none",
        "date",
-       "interval"
+       "interval",
+       "annual",
+       "inherit"
       ],
       "title": "Refresh Mode",
       "type": "string"
+     },
+     "refresh_months": {
+      "anyOf": [
+       {
+        "description": "For 'annual': months of every year, 1 to 12",
+        "items": {
+         "maximum": 12.0,
+         "minimum": 1.0,
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Months"
      },
      "remind_days_before": {
       "anyOf": [
@@ -6698,8 +6747,20 @@
     "type": "object"
    },
    "PrepItemRefresh": {
-    "description": "Mark an item refreshed. Defaults to today in the family's timezone.",
+    "description": "Mark an item refreshed. Defaults to today in the family's timezone.\n\n``expires_on`` is the date printed on the **new** stock. Left out, the item\nhas no printed date: the old one went out with the old stock.",
     "properties": {
+     "expires_on": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Printed expiration date, YYYY-MM-DD, or YYYY-MM for a month alone",
+      "title": "Expires On"
+     },
      "on": {
       "anyOf": [
        {
@@ -6717,6 +6778,23 @@
    },
    "PrepItemResponse": {
     "properties": {
+     "category": {
+      "anyOf": [
+       {
+        "description": "medicine: medicine, ointment, gel, wipes, electrolytes. sealed: sterile or sealed supplies. gear: tools, bandages, tape, gloves",
+        "enum": [
+         "medicine",
+         "sealed",
+         "gear"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Category"
+     },
      "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -6733,6 +6811,18 @@
       ],
       "title": "Days Until"
      },
+     "expires_on": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Printed expiration date, YYYY-MM-DD, or YYYY-MM for a month alone",
+      "title": "Expires On"
+     },
      "id": {
       "title": "Id",
       "type": "integer"
@@ -6747,6 +6837,17 @@
        }
       ],
       "title": "Last Refreshed On"
+     },
+     "location_guidance": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Location Guidance"
      },
      "location_id": {
       "anyOf": [
@@ -6770,9 +6871,25 @@
       ],
       "title": "Location Name"
      },
+     "location_rule": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Location Rule"
+     },
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "needs_printed_date": {
+      "default": false,
+      "title": "Needs Printed Date",
+      "type": "boolean"
      },
      "next_refresh_date": {
       "anyOf": [
@@ -6823,10 +6940,40 @@
       "enum": [
        "none",
        "date",
-       "interval"
+       "interval",
+       "annual",
+       "inherit"
       ],
       "title": "Refresh Mode",
       "type": "string"
+     },
+     "refresh_months": {
+      "anyOf": [
+       {
+        "description": "For 'annual': months of every year, 1 to 12",
+        "items": {
+         "maximum": 12.0,
+         "minimum": 1.0,
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Months"
+     },
+     "refresh_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Reason"
      },
      "remind_days_before": {
       "anyOf": [
@@ -6838,6 +6985,17 @@
        }
       ],
       "title": "Remind Days Before"
+     },
+     "schedule_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Schedule Date"
      },
      "status": {
       "default": "ok",
@@ -6862,6 +7020,35 @@
    "PrepItemUpdate": {
     "description": "Partial update. Nullable fields use the UNSET sentinel, so an explicit\n``null`` clears the value while omission leaves it alone.",
     "properties": {
+     "category": {
+      "anyOf": [
+       {
+        "description": "medicine: medicine, ointment, gel, wipes, electrolytes. sealed: sterile or sealed supplies. gear: tools, bandages, tape, gloves",
+        "enum": [
+         "medicine",
+         "sealed",
+         "gear"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Category"
+     },
+     "expires_on": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Printed expiration date, YYYY-MM-DD, or YYYY-MM for a month alone",
+      "title": "Expires On"
+     },
      "location_id": {
       "anyOf": [
        {
@@ -6934,7 +7121,9 @@
         "enum": [
          "none",
          "date",
-         "interval"
+         "interval",
+         "annual",
+         "inherit"
         ],
         "type": "string"
        },
@@ -6943,6 +7132,23 @@
        }
       ],
       "title": "Refresh Mode"
+     },
+     "refresh_months": {
+      "anyOf": [
+       {
+        "description": "For 'annual': months of every year, 1 to 12",
+        "items": {
+         "maximum": 12.0,
+         "minimum": 1.0,
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Months"
      },
      "remind_days_before": {
       "anyOf": [
@@ -6961,9 +7167,28 @@
    },
    "PrepLocationCreate": {
     "properties": {
+     "guidance": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Guidance"
+     },
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "rules": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/PrepRule"
+      },
+      "title": "Rules",
+      "type": "array"
      },
      "sort_order": {
       "default": 0,
@@ -6984,6 +7209,17 @@
       "title": "Created At",
       "type": "string"
      },
+     "guidance": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Guidance"
+     },
      "id": {
       "title": "Id",
       "type": "integer"
@@ -6991,6 +7227,14 @@
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "rules": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/PrepRuleResponse"
+      },
+      "title": "Rules",
+      "type": "array"
      },
      "sort_order": {
       "default": 0,
@@ -7013,7 +7257,19 @@
     "type": "object"
    },
    "PrepLocationUpdate": {
+    "description": "Partial update. ``rules``, when sent, is the location's whole list.",
     "properties": {
+     "guidance": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Guidance"
+     },
      "name": {
       "anyOf": [
        {
@@ -7024,6 +7280,20 @@
        }
       ],
       "title": "Name"
+     },
+     "rules": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/PrepRule"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rules"
      },
      "sort_order": {
       "anyOf": [
@@ -7211,6 +7481,336 @@
      "created_at"
     ],
     "title": "PrepReviewResponse",
+    "type": "object"
+   },
+   "PrepRule": {
+    "description": "How a location refreshes one category, for the items that follow it.\n\n``annual`` is the 1st of ``months`` every year, ``printed`` is the date on\nthe package, and ``none`` is no date.",
+    "properties": {
+     "category": {
+      "description": "medicine: medicine, ointment, gel, wipes, electrolytes. sealed: sterile or sealed supplies. gear: tools, bandages, tape, gloves",
+      "enum": [
+       "medicine",
+       "sealed",
+       "gear"
+      ],
+      "title": "Category",
+      "type": "string"
+     },
+     "mode": {
+      "enum": [
+       "annual",
+       "printed",
+       "none"
+      ],
+      "title": "Mode",
+      "type": "string"
+     },
+     "months": {
+      "anyOf": [
+       {
+        "description": "For 'annual': months of every year, 1 to 12",
+        "items": {
+         "maximum": 12.0,
+         "minimum": 1.0,
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Months"
+     }
+    },
+    "required": [
+     "category",
+     "mode"
+    ],
+    "title": "PrepRule",
+    "type": "object"
+   },
+   "PrepRuleChange": {
+    "properties": {
+     "current_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Current Date"
+     },
+     "item_id": {
+      "title": "Item Id",
+      "type": "integer"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "new_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "New Date"
+     }
+    },
+    "required": [
+     "item_id",
+     "name",
+     "current_date",
+     "new_date"
+    ],
+    "title": "PrepRuleChange",
+    "type": "object"
+   },
+   "PrepRuleResponse": {
+    "properties": {
+     "category": {
+      "description": "medicine: medicine, ointment, gel, wipes, electrolytes. sealed: sterile or sealed supplies. gear: tools, bandages, tape, gloves",
+      "enum": [
+       "medicine",
+       "sealed",
+       "gear"
+      ],
+      "title": "Category",
+      "type": "string"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "mode": {
+      "enum": [
+       "annual",
+       "printed",
+       "none"
+      ],
+      "title": "Mode",
+      "type": "string"
+     },
+     "months": {
+      "anyOf": [
+       {
+        "description": "For 'annual': months of every year, 1 to 12",
+        "items": {
+         "maximum": 12.0,
+         "minimum": 1.0,
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Months"
+     }
+    },
+    "required": [
+     "category",
+     "mode",
+     "label"
+    ],
+    "title": "PrepRuleResponse",
+    "type": "object"
+   },
+   "PrepRulesPreviewRequest": {
+    "description": "The whole list of rules a location would have.",
+    "properties": {
+     "rules": {
+      "items": {
+       "$ref": "#/components/schemas/PrepRule"
+      },
+      "title": "Rules",
+      "type": "array"
+     }
+    },
+    "required": [
+     "rules"
+    ],
+    "title": "PrepRulesPreviewRequest",
+    "type": "object"
+   },
+   "PrepRulesPreviewResponse": {
+    "properties": {
+     "changes": {
+      "items": {
+       "$ref": "#/components/schemas/PrepRuleChange"
+      },
+      "title": "Changes",
+      "type": "array"
+     },
+     "released": {
+      "title": "Released",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "changes",
+     "released"
+    ],
+    "title": "PrepRulesPreviewResponse",
+    "type": "object"
+   },
+   "PrepSchedulePreviewRequest": {
+    "description": "An unsaved schedule. With ``item_id``, fields left out are the item's own.",
+    "properties": {
+     "category": {
+      "anyOf": [
+       {
+        "description": "medicine: medicine, ointment, gel, wipes, electrolytes. sealed: sterile or sealed supplies. gear: tools, bandages, tape, gloves",
+        "enum": [
+         "medicine",
+         "sealed",
+         "gear"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Category"
+     },
+     "expires_on": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Printed expiration date, YYYY-MM-DD, or YYYY-MM for a month alone",
+      "title": "Expires On"
+     },
+     "item_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Item Id"
+     },
+     "location_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Location Id"
+     },
+     "next_refresh_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next Refresh Date"
+     },
+     "refresh_interval_months": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Interval Months"
+     },
+     "refresh_mode": {
+      "anyOf": [
+       {
+        "enum": [
+         "none",
+         "date",
+         "interval",
+         "annual",
+         "inherit"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Mode"
+     },
+     "refresh_months": {
+      "anyOf": [
+       {
+        "description": "For 'annual': months of every year, 1 to 12",
+        "items": {
+         "maximum": 12.0,
+         "minimum": 1.0,
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Months"
+     }
+    },
+    "title": "PrepSchedulePreviewRequest",
+    "type": "object"
+   },
+   "PrepSchedulePreviewResponse": {
+    "properties": {
+     "needs_printed_date": {
+      "default": false,
+      "title": "Needs Printed Date",
+      "type": "boolean"
+     },
+     "next_refresh_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next Refresh Date"
+     },
+     "refresh_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Reason"
+     }
+    },
+    "required": [
+     "next_refresh_date",
+     "refresh_reason"
+    ],
+    "title": "PrepSchedulePreviewResponse",
     "type": "object"
    },
    "PublicUrl": {
@@ -15029,7 +15629,7 @@
     }
    },
    "post": {
-    "description": "Emergency preparedness: Create Item.\n\nCreate an item.\n\nOn ``interval`` mode with no explicit date the first refresh is seeded as\ntoday + interval: a newly added item is assumed fresh today, which is more\nuseful than rejecting the request.",
+    "description": "Emergency preparedness: Create Item.\n\nCreate an item.\n\nOn ``interval`` mode with no explicit date the first refresh is seeded as\ntoday + interval: a newly added item is assumed fresh today, which is more\nuseful than rejecting the request.\n\n``annual`` replaces it on the 1st of ``refresh_months`` every year, and the\nfirst is at least 30 days away. ``expires_on`` is the date printed on the\npackage. ``next_refresh_date`` in the answer is whichever comes first, and\n``refresh_reason`` says which.\n\nWith a ``location_id`` and ``category`` whose location has a rule for it,\nleave the schedule out and the item follows the rule (``inherit``). Setting\na ``refresh_mode`` gives it its own schedule instead.",
     "operationId": "prep_create_item",
     "requestBody": {
      "content": {
@@ -15176,7 +15776,7 @@
     }
    },
    "put": {
-    "description": "Emergency preparedness: Update Item.\n\nPartially update an item.",
+    "description": "Emergency preparedness: Update Item.\n\nPartially update an item.\n\n``next_refresh_date`` sets the schedule's own date, for the modes that take\none. A printed ``expires_on`` that is sooner still wins. ``refresh_mode``\n``inherit`` returns an item to its location's rule.",
     "operationId": "prep_update_item",
     "parameters": [
      {
@@ -15239,7 +15839,7 @@
   },
   "/api/preparedness/items/{item_id}/refresh": {
    "post": {
-    "description": "Emergency preparedness: Refresh Item.\n\nMark an item refreshed and recompute its next refresh date.",
+    "description": "Emergency preparedness: Refresh Item.\n\nMark an item refreshed and recompute its next refresh date.\n\nSend ``expires_on`` when the new stock has a printed date. Without it the\nold printed date is cleared, since it belonged to the stock just replaced.",
     "operationId": "prep_refresh_item",
     "parameters": [
      {
@@ -15309,7 +15909,7 @@
   },
   "/api/preparedness/locations": {
    "get": {
-    "description": "Emergency preparedness: List Locations.\n\nPhysical walking order, ties broken alphabetically.",
+    "description": "Emergency preparedness: List Locations.\n\nPhysical walking order, ties broken alphabetically.\n\n``guidance`` is what to know when restocking a place, and ``rules`` is how\nit refreshes each category of item.",
     "operationId": "prep_list_locations",
     "responses": {
      "200": {
@@ -15395,7 +15995,7 @@
   },
   "/api/preparedness/locations/{location_id}": {
    "delete": {
-    "description": "Emergency preparedness: Delete Location.\n\nDelete a location, moving its items to the catch-all first.\n\nThat reassignment is load-bearing: SQLite foreign keys are not enforced\nhere, so an orphaned ``location_id`` would make those items silently vanish\nfrom every rendered group \u2014 including the go list, which is the failure\nthat actually matters. Same reasoning as ``delete_store`` on shopping.",
+    "description": "Emergency preparedness: Delete Location.\n\nDelete a location, moving its items to the catch-all first.\n\nThat reassignment is load-bearing: SQLite foreign keys are not enforced\nhere, so an orphaned ``location_id`` would make those items silently vanish\nfrom every rendered group \u2014 including the go list, which is the failure\nthat actually matters. Same reasoning as ``delete_store`` on shopping.\n\nItems that followed one of its rules keep their dates as their own schedule.",
     "operationId": "prep_delete_location",
     "parameters": [
      {
@@ -15439,7 +16039,7 @@
     }
    },
    "put": {
-    "description": "Emergency preparedness: Update Location.",
+    "description": "Emergency preparedness: Update Location.\n\nPartially update a location.\n\n``rules``, when sent, replaces all of the location's rules, and every item\nthat follows one gets a new refresh date. Items with their own schedule are\nleft alone. Ask ``rules/preview`` first and tell the person how many items\nwould move.",
     "operationId": "prep_update_location",
     "parameters": [
      {
@@ -15494,6 +16094,69 @@
       "idempotentHint": true,
       "openWorldHint": false,
       "readOnlyHint": false
+     },
+     "scope": "preparedness:write",
+     "untrusted": false
+    }
+   }
+  },
+  "/api/preparedness/locations/{location_id}/rules/preview": {
+   "post": {
+    "description": "Emergency preparedness: Preview Location Rules.\n\nList the items whose refresh date new rules would move. Changes nothing.",
+    "operationId": "prep_preview_location_rules",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "location_id",
+      "required": true,
+      "schema": {
+       "title": "Location Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PrepRulesPreviewRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PrepRulesPreviewResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Preview Location Rules",
+    "tags": [
+     "preparedness"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
      },
      "scope": "preparedness:write",
      "untrusted": false
@@ -15559,6 +16222,58 @@
      },
      "scope": "preparedness:write",
      "untrusted": true
+    }
+   }
+  },
+  "/api/preparedness/schedule/preview": {
+   "post": {
+    "description": "Emergency preparedness: Preview Schedule.\n\nWork out the next refresh date of an unsaved schedule. Changes nothing.\n\nThe form shows this answer instead of doing the date arithmetic a second\ntime in JavaScript.",
+    "operationId": "prep_preview_schedule",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PrepSchedulePreviewRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PrepSchedulePreviewResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Preview Schedule",
+    "tags": [
+     "preparedness"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "scope": "preparedness:write",
+     "untrusted": false
     }
    }
   },

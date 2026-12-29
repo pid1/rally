@@ -124,14 +124,18 @@ def build_inventory_text(db: Session) -> tuple[str, int]:
     default_lead = preparedness.default_lead_days(db)
     lines: list[str] = []
     count = 0
-    for _lid, name, items in groups:
+    book = preparedness.Rulebook.load(db)
+    for lid, name, items in groups:
         lines.append(f"{name}:")
+        if lid is not None and book.locations[lid].guidance:
+            lines.append(f"  Household guidance: {' '.join(book.locations[lid].guidance.split())}")
         for item in items:
             bits = [f"  - {item.name}"]
             if item.quantity:
                 bits.append(f"(qty: {item.quantity})")
             if item.notes:
-                bits.append(f"[{item.notes}]")
+                # One line per item: the list's shape is how the model reads it.
+                bits.append(f"[{' '.join(item.notes.split())}]")
             status = preparedness.status_of(item, today, default_lead)
             if status == "overdue":
                 bits.append(f"** OVERDUE for refresh since {item.next_refresh_date} **")

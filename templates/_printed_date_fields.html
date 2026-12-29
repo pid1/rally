@@ -1,0 +1,20 @@
+{#- The date printed on a package: Month, an optional Day, and Year, read and
+    filled by static/printed_date.js. `prefix` starts each control's id, and
+    the message under them is `<prefix>-message`. -#}
+{% macro printed_date_fields(prefix, label, hint) %}
+<div class="form-group" role="group" aria-labelledby="{{ prefix }}-label">
+    <label id="{{ prefix }}-label" for="{{ prefix }}-month">{{ label }}</label>
+    <div class="printed-date-row">
+        <select id="{{ prefix }}-month" aria-label="Month">
+            <option value="">Month</option>
+            {% for name in ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] %}
+            <option value="{{ '%02d' | format(loop.index) }}">{{ name }}</option>
+            {% endfor %}
+        </select>
+        <input type="text" inputmode="numeric" maxlength="2" id="{{ prefix }}-day" aria-label="Day (optional)" placeholder="Day">
+        <input type="text" inputmode="numeric" maxlength="4" id="{{ prefix }}-year" aria-label="Year" placeholder="Year">
+    </div>
+    <small>{{ hint }}</small>
+    <div class="form-message" id="{{ prefix }}-message" role="alert" hidden></div>
+</div>
+{% endmacro %}

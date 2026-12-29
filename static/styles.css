@@ -1131,6 +1131,42 @@ label.weekday-label,
     background: var(--surface);
 }
 
+/* Twelve months read as a calendar does, in even columns. */
+.month-checkboxes[hidden] {
+    display: none;
+}
+
+.month-checkboxes {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: var(--space-2);
+    margin-top: var(--space-1);
+}
+
+/* The date on a package: month, day, year. The two numbers are only as wide
+   as they need, which leaves a phone room for "September". */
+.printed-date-row {
+    display: grid;
+    grid-template-columns: 1fr 4rem 4.5rem;
+    gap: var(--space-2);
+}
+
+@media (max-width: 767px) {
+    .month-checkboxes {
+        grid-template-columns: repeat(auto-fill, minmax(5.25rem, 1fr));
+    }
+}
+
+/* The narrowest phones: the month on a line of its own, or it reads "M". */
+@media (max-width: 374px) {
+    .printed-date-row {
+        grid-template-columns: 1fr 1fr;
+    }
+    .printed-date-row > :first-child {
+        grid-column: 1 / -1;
+    }
+}
+
 .radio-options {
     display: flex;
     flex-direction: column;
@@ -2304,6 +2340,19 @@ a.editable-item:hover .editable-item-title {
 .manage-row-text {
     flex: 1;
     min-width: 0;
+}
+
+.manage-row-text > small {
+    display: block;
+    line-height: var(--leading-tight);
+    color: var(--ink-muted);
+}
+
+/* The items a change is about to touch, named in the dialog that asks. */
+.dialog-list {
+    margin: var(--space-2) 0 var(--space-3);
+    padding-left: var(--space-4);
+    list-style: disc;
 }
 
 /* A row unfolded to edit more than its name — a bag's owner and the bag it
@@ -3679,6 +3728,16 @@ code {
 /* Preparedness: inventory and go list.
    Both pages render the same location-grouped list, so the rows are shared and
    only the leading checkbox differs. */
+/* What to know about a place, under its heading: read before the rows. */
+.prep-guidance {
+    margin-bottom: var(--space-2);
+    font-size: var(--text-sm);
+    line-height: var(--leading-normal);
+    color: var(--ink-muted);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
 .prep-row {
     display: flex;
     align-items: flex-start;
@@ -3710,6 +3769,9 @@ code {
     margin-top: var(--space-1);
     font-size: var(--text-sm);
     color: var(--ink-subtle);
+    /* Notes are often a short list, one thing to a line. */
+    white-space: pre-line;
+    overflow-wrap: anywhere;
 }
 
 .prep-actions {
@@ -3741,6 +3803,8 @@ code {
 }
 
 .prep-review > summary {
+    /* Its count is a sentence: under the heading on a phone, not past the edge. */
+    flex-wrap: wrap;
     cursor: pointer;
     padding-top: var(--space-2);
     /* The row is already a flex header with its own caret; the UA marker would
@@ -4230,6 +4294,15 @@ code {
 }
 
 @media print {
+    /* Paper has nothing to tap: a place's guidance prints whole. */
+    .prep-guidance .long-text-full {
+        display: inline;
+    }
+    .prep-guidance .long-text-short,
+    .prep-guidance .long-text .long-text-toggle {
+        display: none;
+    }
+
     body {
         background: var(--surface);
         padding: 0;

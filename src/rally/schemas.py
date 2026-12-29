@@ -1,11 +1,14 @@
 """Rally Pydantic schemas."""
 
+import calendar
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     computed_field,
@@ -1666,22 +1669,95 @@ class MemberPreferencesResponse(BaseModel):
 # Preparedness — locations
 
 
+PrepCategory = Annotated[
+    Literal["medicine", "sealed", "gear"],
+    Field(
+        description=(
+            "medicine: medicine, ointment, gel, wipes, electrolytes. "
+            "sealed: sterile or sealed supplies. gear: tools, bandages, tape, gloves"
+        )
+    ),
+]
+RefreshMonths = Annotated[
+    list[Annotated[int, Field(ge=1, le=12)]],
+    AfterValidator(lambda months: sorted(set(months))),
+    Field(description="For 'annual': months of every year, 1 to 12"),
+]
+
+
+class PrepRule(BaseModel):
+    """How a location refreshes one category, for the items that follow it.
+
+    ``annual`` is the 1st of ``months`` every year, ``printed`` is the date on
+    the package, and ``none`` is no date.
+    """
+
+    category: PrepCategory
+    mode: Literal["annual", "printed", "none"]
+    months: RefreshMonths | None = None
+
+    @model_validator(mode="after")
+    def check_months(self):
+        if self.mode == "annual" and not self.months:
+            raise ValueError("an 'annual' rule requires months")
+        if self.mode != "annual" and self.months:
+            raise ValueError(f"a '{self.mode}' rule cannot carry months")
+        return self
+
+
+class PrepRuleResponse(PrepRule):
+    label: str  # what it says: "April and October", "printed date", "no date"
+
+
+def _one_rule_each(rules: list[PrepRule]) -> list[PrepRule]:
+    if len({rule.category for rule in rules}) != len(rules):
+        raise ValueError("a location has one rule for each category")
+    return rules
+
+
+PrepRules = Annotated[list[PrepRule], AfterValidator(_one_rule_each)]
+
+
 class PrepLocationBase(BaseModel):
     name: str
     sort_order: int = 0
+    guidance: str | None = None
 
 
 class PrepLocationCreate(PrepLocationBase):
-    pass
+    rules: PrepRules = []
 
 
 class PrepLocationUpdate(BaseModel):
+    """Partial update. ``rules``, when sent, is the location's whole list."""
+
     name: str | None = None
     sort_order: int | None = None
+    guidance: str | None = UNSET  # None means "clear"; UNSET means "not provided"
+    rules: PrepRules | None = None
+
+
+class PrepRulesPreviewRequest(BaseModel):
+    """The whole list of rules a location would have."""
+
+    rules: PrepRules
+
+
+class PrepRuleChange(BaseModel):
+    item_id: int
+    name: str
+    current_date: str | None
+    new_date: str | None
+
+
+class PrepRulesPreviewResponse(BaseModel):
+    changes: list[PrepRuleChange]  # items whose next refresh date would move
+    released: int  # items whose rule goes away, and which keep their dates as their own
 
 
 class PrepLocationResponse(PrepLocationBase):
     id: int
+    rules: list[PrepRuleResponse] = []
     created_at: datetime
     updated_at: datetime
 
@@ -1690,10 +1766,39 @@ class PrepLocationResponse(PrepLocationBase):
 
 # Preparedness — items
 
-PrepRefreshMode = Literal["none", "date", "interval"]
+PrepRefreshMode = Literal["none", "date", "interval", "annual", "inherit"]
 
 
-def validate_prep_schedule(mode: str | None, interval: int | None, next_date: str | None) -> None:
+def _printed_date(value: str | None) -> str | None:
+    """A date as packaging prints it. A month alone is good until its last day."""
+    value = (value or "").strip()
+    if not value:
+        return None
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}", value):
+            first = date.fromisoformat(f"{value}-01")
+            last_day = calendar.monthrange(first.year, first.month)[1]
+            return first.replace(day=last_day).isoformat()
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            return date.fromisoformat(value).isoformat()
+    except ValueError:
+        pass
+    raise ValueError("expires_on must be YYYY-MM-DD or YYYY-MM")
+
+
+PrintedDate = Annotated[
+    str | None,
+    BeforeValidator(_printed_date),
+    Field(description="Printed expiration date, YYYY-MM-DD, or YYYY-MM for a month alone"),
+]
+
+
+def validate_prep_schedule(
+    mode: str | None,
+    interval: int | None,
+    next_date: str | None,
+    months: list[int] | None = None,
+) -> None:
     """Enforce the refresh mode/field triangle.
 
     These are the combinations that would otherwise produce an item which
@@ -1714,16 +1819,30 @@ def validate_prep_schedule(mode: str | None, interval: int | None, next_date: st
     elif mode == "interval":
         if not interval or interval < 1:
             raise ValueError("refresh_mode 'interval' requires refresh_interval_months >= 1")
+    elif mode == "annual":
+        if not months:
+            raise ValueError("refresh_mode 'annual' requires refresh_months")
+        if interval:
+            raise ValueError("refresh_mode 'annual' cannot carry refresh_interval_months")
+        if next_date:
+            raise ValueError("refresh_mode 'annual' works out next_refresh_date from its months")
+    elif mode == "inherit" and (interval or next_date):
+        raise ValueError("refresh_mode 'inherit' takes its schedule from the location's rule")
+    if months and mode != "annual":
+        raise ValueError(f"refresh_mode '{mode}' cannot carry refresh_months")
 
 
 class PrepItemBase(BaseModel):
     name: str
     quantity: str | None = None
     location_id: int | None = None
+    category: PrepCategory | None = None
     notes: str | None = None
     refresh_mode: PrepRefreshMode = "none"
     refresh_interval_months: int | None = None
+    refresh_months: RefreshMonths | None = None
     next_refresh_date: str | None = None  # YYYY-MM-DD
+    expires_on: PrintedDate = None
     remind_days_before: int | None = None
 
 
@@ -1731,7 +1850,10 @@ class PrepItemCreate(PrepItemBase):
     @model_validator(mode="after")
     def check_schedule(self):
         validate_prep_schedule(
-            self.refresh_mode, self.refresh_interval_months, self.next_refresh_date
+            self.refresh_mode,
+            self.refresh_interval_months,
+            self.next_refresh_date,
+            self.refresh_months,
         )
         return self
 
@@ -1743,16 +1865,29 @@ class PrepItemUpdate(BaseModel):
     name: str | None = None
     quantity: str | None = UNSET  # None means "clear"; UNSET means "not provided"
     location_id: int | None = UNSET  # None means "Unassigned"
+    category: PrepCategory | None = UNSET
     notes: str | None = UNSET
     refresh_mode: PrepRefreshMode | None = None
     refresh_interval_months: int | None = UNSET
+    refresh_months: RefreshMonths | None = UNSET
     next_refresh_date: str | None = UNSET  # YYYY-MM-DD
+    expires_on: PrintedDate = UNSET
     remind_days_before: int | None = UNSET
 
 
 class PrepItemResponse(PrepItemBase):
     id: int
     last_refreshed_on: str | None = None
+    # What the schedule alone says. `next_refresh_date` is the earlier of this
+    # and `expires_on`, and `refresh_reason` says which one it came from.
+    schedule_date: str | None = None
+    refresh_reason: str | None = None
+    # What the location's rule for this category says ("October"), whether the
+    # item follows it (`refresh_mode` is `inherit`) or has its own schedule.
+    location_rule: str | None = None
+    # The rule goes by the printed date and the item has none yet.
+    needs_printed_date: bool = False
+    location_guidance: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -1765,9 +1900,33 @@ class PrepItemResponse(PrepItemBase):
 
 
 class PrepItemRefresh(BaseModel):
-    """Mark an item refreshed. Defaults to today in the family's timezone."""
+    """Mark an item refreshed. Defaults to today in the family's timezone.
+
+    ``expires_on`` is the date printed on the **new** stock. Left out, the item
+    has no printed date: the old one went out with the old stock.
+    """
 
     on: str | None = None  # YYYY-MM-DD
+    expires_on: PrintedDate = None
+
+
+class PrepSchedulePreviewRequest(BaseModel):
+    """An unsaved schedule. With ``item_id``, fields left out are the item's own."""
+
+    item_id: int | None = None
+    location_id: int | None = None
+    category: PrepCategory | None = None
+    refresh_mode: PrepRefreshMode | None = None
+    refresh_interval_months: int | None = None
+    refresh_months: RefreshMonths | None = None
+    next_refresh_date: str | None = None
+    expires_on: PrintedDate = None
+
+
+class PrepSchedulePreviewResponse(BaseModel):
+    next_refresh_date: str | None
+    refresh_reason: str | None
+    needs_printed_date: bool = False
 
 
 # Preparedness — go list
@@ -2454,6 +2613,10 @@ def _check_weekdays(values: list[int] | None) -> list[int] | None:
     return None if len(days) == 7 else days
 
 
+# Named in full: Claude has no dropdown to read them from.
+UNIT_KEYS = ", ".join(unit.key for unit in dose.UNITS)
+
+
 class MedicationFields(BaseModel):
     """A medication as it is stored. An update is checked as a whole through
     this too, merged over what is there."""
@@ -2468,7 +2631,7 @@ class MedicationFields(BaseModel):
         max_length=20,
         description='How much: a number or a fraction, e.g. "1", "7.5", "1/2", "1 1/2"',
     )
-    dose_unit: str = Field(description="A unit key from rally.dose.UNITS, e.g. tablet, mL, drop")
+    dose_unit: str = Field(description=f"One of: {UNIT_KEYS}")
     instructions: str | None = Field(None, max_length=1000)
     schedule: MedicationSchedule = "scheduled"
     times: list[str] = Field([], description="Local HH:MM times; needed when scheduled")
@@ -2535,7 +2698,7 @@ class MedicationUpdate(BaseModel):
     member_ids: list[int] | None = None
     name: str | None = None
     dose_amount: str | None = None
-    dose_unit: str | None = None
+    dose_unit: str | None = Field(None, description=f"One of: {UNIT_KEYS}")
     instructions: str | None = None
     schedule: MedicationSchedule | None = None
     times: list[str] | None = None

@@ -37,6 +37,7 @@ from rally.models import (
     PackingListTemplateSchedule,
     PrepItem,
     PrepLocation,
+    PrepLocationRule,
     Recipe,
     RecurringTodo,
     Setting,
@@ -45,6 +46,7 @@ from rally.models import (
     ShoppingStore,
     Todo,
 )
+from rally.preparedness import next_month_start, settle
 from rally.utils.timezone import now_utc, today_local
 
 
@@ -83,6 +85,7 @@ def seed():
         db.query(ShoppingItemHistory).delete()
         db.query(ShoppingStore).delete()
         db.query(PrepItem).delete()
+        db.query(PrepLocationRule).delete()
         db.query(PrepLocation).delete()
         for model in (MedicationReminder, MedicationDose, MedicationRecipient, Medication):
             db.query(model).delete()
@@ -492,12 +495,37 @@ def seed():
             return (today_date + timedelta(days=days)).strftime("%Y-%m-%d")
 
         truck, garage, basement = (
-            PrepLocation(name="Truck", sort_order=1),
+            PrepLocation(
+                name="Truck",
+                sort_order=1,
+                guidance=(
+                    "Parked in the sun all summer, so medicine never lasts to its printed date.\n"
+                    "Liquids go in a zip bag, upright, on the driver's side.\n"
+                    "Check the tools and bandages when the clocks change. "
+                    "They have no date of their own, but the tape dries out and gloves split."
+                ),
+            ),
             PrepLocation(name="Garage shelf", sort_order=2),
             PrepLocation(name="Basement", sort_order=3),
         )
         db.add_all([truck, garage, basement])
         db.flush()
+
+        # Next year's date for stock replaced in one month of every year.
+        yearly = next_month_start([(today_date.month + 5) % 12 + 1], today_date)
+
+        db.add_all(
+            [
+                PrepLocationRule(
+                    location_id=truck.id,
+                    category="medicine",
+                    mode="annual",
+                    months=[yearly.month],
+                ),
+                PrepLocationRule(location_id=truck.id, category="sealed", mode="printed"),
+                PrepLocationRule(location_id=truck.id, category="gear", mode="none"),
+            ]
+        )
 
         prep_items = [
             PrepItem(
@@ -514,7 +542,12 @@ def seed():
                 name="First-aid kit",
                 quantity="1",
                 location_id=truck.id,
-                notes="Check the burn gel and the children's paracetamol",
+                category="medicine",  # With its own schedule, not the truck's rule
+                notes=(
+                    "Check the burn gel and the children's paracetamol\n"
+                    "Gauze and tape are in the lid\n"
+                    "Pharmacy: 555-555-0142"
+                ),
                 refresh_mode="interval",
                 refresh_interval_months=12,
                 next_refresh_date=in_days(6),  # Inside the reminder window
@@ -555,10 +588,29 @@ def seed():
                 last_refreshed_on=in_days(-245),
             ),
             PrepItem(
+                name="Antihistamine tablets",
+                quantity="1 box",
+                location_id=truck.id,
+                notes="A hot truck spoils these long before the printed date",
+                category="medicine",
+                refresh_mode="inherit",  # The truck's rule comes first
+                schedule_date=yearly.isoformat(),
+                expires_on=in_days(700),
+            ),
+            PrepItem(
+                name="Saline eyewash",
+                quantity="2 bottles",
+                location_id=truck.id,
+                category="sealed",
+                refresh_mode="inherit",  # Goes by its printed date
+                expires_on=in_days(75),
+            ),
+            PrepItem(
                 name="Wool blankets",
                 quantity="4",
                 location_id=truck.id,
-                refresh_mode="none",
+                category="gear",
+                refresh_mode="inherit",
             ),
             PrepItem(
                 name="Spare phone cable",
@@ -569,6 +621,8 @@ def seed():
             ),
         ]
         for prep_item in prep_items:
+            prep_item.schedule_date = prep_item.schedule_date or prep_item.next_refresh_date
+            settle(prep_item)
             db.add(prep_item)
 
         # Medications, one of each kind: every day, twice a day for a course

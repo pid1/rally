@@ -189,6 +189,8 @@ NOT_READ_ONLY = (re.compile(r"/api/dashboard/regenerate"),)
 READ_ONLY_POSTS = (
     re.compile(r"/api/recurring-todos/preview"),
     re.compile(r"/api/events/describe-(recurrence|reminder)"),
+    re.compile(r"/api/preparedness/schedule/preview"),
+    re.compile(r"/api/preparedness/locations/\{location_id\}/rules/preview"),
 )
 
 # Writes that leave the same state however often they run: "check every item"
