@@ -10570,15 +10570,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "anyOf": [
-         {
-          "$ref": "#/components/schemas/EventNotifyRequest"
-         },
-         {
-          "type": "null"
-         }
-        ],
-        "title": "Payload"
+        "$ref": "#/components/schemas/EventNotifyRequest"
        }
       }
      }
@@ -15856,15 +15848,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "anyOf": [
-         {
-          "$ref": "#/components/schemas/PrepItemRefresh"
-         },
-         {
-          "type": "null"
-         }
-        ],
-        "title": "Body"
+        "$ref": "#/components/schemas/PrepItemRefresh"
        }
       }
      }

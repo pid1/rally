@@ -334,6 +334,20 @@ def generated_routes(app) -> list[tuple[str, str, object]]:
     ]
 
 
+def _plain_body(op: dict) -> None:
+    """Publish an optional body as the body itself.
+
+    FastAPI writes ``body: X | None`` as "X or null". rally-mcp makes a tool's
+    arguments from the fields of a plain object only, so the tool lost every
+    field, and what Claude sent in one was dropped without a word.
+    """
+    content = op.get("requestBody", {}).get("content", {}).get("application/json", {})
+    options = content.get("schema", {}).get("anyOf", [])
+    real = [option for option in options if option.get("type") != "null"]
+    if len(real) == 1 and len(real) < len(options):
+        content["schema"] = real[0]
+
+
 def openapi_for_mcp(app) -> dict:
     """Rally's OpenAPI document, cut down to the routes rally-mcp generates tools for.
 
@@ -355,6 +369,7 @@ def openapi_for_mcp(app) -> dict:
                 name = f"{name}_{method}"[:64]
             seen.add(name)
             op["operationId"] = name
+            _plain_body(op)
             label = AREA_LABELS.get(area_of(path), area_of(path))
             summary = op.get("summary") or name.replace("_", " ").capitalize()
             details = (op.get("description") or "").strip()
