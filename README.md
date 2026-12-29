@@ -43,6 +43,7 @@ It runs on your own hardware, and your family's schedule stays in the house. Ask
 - **Plans dinners** and remembers how they went.
 - **Keeps your recipes**, searchable by ingredient, with what to start early called out and a link from the meal planner.
 - **Packs for you**: templates, bags inside bags, items per person, and lists that ride along with calendar events.
+- **Reminds you about medications**: who takes what and when, a push to the right people, and a record of every dose. It never goes to the AI.
 - **Tracks the emergency kit**: what's where, what expires when, a daily digest, and a printable go list.
 - **Works with Claude** through a remote MCP connector behind Cloudflare Access, so the whole household can use Rally from claude.ai and Claude Code.
 - **Can make phone calls for you, if you want it to.** Add the separate [onhold](https://github.com/pid1/onhold) project and Claude can turn a to-do into a call: an AI voice agent rings the office, asks your questions and reports back. It isn't part of Rally, and onhold itself never sees Rally's data.

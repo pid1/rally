@@ -71,7 +71,7 @@ def _row(page, name):
 @pytest.mark.parametrize("viewport", list(VIEWPORTS))
 def test_guidance_folds_and_an_item_follows_the_rule(browser, live_server, boat, viewport):
     with _page(browser, live_server, viewport) as page:
-        group = page.locator(".prep-group", has=page.locator("h3", has_text="Boat"))
+        group = page.locator(".section-group", has=page.locator("h3", has_text="Boat"))
         guidance = group.locator(".prep-guidance")
         folded = guidance.bounding_box()["height"]
         guidance.get_by_text("View more").click()

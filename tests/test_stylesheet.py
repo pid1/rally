@@ -148,8 +148,8 @@ CLASS_ATTR = re.compile(r'class\s*=\s*"([^"]*)"')
 
 # `${...}` is a JS template expression, `{...}` a Python format placeholder,
 # and `' + x + '` string concatenation. Each is replaced by a sentinel rather
-# than removed, so `pill--${tone}` becomes one unreadable token and is skipped
-# whole instead of decaying into a bogus `pill--`.
+# than removed, so `state-pill--${tone}` becomes one unreadable token and is skipped
+# whole instead of decaying into a bogus `state-pill--`.
 INTERPOLATION = re.compile(r"\$\{[^{}]*\}|\{[^{}]*\}|'\s*\+.*?\+\s*'")
 HOLE = "\x00"
 

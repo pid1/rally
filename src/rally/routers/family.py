@@ -5,7 +5,14 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from rally import connections, member_colors, member_removal, notification_prefs, packing_lists
+from rally import (
+    connections,
+    medications,
+    member_colors,
+    member_removal,
+    notification_prefs,
+    packing_lists,
+)
 from rally.audit import context as audit_context
 from rally.audit import mcp_policy
 from rally.database import get_db
@@ -219,7 +226,8 @@ def delete_question(
     """What deleting this member would settle, given the answers so far (#361):
     the calendars they own (each with its events from today on), how many
     events only they are on, and the packing list question (``count`` ``0``
-    when there is nothing to ask). Also the connections they authorized, which
+    when there is nothing to ask). Also how many medications of theirs go
+    with them, and the connections they authorized, which
     the delete disables or leaves without a creator, and whether they are the
     last access-alert recipient (#380); an MCP caller gets ``connections`` empty
     and ``last_alert_recipient`` false. Takes the answers ``DELETE`` does, and
@@ -234,8 +242,11 @@ def delete_question(
         tz=ZoneInfo(tz_name),
         today=today_local(tz_name),
     )
+    # Health data: a connection hears about it only with the medications permission.
+    sees_medications = connections.may_use(db, mcp_policy.MEDICATIONS_TOOL)
     body = {
         "calendars": planned.calendars,
+        "medication_count": medications.count_for(db, member_id) if sees_medications else 0,
         "solo_count": len(planned.solo_event_ids),
         "packing_lists": member_removal.release_question(planned.releases),
         "connections": planned.connections,
@@ -265,7 +276,8 @@ def delete_family_member(
     calendar's owner. Deleting events that would take a packing list off a
     day nobody else uses is a ``409`` until ``release`` answers. No notices.
 
-    Their notification and device preferences go with them, and what they
+    Their medications and dose history, and their notification and device
+    preferences, go with them, and what they
     owned on a packing list becomes Everyone's. Every enabled connection
     they authorized is disabled, every connection they authorized loses
     them, their sign-ins keep only their email, and they leave the

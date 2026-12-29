@@ -1,0 +1,27 @@
+{# Fields the medication forms share. Import what you need:
+   {% from "_medication_fields.html" import amount_field, unit_options %} #}
+
+{# A unit select's options, grouped as rally.dose groups them. Needs
+   `dose_unit_groups` in the context. #}
+{% macro unit_options() %}
+    <option value="">Choose…</option>
+    {% for group, units in dose_unit_groups %}
+    <optgroup label="{{ group }}">
+        {% for unit in units %}<option value="{{ unit.key }}">{{ unit.neutral }}</option>
+        {% endfor %}
+    </optgroup>
+    {% endfor %}
+{%- endmacro %}
+
+{# An amount with the medication's unit after it, which a dose can't change.
+   The page fills `<prefix>-unit` with the unit's dropdown wording. #}
+{% macro amount_field(prefix) %}
+<div class="form-group" id="{{ prefix }}-amount-group">
+    <label for="{{ prefix }}-amount">Amount</label>
+    <div class="field-suffix">
+        <input type="text" id="{{ prefix }}-amount" maxlength="20" inputmode="decimal" placeholder="e.g. 1, 7.5, 1/2">
+        <span id="{{ prefix }}-unit"></span>
+    </div>
+    <div class="form-message" id="{{ prefix }}-amount-message" role="alert" hidden></div>
+</div>
+{%- endmacro %}

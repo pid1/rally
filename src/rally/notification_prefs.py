@@ -42,6 +42,7 @@ EVENT_CHANGE = "event_change"
 TASK_ASSIGNMENT = "task_assignment"
 PREP_REFRESH = "prep_refresh"
 SHOPPING_ADDED = "shopping_added"
+MEDICATION_REMINDER = "medication_reminder"
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,14 @@ KINDS: tuple[NotificationKind, ...] = (
         default_on=False,
         settings_key="shopping_notify_enabled",
         settings_default_on=False,
+    ),
+    NotificationKind(
+        key=MEDICATION_REMINDER,
+        label="Medication reminders",
+        audience="Whoever each medication says to remind, when a dose is due and once more "
+        "if it isn't marked.",
+        default_on=True,
+        settings_key="medication_notify_enabled",
     ),
 )
 

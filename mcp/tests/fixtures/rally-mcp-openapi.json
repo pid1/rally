@@ -279,6 +279,32 @@
     "title": "ArchivePage[MealPlanResponse]",
     "type": "object"
    },
+   "ArchivePage_MedicationDoseResponse_": {
+    "properties": {
+     "has_more": {
+      "title": "Has More",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/MedicationDoseResponse"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "has_more",
+     "total"
+    ],
+    "title": "ArchivePage[MedicationDoseResponse]",
+    "type": "object"
+   },
    "ArchivePage_NoteResponse_": {
     "properties": {
      "has_more": {
@@ -3137,6 +3163,1076 @@
      }
     },
     "title": "MealPlanUpdate",
+    "type": "object"
+   },
+   "MedicationCreate": {
+    "properties": {
+     "active": {
+      "default": true,
+      "title": "Active",
+      "type": "boolean"
+     },
+     "dose_amount": {
+      "description": "How much: a number or a fraction, e.g. \"1\", \"7.5\", \"1/2\", \"1 1/2\"",
+      "maxLength": 20,
+      "title": "Dose Amount",
+      "type": "string"
+     },
+     "dose_unit": {
+      "description": "One of: tablet, capsule, caplet, chewable, softgel, lozenge, packet, mL, drop, spray, puff, patch, application, pump, unit, injection, vial",
+      "title": "Dose Unit",
+      "type": "string"
+     },
+     "end_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "YYYY-MM-DD, the last day, inclusive",
+      "title": "End Date"
+     },
+     "follow_up_minutes": {
+      "anyOf": [
+       {
+        "maximum": 240.0,
+        "minimum": 5.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Remind once more if it still isn't marked; null is never",
+      "title": "Follow Up Minutes"
+     },
+     "instructions": {
+      "anyOf": [
+       {
+        "maxLength": 1000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Instructions"
+     },
+     "member_ids": {
+      "default": [],
+      "description": "Who takes it: one family member, several, or none for Anyone. Several or none is as needed only",
+      "items": {
+       "type": "integer"
+      },
+      "title": "Member Ids",
+      "type": "array"
+     },
+     "min_hours_between": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0.0,
+        "maximum": 168.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "As needed only: the least time between doses",
+      "title": "Min Hours Between"
+     },
+     "name": {
+      "maxLength": 200,
+      "title": "Name",
+      "type": "string"
+     },
+     "recipient_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Members to remind. Left out on create: the person taking it",
+      "title": "Recipient Ids"
+     },
+     "remind": {
+      "default": true,
+      "title": "Remind",
+      "type": "boolean"
+     },
+     "schedule": {
+      "default": "scheduled",
+      "enum": [
+       "scheduled",
+       "as_needed"
+      ],
+      "title": "Schedule",
+      "type": "string"
+     },
+     "start_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "YYYY-MM-DD, the first day",
+      "title": "Start Date"
+     },
+     "times": {
+      "default": [],
+      "description": "Local HH:MM times; needed when scheduled",
+      "items": {
+       "type": "string"
+      },
+      "title": "Times",
+      "type": "array"
+     },
+     "weekdays": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "0-6, Monday first; null is every day",
+      "title": "Weekdays"
+     }
+    },
+    "required": [
+     "name",
+     "dose_amount",
+     "dose_unit"
+    ],
+    "title": "MedicationCreate",
+    "type": "object"
+   },
+   "MedicationDay": {
+    "properties": {
+     "as_needed": {
+      "items": {
+       "$ref": "#/components/schemas/MedicationResponse"
+      },
+      "title": "As Needed",
+      "type": "array"
+     },
+     "date": {
+      "title": "Date",
+      "type": "string"
+     },
+     "doses": {
+      "items": {
+       "$ref": "#/components/schemas/MedicationDoseResponse"
+      },
+      "title": "Doses",
+      "type": "array"
+     }
+    },
+    "required": [
+     "date",
+     "doses",
+     "as_needed"
+    ],
+    "title": "MedicationDay",
+    "type": "object"
+   },
+   "MedicationDoseCreate": {
+    "description": "Answer for a dose. A scheduled one is named by ``date`` and ``time``.",
+    "properties": {
+     "date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "YYYY-MM-DD; left out is today",
+      "title": "Date"
+     },
+     "dose_amount": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The amount given, when not the medication's; in its unit",
+      "title": "Dose Amount"
+     },
+     "early": {
+      "default": false,
+      "description": "Log an as-needed dose sooner than its minimum gap. Ask the person first",
+      "title": "Early",
+      "type": "boolean"
+     },
+     "extra": {
+      "default": false,
+      "description": "A scheduled medication taken outside its schedule (an extra Zyrtec on a bad allergy day): logged like an as-needed dose, with no time",
+      "title": "Extra",
+      "type": "boolean"
+     },
+     "member_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Who took it; required when the medication is for several people or Anyone",
+      "title": "Member Id"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "status": {
+      "default": "taken",
+      "enum": [
+       "taken",
+       "skipped"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "taken_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When it was taken, if not now. With no offset, the family's local time",
+      "title": "Taken At"
+     },
+     "time": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The scheduled HH:MM; left out for as needed, or with extra",
+      "title": "Time"
+     }
+    },
+    "title": "MedicationDoseCreate",
+    "type": "object"
+   },
+   "MedicationDosePlan": {
+    "description": "Set today's amount or note on a scheduled dose nobody has marked yet\n(\"give 2 today\", \"with food\"). It stays unmarked; Taken or Skip later\nrecords it with these. Only the fields sent change.",
+    "properties": {
+     "dose_amount": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The amount to give, in the medication's unit; null is the medication's",
+      "title": "Dose Amount"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null clears it",
+      "title": "Note"
+     },
+     "time": {
+      "description": "The scheduled HH:MM, today",
+      "title": "Time",
+      "type": "string"
+     }
+    },
+    "required": [
+     "time"
+    ],
+    "title": "MedicationDosePlan",
+    "type": "object"
+   },
+   "MedicationDoseResponse": {
+    "description": "One dose. ``id`` is null while nobody has answered for it.",
+    "properties": {
+     "date": {
+      "title": "Date",
+      "type": "string"
+     },
+     "dose": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dose"
+     },
+     "dose_amount": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dose Amount"
+     },
+     "dose_unit_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dose Unit Label"
+     },
+     "extra": {
+      "default": false,
+      "title": "Extra",
+      "type": "boolean"
+     },
+     "id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Id"
+     },
+     "instructions": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Instructions"
+     },
+     "medication_id": {
+      "title": "Medication Id",
+      "type": "integer"
+     },
+     "member_id": {
+      "title": "Member Id",
+      "type": "integer"
+     },
+     "member_name": {
+      "title": "Member Name",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "taken_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Taken At"
+     },
+     "taken_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Taken Label"
+     },
+     "taken_time": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Taken Time"
+     },
+     "time": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Time"
+     },
+     "time_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Time Label"
+     }
+    },
+    "required": [
+     "medication_id",
+     "member_id",
+     "member_name",
+     "name",
+     "date",
+     "status"
+    ],
+    "title": "MedicationDoseResponse",
+    "type": "object"
+   },
+   "MedicationDoseUpdate": {
+    "description": "Correct an answer given today; only the fields sent change. A skipped\ndose takes only its amount and note.",
+    "properties": {
+     "dose_amount": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The amount given, in the unit the dose was recorded with; null is the medication's amount",
+      "title": "Dose Amount"
+     },
+     "early": {
+      "default": false,
+      "description": "Save a time inside the minimum gap anyway. Ask the person first",
+      "title": "Early",
+      "type": "boolean"
+     },
+     "member_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Who took it; only for a medication several people or Anyone take",
+      "title": "Member Id"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null clears it",
+      "title": "Note"
+     },
+     "taken_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When it was taken, today. With no offset, the family's local time",
+      "title": "Taken At"
+     }
+    },
+    "title": "MedicationDoseUpdate",
+    "type": "object"
+   },
+   "MedicationResponse": {
+    "properties": {
+     "active": {
+      "title": "Active",
+      "type": "boolean"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "dose": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dose"
+     },
+     "dose_amount": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dose Amount"
+     },
+     "dose_unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dose Unit"
+     },
+     "dose_unit_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dose Unit Label"
+     },
+     "end_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "End Date"
+     },
+     "ended": {
+      "default": false,
+      "title": "Ended",
+      "type": "boolean"
+     },
+     "follow_up_minutes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Follow Up Minutes"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "instructions": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Instructions"
+     },
+     "last_taken_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Taken At"
+     },
+     "last_taken_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Taken Label"
+     },
+     "member_ids": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Member Ids",
+      "type": "array"
+     },
+     "member_name": {
+      "title": "Member Name",
+      "type": "string"
+     },
+     "min_hours_between": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Min Hours Between"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "next_ok_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next Ok At"
+     },
+     "next_ok_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next Ok Label"
+     },
+     "not_reached": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Not Reached",
+      "type": "array"
+     },
+     "recipient_ids": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Recipient Ids",
+      "type": "array"
+     },
+     "remind": {
+      "title": "Remind",
+      "type": "boolean"
+     },
+     "reminds": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Reminds",
+      "type": "array"
+     },
+     "schedule": {
+      "enum": [
+       "scheduled",
+       "as_needed"
+      ],
+      "title": "Schedule",
+      "type": "string"
+     },
+     "schedule_label": {
+      "title": "Schedule Label",
+      "type": "string"
+     },
+     "start_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Start Date"
+     },
+     "takers": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/MedicationTaker"
+      },
+      "title": "Takers",
+      "type": "array"
+     },
+     "times": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Times",
+      "type": "array"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     },
+     "weekdays": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Weekdays"
+     }
+    },
+    "required": [
+     "id",
+     "member_ids",
+     "member_name",
+     "name",
+     "schedule",
+     "times",
+     "remind",
+     "recipient_ids",
+     "active",
+     "created_at",
+     "updated_at",
+     "schedule_label"
+    ],
+    "title": "MedicationResponse",
+    "type": "object"
+   },
+   "MedicationTaker": {
+    "description": "One person's use of a shared medication (several people, or Anyone).",
+    "properties": {
+     "last_taken_at": {
+      "format": "date-time",
+      "title": "Last Taken At",
+      "type": "string"
+     },
+     "last_taken_label": {
+      "title": "Last Taken Label",
+      "type": "string"
+     },
+     "member_id": {
+      "title": "Member Id",
+      "type": "integer"
+     },
+     "member_name": {
+      "title": "Member Name",
+      "type": "string"
+     },
+     "next_ok_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next Ok At"
+     },
+     "next_ok_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next Ok Label"
+     }
+    },
+    "required": [
+     "member_id",
+     "member_name",
+     "last_taken_at",
+     "last_taken_label"
+    ],
+    "title": "MedicationTaker",
+    "type": "object"
+   },
+   "MedicationUpdate": {
+    "description": "Partial update: only the fields sent change, and null clears one that can be empty.",
+    "properties": {
+     "active": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Active"
+     },
+     "dose_amount": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dose Amount"
+     },
+     "dose_unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "One of: tablet, capsule, caplet, chewable, softgel, lozenge, packet, mL, drop, spray, puff, patch, application, pump, unit, injection, vial",
+      "title": "Dose Unit"
+     },
+     "end_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "End Date"
+     },
+     "follow_up_minutes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Follow Up Minutes"
+     },
+     "instructions": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Instructions"
+     },
+     "member_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Member Ids"
+     },
+     "min_hours_between": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Min Hours Between"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "recipient_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Recipient Ids"
+     },
+     "remind": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Remind"
+     },
+     "schedule": {
+      "anyOf": [
+       {
+        "enum": [
+         "scheduled",
+         "as_needed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Schedule"
+     },
+     "start_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Start Date"
+     },
+     "times": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Times"
+     },
+     "weekdays": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Weekdays"
+     }
+    },
+    "title": "MedicationUpdate",
     "type": "object"
    },
    "MemberDietUpdate": {
@@ -9927,7 +11023,7 @@
   },
   "/api/family/{member_id}/delete-question": {
    "get": {
-    "description": "Family members: Delete Question.\n\nWhat deleting this member would settle, given the answers so far (#361):\nthe calendars they own (each with its events from today on), how many\nevents only they are on, and the packing list question (``count`` ``0``\nwhen there is nothing to ask). Also the connections they authorized, which\nthe delete disables or leaves without a creator, and whether they are the\nlast access-alert recipient (#380); an MCP caller gets ``connections`` empty\nand ``last_alert_recipient`` false. Takes the answers ``DELETE`` does, and\nan unanswered calendar counts as staying. Writes nothing.",
+    "description": "Family members: Delete Question.\n\nWhat deleting this member would settle, given the answers so far (#361):\nthe calendars they own (each with its events from today on), how many\nevents only they are on, and the packing list question (``count`` ``0``\nwhen there is nothing to ask). Also how many medications of theirs go\nwith them, and the connections they authorized, which\nthe delete disables or leaves without a creator, and whether they are the\nlast access-alert recipient (#380); an MCP caller gets ``connections`` empty\nand ``last_alert_recipient`` false. Takes the answers ``DELETE`` does, and\nan unanswered calendar counts as staying. Writes nothing.",
     "operationId": "family_delete_question",
     "parameters": [
      {
@@ -10771,6 +11867,666 @@
       "readOnlyHint": false
      },
      "scope": "meals:write",
+     "untrusted": false
+    }
+   }
+  },
+  "/api/medications": {
+   "get": {
+    "description": "Medications: List Medications.\n\nEvery medication, by person: its schedule in words, whether a reminder\nreaches anybody, and when it was last taken. Suspended and finished ones\nare included (``active``, ``ended``).",
+    "operationId": "list_medications",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/MedicationResponse"
+         },
+         "title": "Response List Medications Api Medications Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Medications",
+    "tags": [
+     "medications"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "scope": "medications:read",
+     "untrusted": false
+    }
+   },
+   "post": {
+    "description": "Medications: Create Medication.\n\nAdd a medication. Its doses count from now: a time already past today\nisn't expected until tomorrow.",
+    "operationId": "create_medication",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MedicationCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MedicationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Medication",
+    "tags": [
+     "medications"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+     },
+     "scope": "medications:write",
+     "untrusted": false
+    }
+   }
+  },
+  "/api/medications/doses": {
+   "get": {
+    "description": "Medications: List Medication Doses.\n\nDoses from days before today, newest first.",
+    "operationId": "list_medication_doses",
+    "parameters": [
+     {
+      "description": "Case-insensitive, over the name and note",
+      "in": "query",
+      "name": "search",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Case-insensitive, over the name and note",
+       "title": "Search"
+      }
+     },
+     {
+      "description": "Whose doses; empty means everyone's",
+      "in": "query",
+      "name": "member_id",
+      "required": false,
+      "schema": {
+       "default": [],
+       "description": "Whose doses; empty means everyone's",
+       "items": {
+        "type": "integer"
+       },
+       "title": "Member Id",
+       "type": "array"
+      }
+     },
+     {
+      "description": "taken | skipped | missed; empty means all",
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "default": [],
+       "description": "taken | skipped | missed; empty means all",
+       "items": {
+        "type": "string"
+       },
+       "title": "Status",
+       "type": "array"
+      }
+     },
+     {
+      "description": "One medication's doses",
+      "in": "query",
+      "name": "medication_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "One medication's doses",
+       "title": "Medication Id"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ArchivePage_MedicationDoseResponse_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Medication Doses",
+    "tags": [
+     "medications"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "scope": "medications:read",
+     "untrusted": false
+    }
+   }
+  },
+  "/api/medications/today": {
+   "get": {
+    "description": "Medications: Get Medications Today.\n\nToday's doses in time order, each ``upcoming``, ``due``, ``late`` (past\ndue and not marked), ``taken`` or ``skipped``, plus the as-needed\nmedications and when each may next be taken by the gap set on it.",
+    "operationId": "get_medications_today",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MedicationDay"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Medications Today",
+    "tags": [
+     "medications"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "scope": "medications:read",
+     "untrusted": false
+    }
+   }
+  },
+  "/api/medications/{medication_id}": {
+   "delete": {
+    "description": "Medications: Delete Medication.\n\nDelete a medication and every dose recorded for it. Suspending it\n(``active`` false) keeps the history.",
+    "operationId": "delete_medication",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "medication_id",
+      "required": true,
+      "schema": {
+       "title": "Medication Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Medication",
+    "tags": [
+     "medications"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+     },
+     "scope": "medications:write",
+     "untrusted": false
+    }
+   },
+   "get": {
+    "description": "Medications: Get Medication.\n\nOne medication.",
+    "operationId": "get_medication",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "medication_id",
+      "required": true,
+      "schema": {
+       "title": "Medication Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MedicationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Medication",
+    "tags": [
+     "medications"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "scope": "medications:read",
+     "untrusted": false
+    }
+   },
+   "put": {
+    "description": "Medications: Update Medication.\n\nChange a medication; only the fields sent. A new schedule applies from\nnow, and what was recorded before stays as it was. ``active`` false\nsuspends it: no doses are expected and nobody is reminded.",
+    "operationId": "update_medication",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "medication_id",
+      "required": true,
+      "schema": {
+       "title": "Medication Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MedicationUpdate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MedicationResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Medication",
+    "tags": [
+     "medications"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+     },
+     "scope": "medications:write",
+     "untrusted": false
+    }
+   }
+  },
+  "/api/medications/{medication_id}/doses": {
+   "post": {
+    "description": "Medications: Log Medication Dose.\n\nRecord a dose as taken or skipped.\n\nA scheduled dose is named by its ``time`` (and ``date``, today when left\nout). It is a ``409`` when somebody already answered for it, so two people\ncan't both give it; undo the first answer to change it. An as-needed dose\nhas no ``time``, and is a ``409`` inside the medication's minimum gap\nunless ``early`` is true. ``extra`` logs a scheduled medication taken\noutside its schedule the same way, with no ``time``.",
+    "operationId": "log_medication_dose",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "medication_id",
+      "required": true,
+      "schema": {
+       "title": "Medication Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MedicationDoseCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MedicationDoseResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Log Medication Dose",
+    "tags": [
+     "medications"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+     },
+     "scope": "medications:write",
+     "untrusted": false
+    }
+   }
+  },
+  "/api/medications/{medication_id}/doses/plan": {
+   "put": {
+    "description": "Medications: Plan Medication Dose.\n\nSet the amount or note of one of today's scheduled doses before anybody\nmarks it. It stays unmarked, still reminded and still missed if nobody\nanswers; Taken or Skip later records it with this amount and note. An\nanswered dose is a ``409``: correct it with ``PUT .../doses/{dose_id}``.",
+    "operationId": "plan_medication_dose",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "medication_id",
+      "required": true,
+      "schema": {
+       "title": "Medication Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MedicationDosePlan"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MedicationDoseResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Plan Medication Dose",
+    "tags": [
+     "medications"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+     },
+     "scope": "medications:write",
+     "untrusted": false
+    }
+   }
+  },
+  "/api/medications/{medication_id}/doses/{dose_id}": {
+   "delete": {
+    "description": "Medications: Delete Medication Dose.\n\nTake back an answer given today. A scheduled dose goes back to not\nmarked; an as-needed or extra one is removed. Doses from before today are history,\nand are a ``403``.",
+    "operationId": "delete_medication_dose",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "medication_id",
+      "required": true,
+      "schema": {
+       "title": "Medication Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "dose_id",
+      "required": true,
+      "schema": {
+       "title": "Dose Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Medication Dose",
+    "tags": [
+     "medications"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+     },
+     "scope": "medications:write",
+     "untrusted": false
+    }
+   },
+   "put": {
+    "description": "Medications: Update Medication Dose.\n\nCorrect an answer given today: the amount (in the medication's unit),\nwhen it was taken (today), who took it (Anyone only) and the note. A\nskipped dose takes only its amount and note. Doses from before today are history, and\nare a ``403``. A new time or person inside the minimum gap is a ``409``\nunless ``early`` is true.",
+    "operationId": "update_medication_dose",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "medication_id",
+      "required": true,
+      "schema": {
+       "title": "Medication Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "dose_id",
+      "required": true,
+      "schema": {
+       "title": "Dose Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MedicationDoseUpdate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MedicationDoseResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Medication Dose",
+    "tags": [
+     "medications"
+    ],
+    "x-rally-mcp": {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+     },
+     "scope": "medications:write",
      "untrusted": false
     }
    }

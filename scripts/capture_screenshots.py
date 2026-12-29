@@ -132,6 +132,8 @@ db = SessionLocal()
 # documenting an empty field.
 member = db.query(FamilyMember).order_by(FamilyMember.name).first()
 member.pushover_user_key = "uQiRzpo4DXghDmr9QzzfQu27cmVRsG"
+# And the other parent, so the medication rows show both being reminded.
+db.query(FamilyMember).filter_by(name="Mom").one().pushover_user_key = member.pushover_user_key
 
 # Three devices for one person, each answering the calendar question
 # differently. Two of them are desktop-width on purpose: that is the claim the
@@ -652,6 +654,80 @@ def _packing_lists_settings_section(page):
     page.wait_for_timeout(300)
 
 
+def _wait_for_medications(page):
+    page.wait_for_selector("#today-container [data-dose]")
+    _park_pointer(page)
+
+
+def _wait_for_medications_manage(page):
+    page.wait_for_selector("#all-container [data-medication]")
+    _park_pointer(page)
+
+
+def _pick_medication(page, starts_with):
+    """Choose, in Add Dose's Medication select, the option that starts so."""
+    value = page.evaluate(
+        "(start) => [...document.querySelectorAll('#log-med option')]"
+        ".find(o => o.textContent.startsWith(start)).value",
+        starts_with,
+    )
+    page.locator("#log-med").select_option(value)
+
+
+def _wait_for_medication_history(page):
+    page.wait_for_selector("#history-container [data-dose]")
+    _park_pointer(page)
+
+
+def _open_medication_edit(page):
+    """Jake's course: two times a day, a last day, and both parents reminded."""
+    _wait_for_medications_manage(page)
+    row = page.locator("#all-container [data-medication]", has_text="Amoxicillin")
+    row.get_by_role("button", name="Edit").click()
+    page.wait_for_selector("#medication-modal-overlay .modal-content", state="visible")
+    # Tall enough that the crop shows the whole form rather than its scroll.
+    page.set_viewport_size({"width": page.viewport_size["width"], "height": 2200})
+    page.evaluate("document.activeElement.blur()")
+    page.wait_for_timeout(300)
+
+
+def _open_early_dose(page):
+    """Two hours after the last ibuprofen, inside its six-hour gap."""
+    _wait_for_medications(page)
+    page.locator("#btn-add-dose").click()
+    _pick_medication(page, "Children's ibuprofen")
+    page.locator("#log-modal-overlay").get_by_role("button", name="Save").click()
+    page.wait_for_selector("#dialog-modal-overlay .modal-content", state="visible")
+    page.wait_for_timeout(300)
+
+
+def _open_add_dose(page):
+    """Add Dose for the parents' shared bottle: who took it, and the amount in its unit."""
+    _wait_for_medications(page)
+    page.locator("#btn-add-dose").click()
+    _pick_medication(page, "Acetaminophen (")
+    page.locator("#log-who").select_option(label="Mom")
+    page.evaluate("document.activeElement.blur()")
+    page.wait_for_timeout(300)
+
+
+def _open_dose_plan(page):
+    """Edit on a dose nobody has marked yet: today's amount and a note."""
+    _wait_for_medications(page)
+    row = page.locator("#today-container [data-dose]", has_text="Cetirizine").first
+    row.get_by_role("button", name="Edit").click()
+    page.wait_for_selector("#dose-edit-modal-overlay .modal-content", state="visible")
+    page.locator("#dose-edit-amount").fill("7.5")
+    page.locator("#dose-edit-note").fill("Bad allergy day")
+    page.evaluate("document.activeElement.blur()")
+    page.wait_for_timeout(300)
+
+
+def _medications_settings_section(page):
+    page.locator("#medications-form").scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+
+
 SHOTS: tuple[Shot, ...] = (
     # README heroes — retina, whole page.
     Shot("readme-dashboard", "/dashboard"),
@@ -1009,6 +1085,68 @@ SHOTS: tuple[Shot, ...] = (
         scale=1,
         element="#dialog-modal-overlay .modal-content",
         setup=_open_swim_remove,
+    ),
+    # Medications: today, on a desk and a phone; Manage Medications; the form;
+    # Add Dose for a shared bottle; planning a dose not marked yet; the
+    # question asked before a dose too soon; earlier days; and Settings.
+    Shot("medications", "/medications", width=1440, scale=1, setup=_wait_for_medications),
+    Shot(
+        "medications-manage",
+        "/medications/manage",
+        width=1440,
+        scale=1,
+        setup=_wait_for_medications_manage,
+    ),
+    Shot(
+        "medication-add-dose",
+        "/medications",
+        scale=1,
+        element="#log-modal-overlay .modal-content",
+        setup=_open_add_dose,
+    ),
+    Shot(
+        "medication-dose-plan",
+        "/medications",
+        scale=1,
+        element="#dose-edit-modal-overlay .modal-content",
+        setup=_open_dose_plan,
+    ),
+    Shot(
+        "medications-mobile",
+        "/medications",
+        width=390,
+        height=844,
+        scale=1,
+        full_page=False,
+        setup=_wait_for_medications,
+    ),
+    Shot(
+        "medication-edit",
+        "/medications/manage",
+        scale=1,
+        element="#medication-modal-overlay .modal-content",
+        setup=_open_medication_edit,
+    ),
+    Shot(
+        "medication-early-dose",
+        "/medications",
+        scale=1,
+        element="#dialog-modal-overlay .modal-content",
+        setup=_open_early_dose,
+    ),
+    Shot(
+        "medications-history",
+        "/medications/history",
+        width=1440,
+        scale=1,
+        setup=_wait_for_medication_history,
+    ),
+    Shot(
+        "settings-medications",
+        "/settings#section-medications",
+        scale=1,
+        element="#section-medications",
+        setup=_medications_settings_section,
     ),
     # Last, because its setup writes through the server: anything captured
     # after it would show Claude's changes.

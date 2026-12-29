@@ -23,6 +23,10 @@ connection that acts for them (#378) is disabled and set to act for
 Everyone; the page names those itself, from ``GET /api/connections``, so
 their names stay out of the delete question MCP can read.
 
+The medications only they take go with them, every dose they took is deleted,
+shared medications lose them (never becoming Anyone's), and they stop being
+reminded about anybody else's.
+
 Deleting events takes their packing lists off days. A day nobody else uses is
 the #313 question, asked once for the whole delete (``ReleaseNeeded``) until
 ``release`` answers it.
@@ -47,7 +51,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from rally import connections, member_prefs, notification_prefs, packing_lists
+from rally import connections, medications, member_prefs, notification_prefs, packing_lists
 from rally.audit import alerts
 from rally.calendars import attendees as event_attendees
 from rally.calendars import reminders as event_reminders
@@ -416,6 +420,7 @@ def delete_member(
     notification_prefs.delete_preferences(db, member.id)
     member_prefs.delete_member_preferences(db, member.id)
     packing_lists.clear_member(db, member.id)
+    medications.clear_member(db, member.id)
     removed = Removed(changed_connections=connections.clear_member(db, member))
     alerts.remove_recipient(db, member.id)
     db.delete(member)

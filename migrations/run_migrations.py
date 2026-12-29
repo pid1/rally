@@ -166,6 +166,7 @@ def run_migrations():
         from migrate_054_add_recipe_start_ahead import (
             migrate as migrate_054_add_recipe_start_ahead,
         )
+        from migrate_055_add_medications import migrate as migrate_055_add_medications
         from migrate_056_prep_printed_dates import (
             migrate as migrate_056_prep_printed_dates,
         )
@@ -247,6 +248,7 @@ def run_migrations():
         ("052_add_recipe_drafts", migrate_052_add_recipe_drafts),
         ("053_add_other_allergies", migrate_053_add_other_allergies),
         ("054_add_recipe_start_ahead", migrate_054_add_recipe_start_ahead),
+        ("055_add_medications", migrate_055_add_medications),
         ("056_prep_printed_dates", migrate_056_prep_printed_dates),
         ("057_prep_location_rules", migrate_057_prep_location_rules),
     ]

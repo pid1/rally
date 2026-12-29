@@ -10,7 +10,7 @@ from markupsafe import Markup
 from sqlalchemy.orm import Session
 from starlette.responses import Response
 
-from rally import allergens, markdown, member_colors, member_prefs
+from rally import allergens, dose, markdown, member_colors, member_prefs
 from rally.audit.middleware import AuditMiddleware
 from rally.database import get_db, init_db
 from rally.models import Recipe
@@ -25,6 +25,7 @@ from rally.routers import (
     household,
     mcp,
     meal_planner,
+    medications,
     notes,
     packing_lists,
     preparedness,
@@ -94,6 +95,7 @@ app.include_router(settings.router)
 app.include_router(shopping.router)
 app.include_router(notes.router)
 app.include_router(preparedness.router)
+app.include_router(medications.router)
 app.include_router(packing_lists.templates_router)
 app.include_router(packing_lists.days_router)
 app.include_router(packing_lists.template_schedules_router)
@@ -336,6 +338,31 @@ def preparedness_page(request: Request, db: Session = Depends(get_db)):
     """Serve the preparedness inventory page."""
     return templates.TemplateResponse(
         request, "preparedness.html", {"local_timezone": local_timezone_name(db)}
+    )
+
+
+@app.get("/medications", response_class=HTMLResponse)
+def medications_page(request: Request):
+    """Serve the Medications page: today's doses, then every medication."""
+    return templates.TemplateResponse(request, "medications.html")
+
+
+@app.get("/medications/manage", response_class=HTMLResponse)
+def medications_manage_page(request: Request, db: Session = Depends(get_db)):
+    """Serve Manage Medications: every medication, A to Z, to log a dose of,
+    add, edit, pause or resume."""
+    return templates.TemplateResponse(
+        request,
+        "medications_manage.html",
+        {"dose_unit_groups": dose.groups(), "local_timezone": local_timezone_name(db)},
+    )
+
+
+@app.get("/medications/history", response_class=HTMLResponse)
+def medications_history_page(request: Request, db: Session = Depends(get_db)):
+    """Serve the doses from days that have passed, read-only."""
+    return templates.TemplateResponse(
+        request, "medications_history.html", {"local_timezone": local_timezone_name(db)}
     )
 
 

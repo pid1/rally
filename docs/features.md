@@ -48,6 +48,20 @@ The morning briefing reminds you on the packing day (as many days ahead as each 
 
 ![The Swim at Nana's packing list in Saturday's day box, opened with View more and grouped by owner: each person's bags to grab first, then their items with the bag each goes in, partly packed](screenshots/readme-packing-lists.png)
 
+## Medications, and who has had what
+
+Add what each person takes, with the dose, the times, the days and the last day of a course. A dose is an amount and a unit, like ½ tablet or 7.5 mL. When a dose is due, Rally reminds the people you chose: Dad for his own, both parents for a child's. Mark it **Taken** or **Skip**, and anyone who looks can see it's done. If two parents reach for the same bottle, the second is told it's already been given. If nobody marks it, one more reminder can follow.
+
+**Add Dose** logs anything else: a fever reducer when it's needed, or an extra allergy pill on a bad day, which is kept apart from the regular schedule. A medication can belong to one person, to several (Mom and Dad's pain reliever, the children's own), or to anyone in the house; then Rally asks who took each dose and keeps each person's wait between doses. It asks before logging one too soon. **Edit** on any of today's doses corrects how much was given and when, or sets today's amount before it's taken.
+
+**Manage medications** lists every medication from A to Z, with when each was last taken, a way to log a dose, and **Suspend** for a course that's done. A suspended medication keeps its history and can be resumed if it's needed again. The history keeps every dose as it was given, so *did she finish the course?* has an answer, and a dose that changes later doesn't rewrite the past.
+
+It stays private. Medications never go in the morning briefing or to your AI provider, and a reminder doesn't name the medication unless you ask it to. Rally reminds you and keeps a record. It doesn't check doses or interactions, so follow the label and your doctor or pharmacist.
+
+![The Medications page: today's doses grouped by person, some marked and one due now, each with Edit](screenshots/medications.png)
+
+![Marking a dose, planning tonight's, being asked about one too soon, an extra dose, adding a bottle the children share, logging it from Manage medications, and the history](screenshots/medications-demo.gif)
+
 ## Emergency stock
 
 Track what is in the kit, where it lives, and when it needs replacing. A replacement date can be fixed (replace this case on January 1), a rotation (swap the water every six months), or the same months every year (new medicine for the truck every October, after the summer heat). Add the expiration date printed on the package, even if it's only a month, and Rally uses whichever comes first and tells you which one it was. Give a place its own guidance and rules, like "the truck gets hot, so replace its medicine every October", and anything you add there follows them unless you say otherwise. Keep notes on anything: what's in the kit, where it's tucked, who to call. Rally pushes one digest a day covering everything due, keeps mentioning anything overdue in the morning briefing, and prints a go list grouped by location in the order you walk it.

@@ -816,7 +816,7 @@ def run_due_reminders_once_per_minute(db: Session, now: datetime | None = None) 
 def main() -> int:
     """Run one notification pass. Entry point for the container's minute loop.
 
-    Three jobs share this loop rather than each growing a scheduler:
+    Four jobs share this loop rather than each growing a scheduler:
 
     - Event reminders, which need minute resolution.
     - The preparedness refresh digest, which needs day resolution but has to be
@@ -825,10 +825,12 @@ def main() -> int:
     - Shopping list additions, which need minute resolution for the opposite
       reason: the settle window is what turns nine adds into one push, and it
       can only expire between passes.
+    - Medication reminders, due at a dose's own minute.
 
     A failure in any of them is logged and does not stop the others.
     """
     from rally.database import SessionLocal
+    from rally.medications import send_due_reminders as send_medication_reminders
     from rally.preparedness import run_daily_digest
     from rally.shopping_notifications import scan_once as scan_shopping_additions
 
@@ -884,6 +886,15 @@ def main() -> int:
                 )
         except Exception as exc:  # pragma: no cover - the loop must not die
             print(f"Shopping list notification failed: {exc}")
+            failed = True
+
+        try:
+            doses = send_medication_reminders(db)
+            if doses:
+                # A count only: the container's log is no place for health data.
+                print(f"Sent {doses} medication reminder(s)")
+        except Exception as exc:  # pragma: no cover - the loop must not die
+            print(f"Medication reminders failed: {exc}")
             failed = True
     finally:
         db.close()
