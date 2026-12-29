@@ -100,6 +100,21 @@ def ingredient_lines(recipe: Recipe) -> list[str]:
     return [item for group in recipe.ingredients or [] for item in group["items"]]
 
 
+def food_texts(recipe: Recipe) -> list[str | None]:
+    """Everything that says what is in the dish, for the allergen check.
+
+    The steps and notes count too: "serve with grated pecorino" is often the
+    only place a cheese is named.
+    """
+    return [
+        recipe.name,
+        recipe.description,
+        *ingredient_lines(recipe),
+        *(recipe.steps or []),
+        recipe.notes,
+    ]
+
+
 def matches(recipe: Recipe, search: str) -> bool:
     """Whether every word of ``search`` is somewhere in the recipe.
 
