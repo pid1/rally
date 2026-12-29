@@ -249,16 +249,17 @@ def test_preparedness_asks_and_refuses_in_place(client):
     html = client.get("/preparedness").text
     for message_id in ("item-message", "item-date-message", "location-add-message"):
         assert f'<div class="form-message" id="{message_id}" role="alert" hidden></div>' in html
-    assert html.count("confirmModal({") == 2
+    # Deleting an item, deleting a location, and new rules that move items.
+    assert html.count("confirmModal({") == 3
     assert "Delete <strong>${escapeHtml(" in html
-    # Locations are renamed in place, as stores are on /shopping: a refusal
+    # Locations are edited in place, as stores are on /shopping: a refusal
     # (empty, taken) reads under the row with the typed name kept, and any
     # other failure is the failure dialog.
     assert "prompt(" not in html
     assert 'id="location-message-${l.id}" role="alert" hidden' in html
     assert "refuseBlank(input, messageId, BLANK_NAME)" in html
     assert "showFormMessage(messageId, 'A location with that name already exists.');" in html
-    assert "Could not rename the location." in html
+    assert "Could not save the location." in html
     assert "Could not delete the location." in html
 
 

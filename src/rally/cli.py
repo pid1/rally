@@ -29,6 +29,7 @@ from rally.models import (
     PackingListTemplateSchedule,
     PrepItem,
     PrepLocation,
+    PrepLocationRule,
     Recipe,
     RecurringTodo,
     Setting,
@@ -76,6 +77,7 @@ def seed():
         db.query(ShoppingItemHistory).delete()
         db.query(ShoppingStore).delete()
         db.query(PrepItem).delete()
+        db.query(PrepLocationRule).delete()
         db.query(PrepLocation).delete()
         db.query(MemberAllergy).delete()
         db.query(FamilyMember).delete()
@@ -483,7 +485,16 @@ def seed():
             return (today_date + timedelta(days=days)).strftime("%Y-%m-%d")
 
         truck, garage, basement = (
-            PrepLocation(name="Truck", sort_order=1),
+            PrepLocation(
+                name="Truck",
+                sort_order=1,
+                guidance=(
+                    "Parked in the sun all summer, so medicine never lasts to its printed date.\n"
+                    "Liquids go in a zip bag, upright, on the driver's side.\n"
+                    "Check the tools and bandages when the clocks change. "
+                    "They have no date of their own, but the tape dries out and gloves split."
+                ),
+            ),
             PrepLocation(name="Garage shelf", sort_order=2),
             PrepLocation(name="Basement", sort_order=3),
         )
@@ -492,6 +503,19 @@ def seed():
 
         # Next year's date for stock replaced in one month of every year.
         yearly = next_month_start([(today_date.month + 5) % 12 + 1], today_date)
+
+        db.add_all(
+            [
+                PrepLocationRule(
+                    location_id=truck.id,
+                    category="medicine",
+                    mode="annual",
+                    months=[yearly.month],
+                ),
+                PrepLocationRule(location_id=truck.id, category="sealed", mode="printed"),
+                PrepLocationRule(location_id=truck.id, category="gear", mode="none"),
+            ]
+        )
 
         prep_items = [
             PrepItem(
@@ -508,6 +532,7 @@ def seed():
                 name="First-aid kit",
                 quantity="1",
                 location_id=truck.id,
+                category="medicine",  # With its own schedule, not the truck's rule
                 notes=(
                     "Check the burn gel and the children's paracetamol\n"
                     "Gauze and tape are in the lid\n"
@@ -557,8 +582,8 @@ def seed():
                 quantity="1 box",
                 location_id=truck.id,
                 notes="A hot truck spoils these long before the printed date",
-                refresh_mode="annual",  # The schedule comes first
-                refresh_months=[yearly.month],
+                category="medicine",
+                refresh_mode="inherit",  # The truck's rule comes first
                 schedule_date=yearly.isoformat(),
                 expires_on=in_days(700),
             ),
@@ -566,16 +591,16 @@ def seed():
                 name="Saline eyewash",
                 quantity="2 bottles",
                 location_id=truck.id,
-                refresh_mode="annual",  # The printed date comes first
-                refresh_months=[yearly.month],
-                schedule_date=yearly.isoformat(),
+                category="sealed",
+                refresh_mode="inherit",  # Goes by its printed date
                 expires_on=in_days(75),
             ),
             PrepItem(
                 name="Wool blankets",
                 quantity="4",
                 location_id=truck.id,
-                refresh_mode="none",
+                category="gear",
+                refresh_mode="inherit",
             ),
             PrepItem(
                 name="Spare phone cable",

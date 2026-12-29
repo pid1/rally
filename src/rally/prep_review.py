@@ -124,8 +124,11 @@ def build_inventory_text(db: Session) -> tuple[str, int]:
     default_lead = preparedness.default_lead_days(db)
     lines: list[str] = []
     count = 0
-    for _lid, name, items in groups:
+    book = preparedness.Rulebook.load(db)
+    for lid, name, items in groups:
         lines.append(f"{name}:")
+        if lid is not None and book.locations[lid].guidance:
+            lines.append(f"  Household guidance: {' '.join(book.locations[lid].guidance.split())}")
         for item in items:
             bits = [f"  - {item.name}"]
             if item.quantity:

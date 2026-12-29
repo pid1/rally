@@ -214,6 +214,7 @@ class TestPreview:
         assert answer.json() == {
             "next_refresh_date": "2027-06-30",
             "refresh_reason": "Printed date",
+            "needs_printed_date": False,
         }
         assert db_session.query(PrepItem).count() == 0
 

@@ -169,6 +169,9 @@ def run_migrations():
         from migrate_056_prep_printed_dates import (
             migrate as migrate_056_prep_printed_dates,
         )
+        from migrate_057_prep_location_rules import (
+            migrate as migrate_057_prep_location_rules,
+        )
         from migrate_add_caldav_support import migrate as migrate_008_add_caldav_support
         from migrate_add_completed_at import migrate as migrate_013_add_completed_at
         from migrate_add_custom_recurrence import migrate as migrate_009_add_custom_recurrence
@@ -245,6 +248,7 @@ def run_migrations():
         ("053_add_other_allergies", migrate_053_add_other_allergies),
         ("054_add_recipe_start_ahead", migrate_054_add_recipe_start_ahead),
         ("056_prep_printed_dates", migrate_056_prep_printed_dates),
+        ("057_prep_location_rules", migrate_057_prep_location_rules),
     ]
 
     print("=" * 60)

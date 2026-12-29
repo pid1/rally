@@ -896,11 +896,38 @@ class PrepLocation(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    guidance: Mapped[str | None] = mapped_column(
+        Text, nullable=True
+    )  # What anyone restocking this place should know, shown under its heading
     created_at: Mapped[datetime] = mapped_column(default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(default=now_utc, onupdate=now_utc)
 
     __table_args__ = (
         Index("ix_prep_locations_name_nocase", text("name COLLATE NOCASE"), unique=True),
+    )
+
+
+class PrepLocationRule(Base):
+    """How one category of stock is refreshed at one location, unless an item says otherwise.
+
+    A hot truck ruins medicine in a summer and does nothing to a wrench, so the
+    rule belongs to the pair and not to either half. An item follows it with
+    ``refresh_mode='inherit'``. ``rally.preparedness.Rulebook`` reads them.
+    """
+
+    __tablename__ = "prep_location_rules"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    location_id: Mapped[int] = mapped_column(Integer)  # FK to prep_locations.id
+    category: Mapped[str] = mapped_column(String(10))  # medicine | sealed | gear
+    mode: Mapped[str] = mapped_column(String(10))  # annual | printed | none
+    months: Mapped[list[int] | None] = mapped_column(JSON, nullable=True)  # `annual` only
+    created_at: Mapped[datetime] = mapped_column(default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(default=now_utc, onupdate=now_utc)
+
+    __table_args__ = (
+        Index("ix_prep_location_rules_pair", "location_id", "category", unique=True),
+        CheckConstraint("mode IN ('annual','printed','none')", name="ck_prep_location_rule_mode"),
     )
 
 
@@ -933,11 +960,14 @@ class PrepItem(Base):
         Integer, nullable=True
     )  # FK to prep_locations.id; NULL is the "Unassigned" catch-all
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    category: Mapped[str | None] = mapped_column(
+        String(10), nullable=True
+    )  # medicine | sealed | gear; picks which of its location's rules it can follow
 
     # --- refresh schedule ---
     refresh_mode: Mapped[str] = mapped_column(
         String(10), default="none"
-    )  # none | date | interval | annual
+    )  # none | date | interval | annual | inherit (its location's rule for its category)
     refresh_interval_months: Mapped[int | None] = mapped_column(Integer, nullable=True)
     refresh_months: Mapped[list[int] | None] = mapped_column(
         JSON, nullable=True
@@ -961,8 +991,6 @@ class PrepItem(Base):
 
     __table_args__ = (
         CheckConstraint(
-            # `inherit` (a location's default rule) is allowed here ahead of the
-            # code that writes it, so adding it needs no second table rebuild.
             "refresh_mode IN ('none','date','interval','annual','inherit')",
             name="ck_prep_item_refresh_mode",
         ),

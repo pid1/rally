@@ -6,6 +6,7 @@
 {% block head %}
 <script src="{{ static_url('phone_links.js') }}"></script>
 <script src="{{ static_url('printed_date.js') }}"></script>
+<script src="{{ static_url('long_text.js') }}"></script>
 {% endblock %}
 
 {% block content %}
@@ -91,6 +92,11 @@
                         </select>
                     </div>
                     <div class="form-group">
+                        <label for="item-category">Category</label>
+                        <select id="item-category"></select>
+                        <small id="item-category-hint"></small>
+                    </div>
+                    <div class="form-group">
                         <label for="item-notes">Notes</label>
                         <textarea id="item-notes" rows="3" placeholder="Anything worth remembering"></textarea>
                     </div>
@@ -98,11 +104,16 @@
                     <div class="form-group">
                         <label for="item-mode">Refresh schedule</label>
                         <select id="item-mode">
+                            <option value="inherit" id="item-mode-inherit" hidden disabled></option>
                             <option value="none">No refresh schedule</option>
                             <option value="date">On a specific date</option>
                             <option value="interval">Every N months</option>
                             <option value="annual">In the same months every year</option>
                         </select>
+                        <div id="item-own-schedule" hidden>
+                            <small>This item has its own schedule.</small>
+                            <button type="button" class="btn btn--sm" id="btn-use-rule"></button>
+                        </div>
                     </div>
                     <div class="form-group" id="group-months" style="display:none" role="group" aria-labelledby="item-months-label">
                         <label id="item-months-label">Refresh every</label>
@@ -199,7 +210,15 @@
         // something in its notes.
         const notesOpen = new Map();
 
+        let editingLocationId = null;
+
         const UNASSIGNED = 'unassigned';
+        // What a location can have a rule for. The keys are the API's.
+        const CATEGORIES = [
+            { key: 'medicine', label: 'Medicine', hint: 'Medicine, ointment, gel, wipes, electrolytes' },
+            { key: 'sealed', label: 'Sealed supplies', hint: 'Anything sterile or sealed' },
+            { key: 'gear', label: 'Tools and gear', hint: 'Tools, bandages, tape, gloves' },
+        ];
         const REFRESH_MS = 60000;   // multi-device sync + the local-midnight rollover
 
         // A refresh date as the server words it too (`refresh_date_label`):
@@ -278,12 +297,15 @@
         }
 
         function scheduleText(item) {
+            if (item.needs_printed_date) return 'Needs its printed date';
             if (!item.next_refresh_date) return 'No refresh scheduled';
             const d = refreshDate(item.next_refresh_date);
             // Where the date came from, when nobody typed it or can see it in
             // the row: a yearly schedule, or the package.
             const printed = item.refresh_reason === 'Printed date';
-            const why = printed || item.refresh_mode === 'annual' ? ` · ${item.refresh_reason}` : '';
+            const named = printed || item.refresh_mode === 'annual' || item.refresh_mode === 'inherit';
+            const own = item.location_rule && item.refresh_mode !== 'inherit' ? ' · Own schedule' : '';
+            const why = (named ? ` · ${item.refresh_reason}` : '') + own;
             if (item.status === 'overdue') return `Overdue since ${d}${why}`;
             if (item.days_until === 0) return `Refresh today${why}`;
             if (item.days_until === 1) return `Refresh tomorrow${why}`;
@@ -362,9 +384,11 @@
             order.forEach(key => {
                 const rows = byLocation.get(key);
                 if (!rows || !rows.length) return;
-                const name = key === UNASSIGNED
-                    ? 'Unassigned'
-                    : (locations.find(l => String(l.id) === key) || {}).name || 'Unassigned';
+                const location = locations.find(l => String(l.id) === key);
+                const name = location ? location.name : 'Unassigned';
+                const guidance = location && location.guidance
+                    ? `<div class="prep-guidance">${longTextHtml(location.guidance, `location-${location.id}`)}</div>`
+                    : '';
                 const attention = rows.filter(r => r.status !== 'ok').length;
                 const flag = attention ? ` · ${attention} need attention` : '';
                 html += `
@@ -373,6 +397,7 @@
                             <h3>${escapeHtml(name)}</h3>
                             <span class="prep-group-count">${rows.length} item${rows.length === 1 ? '' : 's'}${flag}</span>
                         </div>
+                        ${guidance}
                         ${rows.map(renderRow).join('')}
                     </div>`;
             });
@@ -429,8 +454,45 @@
             if (scroll && window.updateModalFade) window.updateModalFade(scroll);
         }
 
-        document.getElementById('item-months').innerHTML = MONTHS_SHORT.map((name, i) =>
-            `<label class="weekday-label"><input type="checkbox" value="${i + 1}" aria-label="${MONTHS[i]}"> ${name}</label>`).join('');
+        function monthBoxesHtml(chosen = []) {
+            return MONTHS_SHORT.map((name, i) =>
+                `<label class="weekday-label"><input type="checkbox" value="${i + 1}" aria-label="${MONTHS[i]}"${chosen.includes(i + 1) ? ' checked' : ''}> ${name}</label>`).join('');
+        }
+
+        document.getElementById('item-months').innerHTML = monthBoxesHtml();
+        document.getElementById('item-category').innerHTML = '<option value="">None</option>' +
+            CATEGORIES.map(c => `<option value="${c.key}">${c.label}</option>`).join('');
+
+        // ── The location's rule for the item in the form ──
+        // Picking a place and a category that have a rule follows it, until
+        // somebody picks a schedule of their own.
+        let ruleShown = null;
+        let scheduleChosen = false;
+        function syncRule() {
+            const category = document.getElementById('item-category').value;
+            const known = CATEGORIES.find(c => c.key === category);
+            document.getElementById('item-category-hint').textContent = known ? known.hint : '';
+
+            const place = locations.find(l => String(l.id) === document.getElementById('item-location').value);
+            const rule = place && place.rules.find(r => r.category === category);
+            const mode = document.getElementById('item-mode');
+            const option = document.getElementById('item-mode-inherit');
+            option.hidden = option.disabled = !rule;
+            const words = rule ? `${place.name} rule: ${rule.label}` : '';
+            option.textContent = words;
+            if (rule && mode.value === 'none' && !scheduleChosen) {
+                mode.value = 'inherit';
+            } else if (!rule && (mode.value === 'inherit' || !mode.value)) {
+                // No rule here to follow. A saved item keeps the months it had
+                // rather than quietly losing its schedule.
+                const keep = editingItemId && ruleShown && ruleShown.mode === 'annual';
+                mode.value = keep ? 'annual' : 'none';
+                if (keep) monthBoxes().forEach(box => { box.checked = ruleShown.months.includes(Number(box.value)); });
+            }
+            if (rule) ruleShown = rule;
+            document.getElementById('item-own-schedule').hidden = !rule || mode.value === 'inherit';
+            document.getElementById('btn-use-rule').textContent = `Use the ${words}`;
+        }
 
         function monthBoxes() {
             return [...document.querySelectorAll('#item-months input')];
@@ -451,20 +513,26 @@
                     || (data.refresh_mode === 'annual' && !data.refresh_months.length);
                 let next = null;
                 if (!unfinished && (data.refresh_mode !== 'none' || data.expires_on)) {
-                    const { refresh_mode, refresh_interval_months, refresh_months, next_refresh_date, expires_on } = data;
+                    const {
+                        location_id, category, refresh_mode, refresh_interval_months,
+                        refresh_months, next_refresh_date, expires_on,
+                    } = data;
                     const r = await fetch('/api/preparedness/schedule/preview', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
-                            item_id: editingItemId, refresh_mode, refresh_interval_months,
-                            refresh_months, next_refresh_date, expires_on,
+                            item_id: editingItemId, location_id, category, refresh_mode,
+                            refresh_interval_months, refresh_months, next_refresh_date, expires_on,
                         }),
                     }).catch(() => null);
                     next = r && r.ok ? await r.json() : null;
                 }
                 if (asked !== previewAsked) return;
-                box.innerHTML = next && next.next_refresh_date
-                    ? `<div class="recurrence-preview-lead">Next refresh: ${escapeHtml(refreshDate(next.next_refresh_date))}</div>
+                let lead = 'No refresh date';
+                if (next && next.next_refresh_date) lead = `Next refresh: ${refreshDate(next.next_refresh_date)}`;
+                else if (next && next.needs_printed_date) lead = 'No reminder until you add the printed date';
+                box.innerHTML = next && next.refresh_reason
+                    ? `<div class="recurrence-preview-lead">${escapeHtml(lead)}</div>
                        <div class="recurrence-preview-rest">${escapeHtml(next.refresh_reason)}</div>`
                     : '';
                 const scroll = document.querySelector('#item-modal-overlay .modal-scroll');
@@ -490,6 +558,9 @@
             document.getElementById('item-interval').value = '6';
             document.getElementById('btn-delete-item').style.display = 'none';
             clearFormMessages('item-modal-overlay');
+            ruleShown = null;
+            scheduleChosen = false;
+            syncRule();
             syncModeFields();
             schedulePreview(0);
             showModalOverlay('item-modal-overlay');
@@ -502,7 +573,12 @@
             document.getElementById('item-quantity').value = item.quantity || '';
             document.getElementById('item-notes').value = item.notes || '';
             fillLocationSelect(item.location_id);
+            document.getElementById('item-category').value = item.category || '';
+            ruleShown = null;
+            scheduleChosen = item.refresh_mode !== 'none' || Boolean(item.location_rule);
+            syncRule();   // first, so the rule's option can be picked
             document.getElementById('item-mode').value = item.refresh_mode;
+            syncRule();
             document.getElementById('item-date').value =
                 item.refresh_mode === 'date' ? (item.schedule_date || '') : '';
             document.getElementById('item-interval').value = item.refresh_interval_months || 6;
@@ -532,6 +608,7 @@
                 location_id: document.getElementById('item-location').value
                     ? parseInt(document.getElementById('item-location').value, 10)
                     : null,
+                category: document.getElementById('item-category').value || null,
                 refresh_mode: mode,
                 refresh_interval_months: null,
                 refresh_months: mode === 'annual'
@@ -552,16 +629,70 @@
         }
 
         // ── Location modal ──
-        // Renamed in place, as stores are on /shopping: each row is its name
-        // in a field, and a refusal reads under the row with the typed name
-        // kept.
+        // One row unfolds at a time to edit it in place, as Manage Bags does.
+        // A refusal reads under the row, with what was typed kept.
+        function ruleSummary(location) {
+            return CATEGORIES
+                .map(c => [c.label, location.rules.find(r => r.category === c.key)])
+                .filter(([, rule]) => rule)
+                .map(([label, rule]) => `${label}: ${rule.label}`).join(' · ');
+        }
+
+        function ruleFieldHtml(category, rule) {
+            const mode = rule ? rule.mode : '';
+            const option = (value, words) =>
+                `<option value="${value}"${value === mode ? ' selected' : ''}>${words}</option>`;
+            const id = `location-rule-${category.key}`;
+            return `
+                <div class="form-group" data-rule="${category.key}">
+                    <label for="${id}">${category.label}</label>
+                    <select id="${id}">
+                        ${option('', 'No rule')}
+                        ${option('annual', 'In the same months every year')}
+                        ${option('printed', 'By the printed date')}
+                        ${option('none', 'No refresh date')}
+                    </select>
+                    <small>${category.hint}</small>
+                    <div class="month-checkboxes" role="group" aria-label="Months for ${category.label}"${mode === 'annual' ? '' : ' hidden'}>${monthBoxesHtml((rule && rule.months) || [])}</div>
+                    <div class="form-message" id="${id}-message" role="alert" hidden></div>
+                </div>`;
+        }
+
+        function locationRowHtml(l) {
+            if (l.id !== editingLocationId) {
+                const summary = ruleSummary(l);
+                return `
+                    <div class="manage-row" data-id="${l.id}">
+                        <div class="manage-row-text">
+                            ${escapeHtml(l.name)}
+                            ${summary ? `<small>${escapeHtml(summary)}</small>` : ''}
+                        </div>
+                        <button type="button" class="btn btn--sm" data-action="edit" aria-label="Edit ${escapeHtml(l.name)}">Edit</button>
+                        <button type="button" class="btn btn--sm" data-action="delete" aria-label="Delete ${escapeHtml(l.name)}">Delete</button>
+                    </div>`;
+            }
+            return `
+                <div class="manage-row manage-row--editing" data-id="${l.id}">
+                    <div class="form-group">
+                        <label for="location-edit-name">Name</label>
+                        <input type="text" id="location-edit-name" value="${escapeHtml(l.name)}">
+                    </div>
+                    <div class="form-group">
+                        <label for="location-edit-guidance">Guidance</label>
+                        <textarea id="location-edit-guidance" rows="4" placeholder="What to know when restocking here">${escapeHtml(l.guidance || '')}</textarea>
+                    </div>
+                    <p><strong>When to replace things here</strong><br>
+                        <small>Items follow these unless you give them their own schedule.</small></p>
+                    ${CATEGORIES.map(c => ruleFieldHtml(c, l.rules.find(r => r.category === c.key))).join('')}
+                    <div class="manage-row-actions">
+                        <button type="button" class="btn btn--sm btn--primary" data-action="save">Save</button>
+                        <button type="button" class="btn btn--sm" data-action="cancel">Cancel</button>
+                    </div>
+                </div>`;
+        }
+
         function renderLocationManageList() {
-            const html = locations.map(l => `
-                <div class="manage-row" data-id="${l.id}">
-                    <input type="text" value="${escapeHtml(l.name)}" aria-label="Location name">
-                    <button type="button" class="btn btn--sm" data-action="rename">Rename</button>
-                    <button type="button" class="btn btn--sm" data-action="delete">Delete</button>
-                </div>
+            const html = locations.map(l => `${locationRowHtml(l)}
                 <div class="form-message" id="location-message-${l.id}" role="alert" hidden></div>`).join('');
             document.getElementById('location-manage-list').innerHTML =
                 html || '<div class="container-empty-state">No locations yet.</div>';
@@ -570,7 +701,14 @@
         // ── Wiring ──
         document.getElementById('btn-add-item').addEventListener('click', openAddModal);
         document.getElementById('btn-cancel-item').addEventListener('click', () => hideModalOverlay('item-modal-overlay'));
-        document.getElementById('item-mode').addEventListener('change', syncModeFields);
+        document.getElementById('item-mode').addEventListener('change', () => { scheduleChosen = true; });
+        document.getElementById('btn-use-rule').addEventListener('click', () => {
+            document.getElementById('item-mode').value = 'inherit';
+            syncRule();
+            syncModeFields();
+            schedulePreview(0);
+            document.getElementById('item-mode').focus();
+        });
         document.getElementById('btn-cancel-refresh').addEventListener('click', () => hideModalOverlay('refresh-modal-overlay'));
 
         function openRefreshModal(item) {
@@ -643,6 +781,7 @@
                 clearFormMessage('item-date-message');
                 clearFormMessage('item-months-message');
                 clearFormMessage('item-printed-message');
+                syncRule();
                 syncModeFields();
                 schedulePreview();
             }));
@@ -720,6 +859,7 @@
 
         document.getElementById('btn-manage-locations').addEventListener('click', () => {
             clearFormMessages('location-modal-overlay');
+            editingLocationId = null;
             renderLocationManageList();
             showModalOverlay('location-modal-overlay');
         });
@@ -744,6 +884,71 @@
             renderLocationManageList();
         });
 
+        // Saving new rules moves the items that follow them, so it says which
+        // ones and asks first. Everything else saves straight away.
+        async function saveLocation(id, messageId) {
+            const list = document.getElementById('location-manage-list');
+            clearFormMessages('location-modal-overlay');
+            const input = document.getElementById('location-edit-name');
+            if (refuseBlank(input, messageId, BLANK_NAME)) return false;
+
+            const rules = [];
+            for (const field of list.querySelectorAll('[data-rule]')) {
+                const mode = field.querySelector('select').value;
+                if (!mode) continue;
+                const months = [...field.querySelectorAll('input:checked')].map(box => Number(box.value));
+                if (mode === 'annual' && !months.length) {
+                    showFormMessage(`location-rule-${field.dataset.rule}-message`, 'Pick at least one month.');
+                    field.querySelector('input').focus();
+                    return false;
+                }
+                rules.push({ category: field.dataset.rule, mode, months: mode === 'annual' ? months : null });
+            }
+
+            const send = (url, method, body) => fetch(url, {
+                method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+            }).catch(() => null);
+            const url = `/api/preparedness/locations/${id}`;
+            const preview = await send(`/api/preparedness/locations/${id}/rules/preview`, 'POST', { rules });
+            if (!preview || !preview.ok) {
+                await alertModal({ messageHtml: 'Could not save the location.' });
+                return false;
+            }
+            const { changes, released } = await preview.json();
+            if (changes.length || released) {
+                const day = value => value ? formatDate(value, { month: 'short', year: 'always' }) : 'no date';
+                const count = n => `${n} item${n === 1 ? '' : 's'}`;
+                const shown = changes.slice(0, 6).map(c =>
+                    `<li>${escapeHtml(c.name)}: ${day(c.current_date)} to ${day(c.new_date)}</li>`).join('');
+                const more = changes.length > 6 ? `<li>and ${changes.length - 6} more</li>` : '';
+                const confirmed = await confirmModal({
+                    title: 'Change refresh dates',
+                    messageHtml: [
+                        changes.length ? `${count(changes.length)} will get a new refresh date:<ul class="dialog-list">${shown}${more}</ul>` : '',
+                        released ? `${count(released)} will keep the current date as ${released === 1 ? 'its' : 'their'} own schedule, because the rule is gone. ` : '',
+                        'Items with their own schedule stay as they are.',
+                    ].join(''),
+                    confirmLabel: 'Save',
+                });
+                if (!confirmed) return false;
+            }
+
+            const r = await send(url, 'PUT', {
+                name: input.value.trim(),
+                guidance: document.getElementById('location-edit-guidance').value.trim() || null,
+                rules,
+            });
+            if (r && r.status === 409) {
+                showFormMessage(messageId, 'A location with that name already exists.');
+                return false;
+            }
+            if (!r || !r.ok) {
+                await alertModal({ messageHtml: 'Could not save the location.' });
+                return false;
+            }
+            return true;
+        }
+
         document.getElementById('location-manage-list').addEventListener('click', async (e) => {
             const button = e.target.closest('button[data-action]');
             if (!button) return;
@@ -751,23 +956,20 @@
             const id = parseInt(row.dataset.id, 10);
             const messageId = `location-message-${id}`;
 
-            if (button.dataset.action === 'rename') {
-                clearFormMessage(messageId);
-                const input = row.querySelector('input');
-                if (refuseBlank(input, messageId, BLANK_NAME)) return;
-                const r = await fetch(`/api/preparedness/locations/${id}`, {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ name: input.value.trim() }),
-                });
-                if (r.status === 409) {
-                    showFormMessage(messageId, 'A location with that name already exists.');
-                    return;
-                }
-                if (!r.ok) {
-                    alertModal({ messageHtml: 'Could not rename the location.' });
-                    return;
-                }
+            const action = button.dataset.action;
+            if (action === 'edit' || action === 'cancel') {
+                clearFormMessages('location-modal-overlay');
+                editingLocationId = action === 'edit' ? id : null;
+                renderLocationManageList();
+                const next = action === 'edit'
+                    ? document.getElementById('location-edit-name')
+                    : document.querySelector(`#location-manage-list [data-id="${id}"] [data-action="edit"]`);
+                if (next) next.focus();
+                return;
+            }
+            if (action === 'save') {
+                if (!await saveLocation(id, messageId)) return;
+                editingLocationId = null;
             } else {
                 const location = locations.find(l => l.id === id);
                 const confirmed = await confirmModal({
@@ -791,6 +993,14 @@
         document.getElementById('location-manage-list').addEventListener('input', (e) => {
             const row = e.target.closest('.manage-row');
             if (row) clearFormMessage(`location-message-${row.dataset.id}`);
+        });
+        document.getElementById('location-manage-list').addEventListener('change', (e) => {
+            const field = e.target.closest('[data-rule]');
+            if (!field) return;
+            field.querySelector('.month-checkboxes').hidden = field.querySelector('select').value !== 'annual';
+            clearFormMessage(`location-rule-${field.dataset.rule}-message`);
+            const scroll = document.querySelector('#location-modal-overlay .modal-scroll');
+            if (scroll && window.updateModalFade) window.updateModalFade(scroll);
         });
 
         // ── AI review ──
