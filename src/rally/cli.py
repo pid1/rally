@@ -37,6 +37,7 @@ from rally.models import (
     ShoppingStore,
     Todo,
 )
+from rally.preparedness import next_month_start, settle
 from rally.utils.timezone import now_utc, today_local
 
 
@@ -489,6 +490,9 @@ def seed():
         db.add_all([truck, garage, basement])
         db.flush()
 
+        # Next year's date for stock replaced in one month of every year.
+        yearly = next_month_start([(today_date.month + 5) % 12 + 1], today_date)
+
         prep_items = [
             PrepItem(
                 name="Bottled water",
@@ -504,7 +508,11 @@ def seed():
                 name="First-aid kit",
                 quantity="1",
                 location_id=truck.id,
-                notes="Check the burn gel and the children's paracetamol",
+                notes=(
+                    "Check the burn gel and the children's paracetamol\n"
+                    "Gauze and tape are in the lid\n"
+                    "Pharmacy: 555-555-0142"
+                ),
                 refresh_mode="interval",
                 refresh_interval_months=12,
                 next_refresh_date=in_days(6),  # Inside the reminder window
@@ -545,6 +553,25 @@ def seed():
                 last_refreshed_on=in_days(-245),
             ),
             PrepItem(
+                name="Antihistamine tablets",
+                quantity="1 box",
+                location_id=truck.id,
+                notes="A hot truck spoils these long before the printed date",
+                refresh_mode="annual",  # The schedule comes first
+                refresh_months=[yearly.month],
+                schedule_date=yearly.isoformat(),
+                expires_on=in_days(700),
+            ),
+            PrepItem(
+                name="Saline eyewash",
+                quantity="2 bottles",
+                location_id=truck.id,
+                refresh_mode="annual",  # The printed date comes first
+                refresh_months=[yearly.month],
+                schedule_date=yearly.isoformat(),
+                expires_on=in_days(75),
+            ),
+            PrepItem(
                 name="Wool blankets",
                 quantity="4",
                 location_id=truck.id,
@@ -559,6 +586,8 @@ def seed():
             ),
         ]
         for prep_item in prep_items:
+            prep_item.schedule_date = prep_item.schedule_date or prep_item.next_refresh_date
+            settle(prep_item)
             db.add(prep_item)
 
         # Past meals across all meal types with a range of ratings (and some

@@ -1,11 +1,14 @@
 """Rally Pydantic schemas."""
 
+import calendar
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     computed_field,
@@ -1689,10 +1692,44 @@ class PrepLocationResponse(PrepLocationBase):
 
 # Preparedness — items
 
-PrepRefreshMode = Literal["none", "date", "interval"]
+PrepRefreshMode = Literal["none", "date", "interval", "annual"]
 
 
-def validate_prep_schedule(mode: str | None, interval: int | None, next_date: str | None) -> None:
+def _printed_date(value: str | None) -> str | None:
+    """A date as packaging prints it. A month alone is good until its last day."""
+    value = (value or "").strip()
+    if not value:
+        return None
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}", value):
+            first = date.fromisoformat(f"{value}-01")
+            last_day = calendar.monthrange(first.year, first.month)[1]
+            return first.replace(day=last_day).isoformat()
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            return date.fromisoformat(value).isoformat()
+    except ValueError:
+        pass
+    raise ValueError("expires_on must be YYYY-MM-DD or YYYY-MM")
+
+
+PrintedDate = Annotated[
+    str | None,
+    BeforeValidator(_printed_date),
+    Field(description="Printed expiration date, YYYY-MM-DD, or YYYY-MM for a month alone"),
+]
+RefreshMonths = Annotated[
+    list[Annotated[int, Field(ge=1, le=12)]],
+    AfterValidator(lambda months: sorted(set(months))),
+    Field(description="For refresh_mode 'annual': months of every year, 1 to 12"),
+]
+
+
+def validate_prep_schedule(
+    mode: str | None,
+    interval: int | None,
+    next_date: str | None,
+    months: list[int] | None = None,
+) -> None:
     """Enforce the refresh mode/field triangle.
 
     These are the combinations that would otherwise produce an item which
@@ -1713,6 +1750,15 @@ def validate_prep_schedule(mode: str | None, interval: int | None, next_date: st
     elif mode == "interval":
         if not interval or interval < 1:
             raise ValueError("refresh_mode 'interval' requires refresh_interval_months >= 1")
+    elif mode == "annual":
+        if not months:
+            raise ValueError("refresh_mode 'annual' requires refresh_months")
+        if interval:
+            raise ValueError("refresh_mode 'annual' cannot carry refresh_interval_months")
+        if next_date:
+            raise ValueError("refresh_mode 'annual' works out next_refresh_date from its months")
+    if months and mode != "annual":
+        raise ValueError(f"refresh_mode '{mode}' cannot carry refresh_months")
 
 
 class PrepItemBase(BaseModel):
@@ -1722,7 +1768,9 @@ class PrepItemBase(BaseModel):
     notes: str | None = None
     refresh_mode: PrepRefreshMode = "none"
     refresh_interval_months: int | None = None
+    refresh_months: RefreshMonths | None = None
     next_refresh_date: str | None = None  # YYYY-MM-DD
+    expires_on: PrintedDate = None
     remind_days_before: int | None = None
 
 
@@ -1730,7 +1778,10 @@ class PrepItemCreate(PrepItemBase):
     @model_validator(mode="after")
     def check_schedule(self):
         validate_prep_schedule(
-            self.refresh_mode, self.refresh_interval_months, self.next_refresh_date
+            self.refresh_mode,
+            self.refresh_interval_months,
+            self.next_refresh_date,
+            self.refresh_months,
         )
         return self
 
@@ -1745,13 +1796,19 @@ class PrepItemUpdate(BaseModel):
     notes: str | None = UNSET
     refresh_mode: PrepRefreshMode | None = None
     refresh_interval_months: int | None = UNSET
+    refresh_months: RefreshMonths | None = UNSET
     next_refresh_date: str | None = UNSET  # YYYY-MM-DD
+    expires_on: PrintedDate = UNSET
     remind_days_before: int | None = UNSET
 
 
 class PrepItemResponse(PrepItemBase):
     id: int
     last_refreshed_on: str | None = None
+    # What the schedule alone says. `next_refresh_date` is the earlier of this
+    # and `expires_on`, and `refresh_reason` says which one it came from.
+    schedule_date: str | None = None
+    refresh_reason: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -1764,9 +1821,30 @@ class PrepItemResponse(PrepItemBase):
 
 
 class PrepItemRefresh(BaseModel):
-    """Mark an item refreshed. Defaults to today in the family's timezone."""
+    """Mark an item refreshed. Defaults to today in the family's timezone.
+
+    ``expires_on`` is the date printed on the **new** stock. Left out, the item
+    has no printed date: the old one went out with the old stock.
+    """
 
     on: str | None = None  # YYYY-MM-DD
+    expires_on: PrintedDate = None
+
+
+class PrepSchedulePreviewRequest(BaseModel):
+    """An unsaved schedule. With ``item_id``, fields left out are the item's own."""
+
+    item_id: int | None = None
+    refresh_mode: PrepRefreshMode | None = None
+    refresh_interval_months: int | None = None
+    refresh_months: RefreshMonths | None = None
+    next_refresh_date: str | None = None
+    expires_on: PrintedDate = None
+
+
+class PrepSchedulePreviewResponse(BaseModel):
+    next_refresh_date: str | None
+    refresh_reason: str | None
 
 
 # Preparedness — go list

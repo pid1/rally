@@ -309,6 +309,27 @@ def _prep_settings_section(page):
     page.wait_for_timeout(300)
 
 
+def _open_kit_notes(page):
+    """The First-aid kit's notes unfolded, the rest as the page opens."""
+    page.locator(".prep-row", has_text="First-aid kit").locator("summary").click()
+    page.mouse.move(1, 1)
+    page.wait_for_timeout(200)
+
+
+def _open_yearly_item(page):
+    """An item with both a yearly schedule and a printed date, and which wins."""
+    page.locator(".prep-row", has_text="Antihistamine").get_by_role("button", name="Edit").click()
+    page.wait_for_selector("#item-schedule-preview .recurrence-preview-lead")
+    page.wait_for_timeout(300)
+
+
+def _open_refreshed(page):
+    """`Refreshed` on an item with a printed date asks for the new one."""
+    page.locator(".prep-row", has_text="Saline").get_by_role("button", name="Refreshed").click()
+    page.wait_for_selector("#refresh-modal-overlay .modal-content", state="visible")
+    page.wait_for_timeout(300)
+
+
 def _open_recurring_edit(page):
     """Scouts repeats weekly, so the edit form shows the recurrence controls.
 
@@ -619,7 +640,7 @@ SHOTS: tuple[Shot, ...] = (
     Shot("readme-tasks", "/todo"),
     Shot("readme-shopping", "/shopping"),
     Shot("readme-notes", "/notes"),
-    Shot("readme-preparedness", "/preparedness"),
+    Shot("readme-preparedness", "/preparedness", setup=_open_kit_notes),
     Shot(
         "readme-packing-lists",
         "/packing-lists",
@@ -823,10 +844,32 @@ SHOTS: tuple[Shot, ...] = (
         setup=_packing_lists_settings_section,
     ),
     # Preparedness reference shots.
-    Shot("preparedness-inventory", "/preparedness", width=1440, scale=1),
+    Shot("preparedness-inventory", "/preparedness", width=1440, scale=1, setup=_open_kit_notes),
+    Shot(
+        "preparedness-item",
+        "/preparedness",
+        height=1300,
+        element="#item-modal-overlay .modal-content",
+        setup=_open_yearly_item,
+    ),
+    Shot(
+        "preparedness-refreshed",
+        "/preparedness",
+        width=390,
+        height=844,
+        element="#refresh-modal-overlay .modal-content",
+        setup=_open_refreshed,
+    ),
     Shot("preparedness-go-list", "/go-list", width=1440, scale=1),
     Shot("preparedness-review", "/preparedness", width=1440, scale=1, setup=_open_review),
-    Shot("preparedness-mobile", "/preparedness", width=390, height=844, scale=1),
+    Shot(
+        "preparedness-mobile",
+        "/preparedness",
+        width=390,
+        height=844,
+        scale=1,
+        setup=_open_kit_notes,
+    ),
     Shot(
         "preparedness-settings",
         "/settings#all",

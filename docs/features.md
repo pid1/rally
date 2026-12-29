@@ -50,7 +50,7 @@ The morning briefing reminds you on the packing day (as many days ahead as each 
 
 ## Emergency stock
 
-Track what is in the kit, where it lives, and when it needs replacing. A replacement date can be fixed (this case is stamped 2027-01-01) or a rotation (swap the water every six months). Rally pushes one digest a day covering everything due, keeps mentioning anything overdue in the morning briefing, and prints a go list grouped by location in the order you walk it.
+Track what is in the kit, where it lives, and when it needs replacing. A replacement date can be fixed (replace this case on January 1), a rotation (swap the water every six months), or the same months every year (new medicine for the truck every October, after the summer heat). Add the expiration date printed on the package, even if it's only a month, and Rally uses whichever comes first and tells you which one it was. Keep notes on anything: what's in the kit, where it's tucked, who to call. Rally pushes one digest a day covering everything due, keeps mentioning anything overdue in the morning briefing, and prints a go list grouped by location in the order you walk it.
 
 ![The Rally preparedness inventory, grouped by location with refresh status](screenshots/readme-preparedness.png)
 
