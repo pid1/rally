@@ -92,6 +92,15 @@ def _event(name, start_min, end_min, all_day=False):
         # Ended events never count; all-day only when nothing timed is left.
         ([_event("over", -60, -1), _event("allday", -600, 840, all_day=True)], "allday"),
         ([_event("allday", -600, 840, all_day=True), _event("a", 30, 60)], "a"),
+        # A timed event of a day or more never hides a shorter one, however far off.
+        ([_event("away", -1500, 15000), _event("later", 400, 460)], "later"),
+        ([_event("away", -1500, 15000), _event("now", -30, 30)], "now"),
+        ([_event("now", -30, 30), _event("away", 5, 1445)], "now"),
+        # Just under a day still counts as an ordinary event.
+        ([_event("shift", -60, 1379), _event("later", 400, 460)], "shift"),
+        # It gives way to an all-day event too, and leads only when alone.
+        ([_event("away", -1500, 15000), _event("allday", -600, 840, all_day=True)], "allday"),
+        ([_event("away", -1500, 15000)], "away"),
         ([], None),
     ],
 )
