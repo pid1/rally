@@ -13,6 +13,24 @@ installed, configured or developed, update the relevant page there as well as th
 
 Rally is a family command center that helps families come together, coordinate their days, and make the most of every opportunity. The tone should be empowering and encouraging—helping families work hard, support each other, and excel at what they do.
 
+### Everything works on desktop, on a phone and through MCP
+
+**This covers all of Rally: every feature it has today and every one added
+later.** Anything a family member can see or do must be fully usable in three
+places (Jon, 2027-01-01):
+
+1. the web app on **desktop**,
+2. the web app on a **phone**,
+3. Claude's tools, through **MCP**.
+
+Fully means every action and every field, not a cut-down version in one of
+them. A new feature, or a new field on an old one, ships in all three in the
+same PR. A gap in something already here is a bug: fix it in the PR that touches
+that feature, or open an issue. The only things kept from MCP are secrets,
+sign-in identity and the controls around Claude itself (`mcp_policy.DENIED`);
+household data behind one of those routes gets an MCP-safe route of its own.
+[Section 9](#9-a-user-facing-feature-ships-with-its-ui) has the checklist.
+
 ### Tone & Language Principles
 
 When generating summaries or writing user-facing content, Rally should:
@@ -282,11 +300,14 @@ once be written only by Claude, and allergen warnings were worked out and never
 shown; both had to be gone back to.)
 
 **Nothing a family member would use may be missing from MCP either.** Every
-new feature works in three places in the same PR: the web app on desktop, the
-web app on a phone, and Claude's tools (Jon, 2026-12-29). A new `/api` route
-becomes a tool on its own; check that its name, description and arguments make
-sense to Claude, and give a route in `mcp_policy.DENIED` that people need an
-MCP-safe route of its own. A test covers what the tool does, not only that it
+feature, old or new, works in
+[three places](#everything-works-on-desktop-on-a-phone-and-through-mcp): the
+web app on desktop, the web app on a phone, and Claude's tools. A new `/api`
+route becomes a tool on its own; check that its name, description and arguments
+make sense to Claude, and give a route in `mcp_policy.DENIED` that people need
+an MCP-safe route of its own. **A route in `mcp_policy.HAND_WRITTEN` does not
+update itself:** a new field on it is added by hand to its tool in
+`mcp/src/rally_mcp/tools.py`. A test covers what the tool does, not only that it
 can be called.
 
 Before proposing the PR:
@@ -307,6 +328,8 @@ Before proposing the PR:
       check there is no sideways scroll, no console error, a 44px target on
       the phone and a sensible keyboard path. Read [Design System](#design-system)
       first.
+- [ ] **Claude can do all of it**: every action and field the page has is on a
+      tool, and `tests/test_mcp_features.py` runs the flow through the tools.
 - [ ] **Tests hold it**: the page is in `PAGES` in `tests/visual/conftest.py`,
       which runs the design rules on it at every width, and the flow has a
       browser test of its own at desktop and phone. Run
@@ -315,6 +338,11 @@ Before proposing the PR:
       them.
 - [ ] **The PR's Testing section says** what was driven, at which sizes, with
       the screenshots.
+
+**Merged is not live for Claude.** rally-mcp reads its list of tools from Rally
+once, at start-up, so after a deploy that adds tools, restart rally-mcp *after*
+Rally is up, reconnect the connector in Claude, and check the new tools are
+listed. A **Custom** connection also needs them ticked on the Connections page.
 
 `tests/test_ui_coverage.py` fails when a write route Claude can call is used by
 no page. Its `NO_UI` list is for routes a person has no use for, each with its
